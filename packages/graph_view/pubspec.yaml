@@ -1,0 +1,15 @@
+name: ml_studio_graph_view
+description: Graph layout and canvas for ML Studio.
+publish_to: none
+environment:
+  sdk: ^3.14.0
+resolution: workspace
+dependencies:
+  flutter:
+    sdk: flutter
+  material_ui: ^1.1.0
+  ml_studio_domain:
+    path: ../domain
+dev_dependencies:
+  flutter_test:
+    sdk: flutter

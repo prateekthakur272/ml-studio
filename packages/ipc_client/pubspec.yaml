@@ -1,0 +1,16 @@
+name: ml_studio_ipc
+description: Worker process management and typed IPC client for ML Studio.
+publish_to: none
+environment:
+  sdk: ^3.14.0
+resolution: workspace
+dependencies:
+  fixnum: ^1.1.1
+  grpc: ^5.2.1
+  ml_studio_domain:
+    path: ../domain
+  path: ^1.9.1
+  protobuf: ^6.1.0
+dev_dependencies:
+  protoc_plugin: ^25.1.0
+  test: ^1.32.0

@@ -1,0 +1,27 @@
+[project]
+name = "mlstudio-runtime"
+version = "0.1.0"
+description = "ML Studio Python worker"
+requires-python = ">=3.11,<3.14"
+dependencies = [
+    "grpcio",
+    "onnx>=1.23.2",
+    "protobuf",
+]
+
+[dependency-groups]
+dev = ["grpcio-tools", "pytest", "ruff", "cmake", "ninja"]
+
+[tool.uv]
+package = false
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+pythonpath = ["."]
+
+[tool.ruff]
+line-length = 100
+extend-exclude = ["worker/generated"]
+
+[tool.ruff.lint]
+select = ["E", "F", "I", "B", "UP"]

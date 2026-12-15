@@ -1,0 +1,102 @@
+import json
+import os
+import subprocess
+import sys
+from pathlib import Path
+
+import grpc
+import pytest
+from mlstudio.runtime.v1 import runtime_pb2 as pb
+from mlstudio.runtime.v1 import runtime_pb2_grpc as pb_grpc
+
+from worker.server import TOKEN_HEADER, create_server
+
+TOKEN = "t" * 40
+AUTH = ((TOKEN_HEADER, TOKEN),)
+
+
+@pytest.fixture
+def stub():
+    server, tasks, port = create_server("127.0.0.1:0", TOKEN)
+    server.start()
+    with grpc.insecure_channel(f"127.0.0.1:{port}") as channel:
+        yield pb_grpc.RuntimeServiceStub(channel)
+    tasks.cancel_all()
+    server.stop(grace=None)
+
+
+def start(stub, task_id="a", **config):
+    request = pb.StartTaskRequest(
+        task_id=task_id,
+        task_type="diagnostics.self_test",
+        configuration_json=json.dumps(config).encode(),
+    )
+    return stub.StartTask(request, metadata=AUTH, timeout=5)
+
+
+def statuses(stub, task_id="a"):
+    request = pb.StreamTaskEventsRequest(task_id=task_id)
+    events = stub.StreamTaskEvents(request, metadata=AUTH, timeout=10)
+    return [json.loads(e.payload_json)["status"] for e in events if e.event_type == "status"]
+
+
+def test_health_and_capabilities(stub):
+    health = stub.GetHealth(pb.HealthRequest(), metadata=AUTH, timeout=5)
+    assert health.ready and health.protocol_version == 1
+    capabilities = stub.GetCapabilities(pb.CapabilitiesRequest(), metadata=AUTH, timeout=5)
+    assert list(capabilities.supported_formats) == ["onnx"]
+    assert list(capabilities.supported_operations) == ["diagnostics.self_test"]
+
+
+@pytest.mark.parametrize("metadata", [(), ((TOKEN_HEADER, "wrong"),)])
+def test_rejects_bad_token(stub, metadata):
+    with pytest.raises(grpc.RpcError) as unary:
+        stub.GetHealth(pb.HealthRequest(), metadata=metadata, timeout=5)
+    assert unary.value.code() == grpc.StatusCode.UNAUTHENTICATED
+    with pytest.raises(grpc.RpcError) as stream:
+        list(stub.StreamTaskEvents(pb.StreamTaskEventsRequest(), metadata=metadata, timeout=5))
+    assert stream.value.code() == grpc.StatusCode.UNAUTHENTICATED
+
+
+def test_task_completes(stub):
+    start(stub, steps=3, step_seconds=0)
+    assert statuses(stub) == ["running", "completed"]
+
+
+def test_cancel_is_idempotent(stub):
+    start(stub, steps=100, step_seconds=1)
+    cancel = pb.CancelTaskRequest(task_id="a")
+    assert stub.CancelTask(cancel, metadata=AUTH, timeout=5).accepted
+    assert stub.CancelTask(cancel, metadata=AUTH, timeout=5).accepted
+    assert statuses(stub) == ["running", "cancelling", "cancelled"]
+    assert stub.CancelTask(cancel, metadata=AUTH, timeout=5).accepted
+
+
+def test_unknown_task_cancel_is_not_accepted(stub):
+    request = pb.CancelTaskRequest(task_id="nope")
+    assert not stub.CancelTask(request, metadata=AUTH, timeout=5).accepted
+
+
+@pytest.mark.parametrize("config", [{"steps": 0}, {"steps": "3"}, {"step_seconds": 60}])
+def test_rejects_invalid_configuration(stub, config):
+    with pytest.raises(grpc.RpcError) as error:
+        start(stub, **config)
+    assert error.value.code() == grpc.StatusCode.INVALID_ARGUMENT
+
+
+def test_worker_exits_when_stdin_closes():
+    script = Path(__file__).resolve().parents[1] / "run_worker.py"
+    process = subprocess.Popen(
+        [sys.executable, "-I", "-u", str(script), "--tcp"],
+        stdin=subprocess.PIPE,
+        stdout=subprocess.PIPE,
+        stderr=subprocess.PIPE,
+        env={**os.environ, "MLSTUDIO_TOKEN": TOKEN},
+    )
+    try:
+        assert json.loads(process.stdout.readline())["event"] == "ready"
+        _, errors = process.communicate(timeout=10)
+        assert process.returncode == 0
+        assert TOKEN.encode() not in errors
+    finally:
+        process.kill()
