@@ -1,0 +1,8 @@
+name: ml_studio_domain
+description: Domain types and repository interfaces for ML Studio.
+publish_to: none
+environment:
+  sdk: ^3.14.0
+resolution: workspace
+dev_dependencies:
+  test: ^1.32.0
