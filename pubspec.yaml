@@ -1,9 +1,0 @@
-name: ml_studio_workspace
-publish_to: none
-environment:
-  sdk: ^3.14.0
-workspace:
-  - apps/desktop
-  - packages/domain
-  - packages/graph_view
-  - packages/ipc_client
