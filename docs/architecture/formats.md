@@ -5,7 +5,7 @@ Each format is a **format adapter** in the Python worker. This page is the
 contract for adapters, for the weights-only IR, and for tensor access.
 
 Related: `docs/architecture/playground.md` (running models), the model IR
-schema in `schemas/model-ir/`.
+schema in `contracts/schemas/model-ir/`.
 
 In the proposed [binder architecture](system.md) the adapters and the contracts
 on this page do not change: the `inspector` service calls them, and `inference`

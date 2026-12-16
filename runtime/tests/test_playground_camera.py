@@ -5,16 +5,16 @@ import time
 import grpc
 import numpy as np
 import pytest
-from mlstudio.runtime.v1 import runtime_pb2 as pb
-from mlstudio.runtime.v1 import runtime_pb2_grpc as pb_grpc
 from pg_support import NCHW, NHWC
 from PIL import Image
+from rpc import pb, pb_grpc
 from test_server import AUTH, TOKEN
 
 from adapters.base.errors import AdapterError
 from adapters.onnx_runtime import camera
 from adapters.onnx_runtime.sessions import SessionCache
-from worker.server import ERROR_HEADER, create_server
+from services.common import ERROR_HEADER
+from services.server import create_server
 
 
 class FakeCapture:

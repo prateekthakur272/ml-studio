@@ -14,10 +14,10 @@ Related: [system](system.md) · [binder](binder.md) · [services](services.md) �
 | Component | Folder | Language | Builds into | Depends on |
 |-----------|--------|----------|-------------|------------|
 | Contracts | `contracts/` | proto, JSON Schema, Markdown | nothing (source of truth) | nothing |
-| UI | `ui/` | Dart, Flutter | the desktop app | contracts |
+| UI | `desktop/` | Dart, Flutter | the desktop app | contracts |
 | Binder | `binder/` | Go | `mlstudio-binder` | contracts |
 | Runtime | `runtime/` | Python (and native code it may need) | a self-contained runtime folder | contracts |
-| Packaging | `packaging/` | scripts | installers and app bundles | built artifacts only |
+| Packaging | `scripts/dev.py package` and the app's native build | scripts | the release app | built artifacts only |
 | System tests | `tests/system/` | any | nothing | built artifacts and contracts |
 
 ## Rules
@@ -50,7 +50,10 @@ The JSON contracts now written in [formats.md](formats.md) and
 [playground.md](playground.md) gain schemas in `contracts/schemas/`, so each side
 can validate against them without seeing the other.
 
-## What this changes compared with today
+## What this changes compared with the original layout
+
+Step 1 of the [migration](migration.md) has done every row except where noted
+there.
 
 | Today | Target |
 |-------|--------|
@@ -75,8 +78,9 @@ The format list needs one additive change to `CapabilitiesResponse`: a repeated
 
 ## Packaging
 
-Packaging copies three built artifacts into one layout. It compiles nothing and
-adds no glue code.
+Packaging puts three built artifacts into one layout. The app's own native build
+copies the other two from `desktop/bundle/`, which `scripts/dev.py package` fills,
+so `desktop/` never reads another component.
 
 ```text
 ML Studio.app/Contents/            Windows and Linux: the same three, side by side
@@ -84,17 +88,22 @@ ML Studio.app/Contents/            Windows and Linux: the same three, side by si
   Helpers/mlstudio-binder          binder
   Resources/runtime/               runtime
     services.toml
-    bin/mlstudio-service           launcher for every role
-    ...                            its interpreter and packages
+    bin/mlstudio-service           executable for every role
+    bin/_internal/                 its Python and libraries
 ```
 
 The only wiring is by convention: the UI looks for the binder beside itself, and
 the binder looks for `services.toml` in the runtime folder beside it. Both can be
 overridden (`ML_STUDIO_BINDER`, `ML_STUDIO_SERVICES`).
 
-A self-contained runtime means shipping Python and the ML packages, likely
-several hundred MB. That is **not decided**; developer builds use a launcher that
-runs the runtime's own virtual environment.
+`runtime/dev.py build` freezes the runtime with PyInstaller into
+`runtime/build/dist/` (about 230 MB on macOS arm64), which needs no installed
+Python. It is a folder, not a single file, because a single file unpacks itself on
+every start (about 6 s here, against 0.1 s). Developer runs still use the source
+launcher and the virtual environment.
+
+To run the system tests against the built runtime, set `ML_STUDIO_SERVICES` to
+`runtime/build/dist/services.toml`.
 
 ## Keeping it true
 

@@ -1,0 +1,23 @@
+syntax = "proto3";
+
+package mlstudio.runtime.v1;
+
+// The camera devices.
+service CameraService {
+  rpc ListCameras(ListCamerasRequest) returns (ListCamerasResponse);
+}
+
+message ListCamerasRequest {
+  string request_id = 1;
+}
+
+message CameraInfo {
+  int32 index = 1;
+  string name = 2;
+}
+
+message ListCamerasResponse {
+  repeated CameraInfo cameras = 1;
+  // Why no camera can be used (missing package, permission), if so.
+  string problem = 2;
+}

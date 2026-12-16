@@ -1,10 +1,10 @@
-"""Writes the PyTorch checkpoint fixtures to fixtures/formats/pytorch/.
+"""Writes the PyTorch checkpoint fixtures to runtime/fixtures/formats/pytorch/.
 
 Real files are made with the real library in a throwaway environment; torch is
 not a project dependency:
 
     uv run --no-project --python 3.12 --with torch --with numpy \\
-        python fixtures/make_pytorch_fixtures.py
+        python runtime/fixtures/make_pytorch_fixtures.py
 
 The malicious and damaged files are assembled by hand from the standard
 library. The malicious ones only ever try to create a file called

@@ -1,6 +1,6 @@
 """Writes the tiny model-format fixtures in fixtures/formats/ (CC0 1.0).
 
-Run with `runtime/.venv/bin/python fixtures/make_format_fixtures.py`. Every file
+Run with `runtime/.venv/bin/python runtime/fixtures/make_format_fixtures.py`. Every file
 is generated here from made-up values with the standard library alone: no
 third-party model or data. The builders are also imported by the tests. The
 output is deterministic.

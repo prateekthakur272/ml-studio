@@ -126,3 +126,17 @@ if(NOT CMAKE_BUILD_TYPE MATCHES "Debug")
   install(FILES "${AOT_LIBRARY}" DESTINATION "${INSTALL_BUNDLE_LIB_DIR}"
     COMPONENT Runtime)
 endif()
+
+# Release builds carry the binder and the runtime, taken from desktop/bundle/.
+# Debug builds do not: a bundled binder would hide changes made during development.
+set(ML_STUDIO_BUNDLE "${CMAKE_CURRENT_SOURCE_DIR}/../bundle")
+install(CODE "
+  if(NOT EXISTS \"${ML_STUDIO_BUNDLE}/mlstudio-binder\" OR NOT EXISTS \"${ML_STUDIO_BUNDLE}/runtime/services.toml\")
+    message(FATAL_ERROR \"desktop/bundle is missing the binder or the runtime (python scripts/dev.py package)\")
+  endif()
+  " CONFIGURATIONS Release COMPONENT Runtime)
+install(DIRECTORY "${ML_STUDIO_BUNDLE}/"
+  DESTINATION "${CMAKE_INSTALL_PREFIX}"
+  CONFIGURATIONS Release
+  USE_SOURCE_PERMISSIONS
+  COMPONENT Runtime)

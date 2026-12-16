@@ -1,0 +1,10 @@
+#!/bin/sh
+# The runtime's only entry point: clients start this and need not know what it
+# is written in. ML_STUDIO_PYTHON overrides the bundled virtual environment.
+root=$(cd "$(dirname "$0")/.." && pwd) || exit 1
+python=${ML_STUDIO_PYTHON:-$root/.venv/bin/python}
+if [ ! -x "$python" ]; then
+  echo "runtime is not set up: no interpreter at $python (run runtime/dev.py setup)" >&2
+  exit 3
+fi
+exec "$python" -I -u "$root/run_service.py" "$@"

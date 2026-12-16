@@ -1,9 +1,9 @@
-"""Writes the TensorFlow Lite fixtures to fixtures/formats/tflite/.
+"""Writes the TensorFlow Lite fixtures to runtime/fixtures/formats/tflite/.
 
 The flatbuffers are assembled with the schema classes that ship inside
 ai-edge-litert, so TensorFlow is not needed:
 
-    runtime/.venv/bin/python fixtures/make_tflite_fixtures.py
+    runtime/.venv/bin/python runtime/fixtures/make_tflite_fixtures.py
 
 Weights are seeded random numbers or hand-picked constants. Everything is
 self-generated and released under CC0 1.0.

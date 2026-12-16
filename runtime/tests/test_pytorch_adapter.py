@@ -9,7 +9,6 @@ import zipfile
 import grpc
 import numpy as np
 import pytest
-from mlstudio.runtime.v1 import runtime_pb2 as pb
 from pytorch_support import (
     FIXTURES,
     checkpoint,
@@ -21,6 +20,7 @@ from pytorch_support import (
     text,
     zipped,
 )
+from rpc import pb
 from test_server import AUTH, stub  # noqa: F401  (fixture)
 
 from adapters import format_support as fs
@@ -28,7 +28,7 @@ from adapters import registry
 from adapters.base import tensors as base_tensors
 from adapters.base.errors import AdapterError
 from adapters.pytorch_format import ADAPTER, archive, catalog, values
-from worker.server import ERROR_HEADER
+from services.common import ERROR_HEADER
 
 STATE = str(FIXTURES / "state_dict.pt")
 CHECKPOINT = str(FIXTURES / "checkpoint.pt")

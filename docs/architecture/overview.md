@@ -16,22 +16,26 @@ The rest of this page describes what is built **today**.
 ## Today
 
 ```text
-apps/desktop      Flutter UI, controllers, SQLite repositories
-packages/domain   Entities, task state machine, error envelope, repository interfaces
-packages/ipc_client  Worker process manager and typed gRPC client
-runtime/          Python worker (gRPC server, tasks, capabilities)
-proto/            IPC contract, mlstudio.runtime.v1
-native/           C++ core behind a versioned C ABI (not yet used by Dart)
+contracts/            proto and JSON schemas: all the components share
+desktop/              the Flutter app: UI, controllers, SQLite repositories
+  packages/           ipc_client (process manager, typed client), domain, graph_view
+  scripts/            developer tasks, icon generator
+binder/               Go: starts the runtime from its manifest and proxies every call
+runtime/services/     one servicer per interface, all in one process for now
+runtime/adapters/     format adapters and ML runtimes
+runtime/native/       C++ core behind a versioned C ABI (not yet used)
+tests/system/         the UI's client code against the built runtime
 ```
 
-## Worker lifecycle
+## Process lifecycle
 
-1. The app creates a random token and, on macOS and Linux, a private socket folder.
-2. It starts `python -I run_worker.py` with an argument array and a reduced environment.
-3. The worker prints one `ready` line, then the app checks protocol version and capabilities.
-4. Stop: the app closes stdin; the worker cancels tasks and exits, or is killed after 5 s.
-5. If the app dies, stdin closes and the worker exits.
-6. If the worker dies, its tasks become `interrupted` and it can be restarted from Settings.
+1. The app creates a random token and, on macOS and Linux, a private socket folder, and starts the binder. The binder prints one `ready` line.
+2. On the first call the binder starts the runtime (`runtime/services.toml`) with its own token and socket, and forwards messages as bytes.
+3. The app checks protocol version (2) and capabilities, including which model formats exist.
+4. Stop: the app closes the binder's stdin; the binder closes the runtime's, and kills it after 5 s if needed.
+5. If the app or the binder dies, the pipes close and the processes below exit.
+6. If the runtime dies, its calls fail with `WORKER_DISCONNECTED` and the binder starts it again on the next call; after three crashes in a minute it stays down until the binder restarts (Settings, Restart worker).
+7. If the binder dies, its tasks become `interrupted` and it can be restarted from Settings.
 
 ## What the worker can access
 
@@ -104,4 +108,4 @@ is `features/models/` (graph viewer and tensor browser) and
 - The app icon is built for macOS (asset catalog) and Windows (`app_icon.ico`);
   Linux loads `assets/icon/app_icon.png` as the window icon at start-up. Only the
   macOS bundle has been built and inspected; Windows and Linux are unverified.
-  Regenerate all icons with `uv run --with pillow --with numpy python scripts/generate_icon.py`.
+  Regenerate all icons with `uv run --with pillow --with numpy python desktop/scripts/generate_icon.py`.

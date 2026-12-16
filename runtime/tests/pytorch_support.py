@@ -8,7 +8,7 @@ from pathlib import Path
 
 import numpy as np
 
-FIXTURES = Path(__file__).resolve().parents[2] / "fixtures" / "formats" / "pytorch"
+FIXTURES = Path(__file__).resolve().parents[1] / "fixtures" / "formats" / "pytorch"
 
 
 def hashes(folder: Path) -> dict[str, str]:

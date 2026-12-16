@@ -1,6 +1,8 @@
 # Binder
 
-**Status: proposed.** The binder is the only address the UI knows. It is a Go
+**Status: partly built** (step 2 of the [migration](migration.md): proxy,
+manifest with singleton services, supervision; no `per_key`, permissions or
+`ServiceManager` of its own yet). The binder is the only address the UI knows. It is a Go
 program in `binder/` with four parts: registry, router, supervisor, permissions.
 It contains **no ML code** and does not interpret payloads.
 
@@ -9,7 +11,7 @@ Related: [system](system.md) · [services](services.md) · [IPC](ipc.md)
 ## Startup and configuration
 
 The app launches it the way it launches the Python worker today
-(`packages/ipc_client/lib/src/worker_manager.dart`):
+(`desktop/packages/ipc_client/lib/src/worker_manager.dart`):
 
 ```text
 mlstudio-binder [--services <path to services.toml>] (--socket <path> | --tcp)

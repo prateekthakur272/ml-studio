@@ -6,15 +6,29 @@ Specification: [requirements (1).md](requirements%20(1).md).
 **Status: R0 (foundation).** Projects, the workspace shell and the Python
 worker work. No model can be imported or inspected yet.
 
+## Layout
+
+| Folder | Holds |
+|--------|-------|
+| `contracts/` | the interfaces and schemas: the only thing components share |
+| `desktop/` | the Flutter app, its `packages/` and `scripts/` |
+| `binder/` | the Go binder: the only thing the app starts |
+| `runtime/` | the Python ML runtime and its services |
+| `tests/system/` | tests of the UI's code against the built runtime |
+
+`desktop/`, `binder/` and `runtime/` each build and test with only `contracts/` beside them,
+through their own `dev.py`. See [components](docs/architecture/components.md).
+
 ## Quick start
 
 Needs Flutter, [uv](https://docs.astral.sh/uv/), Python 3.12 and the platform's
-C++ toolchain. See [setup](docs/development/setup.md) for versions.
+C++ toolchain, and Go 1.26. See [setup](docs/development/setup.md) for versions.
 
 ```sh
 python3.12 scripts/dev.py setup
 python3.12 scripts/dev.py test
-cd apps/desktop && flutter run -d macos   # or linux, windows
+python3.12 scripts/dev.py build          # builds the binder the app starts
+cd desktop && flutter run -d macos   # or linux, windows
 ```
 
 ## Models

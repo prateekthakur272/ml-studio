@@ -5,18 +5,17 @@ import 'package:ml_studio_desktop/features/tasks/tasks_controller.dart';
 import 'package:ml_studio_domain/ml_studio_domain.dart';
 import 'package:ml_studio_ipc/ml_studio_ipc.dart';
 
-import 'support.dart';
+import '../../../desktop/test/support.dart';
+import 'system.dart';
 
-/// Runs against the real Python worker.
+/// The app's task handling against the built runtime.
 void main() {
   late WorkerManager worker;
   late MemoryTasks repository;
   late TasksController controller;
 
   setUp(() async {
-    worker = WorkerManager(
-      WorkerConfig.discover(searchFrom: [Directory.current.path]),
-    );
+    worker = WorkerManager(systemRuntime());
     repository = MemoryTasks();
     controller = TasksController(repository, worker, quietLog());
     await worker.start();

@@ -7,7 +7,7 @@ from pathlib import Path
 
 from adapters.base.errors import AdapterError
 
-REPO = Path(__file__).resolve().parents[2]
+REPO = Path(__file__).resolve().parents[1]
 FORMATS = REPO / "fixtures" / "formats"
 
 _spec = importlib.util.spec_from_file_location(

@@ -1,0 +1,45 @@
+syntax = "proto3";
+
+package mlstudio.runtime.v1;
+
+// Long-running work with progress and cancellation.
+service TaskService {
+  rpc StartTask(StartTaskRequest) returns (StartTaskResponse);
+  rpc CancelTask(CancelTaskRequest) returns (CancelTaskResponse);
+  rpc StreamTaskEvents(StreamTaskEventsRequest) returns (stream TaskEvent);
+}
+
+message StartTaskRequest {
+  string request_id = 1;
+  // Chosen by the client so it can be persisted before the call.
+  string task_id = 2;
+  string task_type = 3;
+  bytes configuration_json = 4;
+}
+
+message StartTaskResponse {
+  string task_id = 1;
+  string status = 2;
+}
+
+message CancelTaskRequest {
+  string request_id = 1;
+  string task_id = 2;
+}
+
+message CancelTaskResponse {
+  // False when the task is unknown. Cancelling a finished task is accepted.
+  bool accepted = 1;
+}
+
+message StreamTaskEventsRequest {
+  string task_id = 1;
+}
+
+message TaskEvent {
+  string task_id = 1;
+  // "status" or "progress".
+  string event_type = 2;
+  int64 timestamp_unix_ms = 3;
+  bytes payload_json = 4;
+}

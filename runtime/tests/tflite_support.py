@@ -3,7 +3,7 @@
 import importlib.util
 from pathlib import Path
 
-FIXTURES = Path(__file__).resolve().parents[2] / "fixtures" / "formats" / "tflite"
+FIXTURES = Path(__file__).resolve().parents[1] / "fixtures" / "formats" / "tflite"
 FLOAT = str(FIXTURES / "image_float" / "model.tflite")
 INT8 = str(FIXTURES / "image_int8" / "model.tflite")
 UINT8 = str(FIXTURES / "image_uint8" / "model.tflite")

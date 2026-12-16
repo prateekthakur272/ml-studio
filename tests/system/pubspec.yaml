@@ -1,0 +1,18 @@
+name: ml_studio_system_tests
+description: Black-box tests of the UI's client code against the built runtime.
+publish_to: none
+environment:
+  sdk: ^3.14.0
+dependencies:
+  flutter:
+    sdk: flutter
+  ml_studio_desktop:
+    path: ../../desktop
+  ml_studio_domain:
+    path: ../../desktop/packages/domain
+  ml_studio_ipc:
+    path: ../../desktop/packages/ipc_client
+  path: ^1.9.1
+dev_dependencies:
+  flutter_test:
+    sdk: flutter

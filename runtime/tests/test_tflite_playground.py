@@ -9,17 +9,17 @@ import threading
 import grpc
 import numpy as np
 import pytest
-from mlstudio.runtime.v1 import runtime_pb2 as pb
-from mlstudio.runtime.v1 import runtime_pb2_grpc as pb_grpc
 from pg_support import image_bytes, noise_png
 from PIL import Image
+from rpc import pb, pb_grpc
 from test_playground_camera import FakeBackend, FakeCapture
 from test_server import AUTH, TOKEN
 from tflite_support import CUSTOM, FLOAT, INT8, MULTI, TEXT, UINT8, Builder
 
 from adapters.base.errors import AdapterError
 from adapters.tflite_format import ADAPTER, camera, runner, sessions
-from worker.server import ERROR_HEADER, create_server
+from services.common import ERROR_HEADER
+from services.server import create_server
 
 WEIGHTS = np.array([[8, -4, -4], [-4, 8, -4], [-4, -4, 8], [1, 1, 1]], np.float64)
 BIAS = np.array([0, 0, 0, 0.5])

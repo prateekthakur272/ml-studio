@@ -1,1 +1,1 @@
-import worker  # noqa: F401  (puts the generated bindings on sys.path)
+import services  # noqa: F401  (puts the generated bindings on sys.path)

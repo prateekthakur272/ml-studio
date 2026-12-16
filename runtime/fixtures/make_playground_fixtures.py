@@ -1,6 +1,6 @@
 """Regenerates the playground fixtures (small runnable ONNX models). Self-made, CC0.
 
-Run: runtime/.venv/bin/python fixtures/make_playground_fixtures.py
+Run: runtime/.venv/bin/python runtime/fixtures/make_playground_fixtures.py
 
 Weights come from a seeded generator, so the files are reproducible.
 """
@@ -50,9 +50,7 @@ def write(folder: str, name: str, onnx_model) -> Path:
 def classifier_nchw():
     """float [batch,3,32,32] -> conv -> relu -> global average pool -> gemm -> 5 logits."""
     nodes = [
-        helper.make_node(
-            "Conv", ["input", "cw", "cb"], ["c"], kernel_shape=[3, 3], pads=[1] * 4
-        ),
+        helper.make_node("Conv", ["input", "cw", "cb"], ["c"], kernel_shape=[3, 3], pads=[1] * 4),
         helper.make_node("Relu", ["c"], ["r"]),
         helper.make_node("GlobalAveragePool", ["r"], ["p"]),
         helper.make_node("Flatten", ["p"], ["f"]),
@@ -102,9 +100,7 @@ def image_nhwc_uint8():
 def image_dynamic():
     """float [batch,3,height,width] with symbolic spatial dimensions."""
     nodes = [
-        helper.make_node(
-            "Conv", ["input", "cw", "cb"], ["c"], kernel_shape=[3, 3], pads=[1] * 4
-        ),
+        helper.make_node("Conv", ["input", "cw", "cb"], ["c"], kernel_shape=[3, 3], pads=[1] * 4),
         helper.make_node("Relu", ["c"], ["r"]),
         helper.make_node("GlobalAveragePool", ["r"], ["p"]),
         helper.make_node("Flatten", ["p"], ["f"]),
@@ -141,9 +137,7 @@ def template_processor(vocab):
     def sequence(name, type_id=0):
         return {"Sequence": {"id": name, "type_id": type_id}}
 
-    tokens = {
-        t: {"id": t, "ids": [vocab[t]], "tokens": [t]} for t in ("[CLS]", "[SEP]")
-    }
+    tokens = {t: {"id": t, "ids": [vocab[t]], "tokens": [t]} for t in ("[CLS]", "[SEP]")}
     return {
         "type": "TemplateProcessing",
         "single": [special("[CLS]"), sequence("A"), special("[SEP]")],
@@ -156,7 +150,7 @@ def template_processor(vocab):
 
 
 def text_classifier():
-    """int64 input_ids and attention_mask [batch,sequence] -> masked mean of embeddings -> 2 logits."""
+    """int64 input_ids and attention_mask -> masked mean of embeddings -> 2 logits."""
     words = list(SENTIMENT)
     vocab = {token: i for i, token in enumerate(VOCAB + words)}
     rng = np.random.default_rng(11)

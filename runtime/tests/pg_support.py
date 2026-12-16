@@ -7,12 +7,12 @@ import shutil
 from pathlib import Path
 
 import numpy as np
-from mlstudio.runtime.v1 import runtime_pb2 as pb
 from onnx import TensorProto, helper, save
 from PIL import Image
+from rpc import pb
 from test_server import AUTH
 
-PLAYGROUND = Path(__file__).resolve().parents[2] / "fixtures" / "playground"
+PLAYGROUND = Path(__file__).resolve().parents[1] / "fixtures" / "playground"
 NCHW = PLAYGROUND / "image_nchw" / "classifier.onnx"
 NHWC = PLAYGROUND / "image_nhwc_uint8" / "colors.onnx"
 DYNAMIC = PLAYGROUND / "image_dynamic" / "dynamic.onnx"

@@ -1,8 +1,16 @@
 name: ci
 on: [push, pull_request]
 
+# Each component is checked out with only contracts/ beside it, so it cannot
+# come to depend on another (docs/architecture/components.md).
 jobs:
-  check:
+  boundaries:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: python3 scripts/check_boundaries.py
+
+  runtime:
     strategy:
       fail-fast: false
       matrix:
@@ -10,10 +18,62 @@ jobs:
     runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@v4
-      - if: runner.os == 'Linux'
-        run: sudo apt-get update && sudo apt-get install -y clang pkg-config libgtk-3-dev ninja-build
+        with:
+          sparse-checkout: |
+            contracts
+            runtime
       - if: runner.os == 'Windows'
         uses: ilammy/msvc-dev-cmd@v1
+      - uses: astral-sh/setup-uv@v5
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: python runtime/dev.py setup
+      - run: python runtime/dev.py gen
+      - name: Generated bindings are up to date
+        run: git diff --exit-code -- runtime/generated
+      - run: python runtime/dev.py lint
+      - run: python runtime/dev.py test
+      - run: python runtime/dev.py build
+
+  binder:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [macos-latest, ubuntu-latest, windows-latest]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          sparse-checkout: |
+            contracts
+            binder
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: binder/go.mod
+          cache-dependency-path: binder/go.sum
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: python binder/dev.py setup
+      - run: python binder/dev.py lint
+      - run: python binder/dev.py test
+      - run: python binder/dev.py build
+
+  desktop:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [macos-latest, ubuntu-latest, windows-latest]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          sparse-checkout: |
+            contracts
+            desktop
+      - if: runner.os == 'Linux'
+        run: sudo apt-get update && sudo apt-get install -y clang cmake pkg-config libgtk-3-dev ninja-build
       - uses: subosito/flutter-action@v2
         with:
           channel: stable
@@ -22,19 +82,92 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: '3.12'
-      - run: python scripts/dev.py setup
-      - run: python scripts/dev.py gen
+      - run: python desktop/scripts/dev.py setup
+      - run: python desktop/scripts/dev.py gen
       - name: Generated bindings are up to date
-        run: git diff --exit-code -- packages/ipc_client/lib/src/generated runtime/worker/generated
-      - run: python scripts/dev.py lint
-      - run: python scripts/dev.py test
-      - run: python scripts/dev.py build
+        run: git diff --exit-code -- desktop/packages/ipc_client/lib/src/generated
+      - run: python desktop/scripts/dev.py lint
+      - run: python desktop/scripts/dev.py test
+      - run: python desktop/scripts/dev.py build
       - if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: build-${{ matrix.os }}
+          name: desktop-${{ matrix.os }}
           path: |
-            apps/desktop/build/**/Debug/**
-            apps/desktop/build/linux/*/debug/bundle/**
-            build/native/Testing/**
+            desktop/build/**/Debug/**
+            desktop/build/linux/*/debug/bundle/**
           if-no-files-found: ignore
+
+  system:
+    needs: [runtime, binder, desktop]
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [macos-latest, ubuntu-latest]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: subosito/flutter-action@v2
+        with:
+          channel: stable
+          flutter-version: 3.50.0
+      - uses: astral-sh/setup-uv@v5
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: binder/go.mod
+          cache-dependency-path: binder/go.sum
+      - run: python scripts/dev.py setup
+      - run: python binder/dev.py build
+      - run: python tests/system/dev.py test
+
+  # The release app with the binder and runtime inside, built on each system.
+  # The window and camera are not checked.
+  package:
+    needs: [runtime, binder, desktop]
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [macos-latest, ubuntu-latest, windows-latest]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+      - if: runner.os == 'Linux'
+        run: sudo apt-get update && sudo apt-get install -y clang cmake pkg-config libgtk-3-dev ninja-build
+      - uses: subosito/flutter-action@v2
+        with:
+          channel: stable
+          flutter-version: 3.50.0
+      - uses: astral-sh/setup-uv@v5
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: binder/go.mod
+          cache-dependency-path: binder/go.sum
+      - run: python scripts/dev.py setup
+      - run: python scripts/dev.py package
+      - name: Packaged binder and runtime work away from the repository
+        run: uv run --project runtime python scripts/smoke_package.py
+      # The same system tests, against the frozen runtime instead of the source.
+      - if: runner.os != 'Windows'
+        run: python tests/system/dev.py test
+        env:
+          ML_STUDIO_SERVICES: ${{ github.workspace }}/desktop/bundle/runtime/services.toml
+      # Archived first: uploading loose files loses permissions and links.
+      - name: Archive the app
+        shell: bash
+        run: |
+          case "$RUNNER_OS" in
+            macOS) tar -czf app.tar.gz -C desktop/build/macos/Build/Products/Release . ;;
+            Linux) tar -czf app.tar.gz -C desktop/build/linux/x64/release bundle ;;
+            Windows) tar -czf app.tar.gz -C desktop/build/windows/x64/runner Release ;;
+          esac
+      - uses: actions/upload-artifact@v4
+        with:
+          name: app-${{ matrix.os }}
+          path: app.tar.gz

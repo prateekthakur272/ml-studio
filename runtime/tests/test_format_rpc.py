@@ -7,12 +7,12 @@ import grpc
 import numpy as np
 import pytest
 from format_fixtures import FORMATS, REPO, coded
-from mlstudio.runtime.v1 import runtime_pb2 as pb
+from rpc import pb
 from test_server import AUTH, stub  # noqa: F401  (fixture)
 
 from adapters import onnx_adapter
 from adapters.onnx_format import ADAPTER as ONNX
-from worker.server import ERROR_HEADER
+from services.common import ERROR_HEADER
 
 CASES = [
     ("safetensors", FORMATS / "safetensors" / "weights.safetensors", "encoder.weight"),
