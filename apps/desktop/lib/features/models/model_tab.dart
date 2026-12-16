@@ -1,0 +1,46 @@
+import 'package:material_ui/material_ui.dart';
+
+import 'model_view.dart';
+import 'models_controller.dart';
+import 'tensors/tensor_browser.dart';
+
+/// The content of an open model tab: the graph viewer, or the Tensor Browser
+/// when the file has tensors but no operators.
+class ModelTab extends StatelessWidget {
+  const ModelTab({
+    super.key,
+    required this.models,
+    required this.artifactId,
+    required this.onOpenPlayground,
+  });
+
+  final ModelsController models;
+  final String artifactId;
+  final VoidCallback onOpenPlayground;
+
+  @override
+  Widget build(BuildContext context) {
+    final viewer = models.viewer(artifactId)!;
+    return ListenableBuilder(
+      listenable: viewer,
+      builder: (context, _) {
+        final entry = models.entry(artifactId);
+        final blocked = entry == null
+            ? null
+            : models.playgroundBlocked(entry.$1);
+        if (viewer.isWeightsOnly && !viewer.loading && viewer.error == null) {
+          return TensorBrowser(
+            controller: models.browser(artifactId)!,
+            playgroundReason: blocked,
+            onOpenPlayground: onOpenPlayground,
+          );
+        }
+        return ModelView(
+          controller: viewer,
+          onOpenPlayground: onOpenPlayground,
+          playgroundReason: blocked,
+        );
+      },
+    );
+  }
+}

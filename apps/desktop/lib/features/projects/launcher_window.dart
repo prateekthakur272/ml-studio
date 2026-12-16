@@ -297,7 +297,7 @@ class _LauncherWindowState extends State<LauncherWindow> {
                                                 weight: FontWeight.w600,
                                               ),
                                               T(
-                                                'Machine Learning Studio • ONNX Inspection & Training',
+                                                'Machine Learning Studio • Local model inspection',
                                                 size: 13,
                                                 color: pal.muted,
                                                 maxLines: 2,
@@ -479,8 +479,8 @@ class _LauncherWindowState extends State<LauncherWindow> {
               const SizedBox(height: 10),
               _InfoBullet(
                 icon: Icons.account_tree_outlined,
-                title: 'ONNX Graph Inspector',
-                detail: 'Drag to pan, scroll to zoom, and click any node to inspect attributes and tensor shapes.',
+                title: 'Model Inspector',
+                detail: 'Explore ONNX and TensorFlow Lite graphs node by node, or browse the tensors of SafeTensors, PyTorch, GGUF and NumPy files.',
               ),
             ],
           ),

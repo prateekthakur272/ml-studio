@@ -55,6 +55,8 @@ const _viewItems = <MenuItemSpec>[
 ];
 
 const _runtimeItems = <MenuItemSpec>[
+  MenuCommand(Cmd.playgroundOpen),
+  _div,
   MenuCommand(Cmd.workerStart),
   MenuCommand(Cmd.workerRestart),
   MenuCommand(Cmd.workerStop),

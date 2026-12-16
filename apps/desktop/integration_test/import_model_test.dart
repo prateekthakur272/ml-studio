@@ -89,7 +89,7 @@ void main() {
 
     Future<void> importModel(String name) async {
       fixture = name;
-      await tap(find.text('Import ONNX model'));
+      await tap(find.text('Import model').first);
       await tap(find.text('Link to file'));
       await until(find.widgetWithText(ListTile, name));
     }

@@ -1,4 +1,6 @@
 export 'src/runtime_client.dart'
     show RuntimeClient, WorkerInfo, TaskUpdate, ArtifactInspection;
+export 'src/playground_models.dart';
 export 'src/worker_config.dart';
 export 'src/worker_manager.dart';
+export 'src/tensor_models.dart';

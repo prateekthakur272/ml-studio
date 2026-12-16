@@ -9,6 +9,7 @@ import '../../theme/theme.dart';
 import 'inspector_widgets.dart';
 import 'model_properties.dart';
 import 'model_view_controller.dart';
+import 'tensors/tensor_values_view.dart';
 
 /// Netron-style properties panel: the model when nothing is selected, else the
 /// selected node with its attributes, inputs and outputs.
@@ -183,6 +184,20 @@ class NodeInspector extends StatelessWidget {
     );
   }
 
+  /// Offered for stored tensors with a fixed shape, when they can be read.
+  VoidCallback? _viewValues(BuildContext context, IrGraph graph, String name) {
+    final source = controller.tensorSource;
+    final tensor = graph.tensors[name];
+    if (source == null ||
+        tensor == null ||
+        !graph.parameterNames.contains(name) ||
+        tensor.shape == null ||
+        tensor.shape!.any((d) => d is! int)) {
+      return null;
+    }
+    return () => showTensorValuesDialog(context, source, tensor);
+  }
+
   Widget _operator(BuildContext context, IrNode op, Widget clearBtn) {
     final p = context.pal;
     final ir = controller.ir!;
@@ -209,6 +224,7 @@ class NodeInspector extends StatelessWidget {
             info: graph.tensors[name],
             formalName: schema?.inputName(i),
             isParameter: graph.parameterNames.contains(name),
+            onViewValues: _viewValues(context, graph, name),
             onNameTap: controller.producerOf(name) == null
                 ? null
                 : () => controller.select(

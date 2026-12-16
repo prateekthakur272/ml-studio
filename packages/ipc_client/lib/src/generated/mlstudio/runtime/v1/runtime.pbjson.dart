@@ -164,6 +164,215 @@ const GraphChunk$json = {
 final $typed_data.Uint8List graphChunkDescriptor =
     $convert.base64Decode('CgpHcmFwaENodW5rEhIKBGRhdGEYASABKAxSBGRhdGE=');
 
+@$core.Deprecated('Use readTensorSliceRequestDescriptor instead')
+const ReadTensorSliceRequest$json = {
+  '1': 'ReadTensorSliceRequest',
+  '2': [
+    {'1': 'request_id', '3': 1, '4': 1, '5': 9, '10': 'requestId'},
+    {'1': 'path', '3': 2, '4': 1, '5': 9, '10': 'path'},
+    {'1': 'tensor_name', '3': 3, '4': 1, '5': 9, '10': 'tensorName'},
+    {'1': 'starts', '3': 4, '4': 3, '5': 3, '10': 'starts'},
+    {'1': 'lengths', '3': 5, '4': 3, '5': 3, '10': 'lengths'},
+  ],
+};
+
+/// Descriptor for `ReadTensorSliceRequest`. Decode as a `google.protobuf.DescriptorProto`.
+final $typed_data.Uint8List readTensorSliceRequestDescriptor = $convert.base64Decode(
+    'ChZSZWFkVGVuc29yU2xpY2VSZXF1ZXN0Eh0KCnJlcXVlc3RfaWQYASABKAlSCXJlcXVlc3RJZB'
+    'ISCgRwYXRoGAIgASgJUgRwYXRoEh8KC3RlbnNvcl9uYW1lGAMgASgJUgp0ZW5zb3JOYW1lEhYK'
+    'BnN0YXJ0cxgEIAMoA1IGc3RhcnRzEhgKB2xlbmd0aHMYBSADKANSB2xlbmd0aHM=');
+
+@$core.Deprecated('Use readTensorSliceResponseDescriptor instead')
+const ReadTensorSliceResponse$json = {
+  '1': 'ReadTensorSliceResponse',
+  '2': [
+    {'1': 'dtype', '3': 1, '4': 1, '5': 9, '10': 'dtype'},
+    {'1': 'shape', '3': 2, '4': 3, '5': 3, '10': 'shape'},
+    {'1': 'values_json', '3': 3, '4': 1, '5': 9, '10': 'valuesJson'},
+    {'1': 'exact', '3': 4, '4': 1, '5': 8, '10': 'exact'},
+    {'1': 'note', '3': 5, '4': 1, '5': 9, '10': 'note'},
+  ],
+};
+
+/// Descriptor for `ReadTensorSliceResponse`. Decode as a `google.protobuf.DescriptorProto`.
+final $typed_data.Uint8List readTensorSliceResponseDescriptor = $convert.base64Decode(
+    'ChdSZWFkVGVuc29yU2xpY2VSZXNwb25zZRIUCgVkdHlwZRgBIAEoCVIFZHR5cGUSFAoFc2hhcG'
+    'UYAiADKANSBXNoYXBlEh8KC3ZhbHVlc19qc29uGAMgASgJUgp2YWx1ZXNKc29uEhQKBWV4YWN0'
+    'GAQgASgIUgVleGFjdBISCgRub3RlGAUgASgJUgRub3Rl');
+
+@$core.Deprecated('Use getTensorStatsRequestDescriptor instead')
+const GetTensorStatsRequest$json = {
+  '1': 'GetTensorStatsRequest',
+  '2': [
+    {'1': 'request_id', '3': 1, '4': 1, '5': 9, '10': 'requestId'},
+    {'1': 'path', '3': 2, '4': 1, '5': 9, '10': 'path'},
+    {'1': 'tensor_name', '3': 3, '4': 1, '5': 9, '10': 'tensorName'},
+  ],
+};
+
+/// Descriptor for `GetTensorStatsRequest`. Decode as a `google.protobuf.DescriptorProto`.
+final $typed_data.Uint8List getTensorStatsRequestDescriptor = $convert.base64Decode(
+    'ChVHZXRUZW5zb3JTdGF0c1JlcXVlc3QSHQoKcmVxdWVzdF9pZBgBIAEoCVIJcmVxdWVzdElkEh'
+    'IKBHBhdGgYAiABKAlSBHBhdGgSHwoLdGVuc29yX25hbWUYAyABKAlSCnRlbnNvck5hbWU=');
+
+@$core.Deprecated('Use getTensorStatsResponseDescriptor instead')
+const GetTensorStatsResponse$json = {
+  '1': 'GetTensorStatsResponse',
+  '2': [
+    {'1': 'stats_json', '3': 1, '4': 1, '5': 9, '10': 'statsJson'},
+  ],
+};
+
+/// Descriptor for `GetTensorStatsResponse`. Decode as a `google.protobuf.DescriptorProto`.
+final $typed_data.Uint8List getTensorStatsResponseDescriptor =
+    $convert.base64Decode(
+        'ChZHZXRUZW5zb3JTdGF0c1Jlc3BvbnNlEh0KCnN0YXRzX2pzb24YASABKAlSCXN0YXRzSnNvbg'
+        '==');
+
+@$core.Deprecated('Use describeModelRequestDescriptor instead')
+const DescribeModelRequest$json = {
+  '1': 'DescribeModelRequest',
+  '2': [
+    {'1': 'request_id', '3': 1, '4': 1, '5': 9, '10': 'requestId'},
+    {'1': 'path', '3': 2, '4': 1, '5': 9, '10': 'path'},
+  ],
+};
+
+/// Descriptor for `DescribeModelRequest`. Decode as a `google.protobuf.DescriptorProto`.
+final $typed_data.Uint8List describeModelRequestDescriptor = $convert.base64Decode(
+    'ChREZXNjcmliZU1vZGVsUmVxdWVzdBIdCgpyZXF1ZXN0X2lkGAEgASgJUglyZXF1ZXN0SWQSEg'
+    'oEcGF0aBgCIAEoCVIEcGF0aA==');
+
+@$core.Deprecated('Use describeModelResponseDescriptor instead')
+const DescribeModelResponse$json = {
+  '1': 'DescribeModelResponse',
+  '2': [
+    {'1': 'signature_json', '3': 1, '4': 1, '5': 9, '10': 'signatureJson'},
+  ],
+};
+
+/// Descriptor for `DescribeModelResponse`. Decode as a `google.protobuf.DescriptorProto`.
+final $typed_data.Uint8List describeModelResponseDescriptor = $convert.base64Decode(
+    'ChVEZXNjcmliZU1vZGVsUmVzcG9uc2USJQoOc2lnbmF0dXJlX2pzb24YASABKAlSDXNpZ25hdH'
+    'VyZUpzb24=');
+
+@$core.Deprecated('Use runInferenceRequestDescriptor instead')
+const RunInferenceRequest$json = {
+  '1': 'RunInferenceRequest',
+  '2': [
+    {'1': 'request_id', '3': 1, '4': 1, '5': 9, '10': 'requestId'},
+    {'1': 'path', '3': 2, '4': 1, '5': 9, '10': 'path'},
+    {'1': 'mode', '3': 3, '4': 1, '5': 9, '10': 'mode'},
+    {'1': 'options_json', '3': 4, '4': 1, '5': 9, '10': 'optionsJson'},
+    {'1': 'image', '3': 5, '4': 1, '5': 12, '10': 'image'},
+    {'1': 'provider', '3': 6, '4': 1, '5': 9, '10': 'provider'},
+  ],
+};
+
+/// Descriptor for `RunInferenceRequest`. Decode as a `google.protobuf.DescriptorProto`.
+final $typed_data.Uint8List runInferenceRequestDescriptor = $convert.base64Decode(
+    'ChNSdW5JbmZlcmVuY2VSZXF1ZXN0Eh0KCnJlcXVlc3RfaWQYASABKAlSCXJlcXVlc3RJZBISCg'
+    'RwYXRoGAIgASgJUgRwYXRoEhIKBG1vZGUYAyABKAlSBG1vZGUSIQoMb3B0aW9uc19qc29uGAQg'
+    'ASgJUgtvcHRpb25zSnNvbhIUCgVpbWFnZRgFIAEoDFIFaW1hZ2USGgoIcHJvdmlkZXIYBiABKA'
+    'lSCHByb3ZpZGVy');
+
+@$core.Deprecated('Use runInferenceResponseDescriptor instead')
+const RunInferenceResponse$json = {
+  '1': 'RunInferenceResponse',
+  '2': [
+    {'1': 'result_json', '3': 1, '4': 1, '5': 9, '10': 'resultJson'},
+  ],
+};
+
+/// Descriptor for `RunInferenceResponse`. Decode as a `google.protobuf.DescriptorProto`.
+final $typed_data.Uint8List runInferenceResponseDescriptor = $convert.base64Decode(
+    'ChRSdW5JbmZlcmVuY2VSZXNwb25zZRIfCgtyZXN1bHRfanNvbhgBIAEoCVIKcmVzdWx0SnNvbg'
+    '==');
+
+@$core.Deprecated('Use listCamerasRequestDescriptor instead')
+const ListCamerasRequest$json = {
+  '1': 'ListCamerasRequest',
+  '2': [
+    {'1': 'request_id', '3': 1, '4': 1, '5': 9, '10': 'requestId'},
+  ],
+};
+
+/// Descriptor for `ListCamerasRequest`. Decode as a `google.protobuf.DescriptorProto`.
+final $typed_data.Uint8List listCamerasRequestDescriptor =
+    $convert.base64Decode(
+        'ChJMaXN0Q2FtZXJhc1JlcXVlc3QSHQoKcmVxdWVzdF9pZBgBIAEoCVIJcmVxdWVzdElk');
+
+@$core.Deprecated('Use cameraInfoDescriptor instead')
+const CameraInfo$json = {
+  '1': 'CameraInfo',
+  '2': [
+    {'1': 'index', '3': 1, '4': 1, '5': 5, '10': 'index'},
+    {'1': 'name', '3': 2, '4': 1, '5': 9, '10': 'name'},
+  ],
+};
+
+/// Descriptor for `CameraInfo`. Decode as a `google.protobuf.DescriptorProto`.
+final $typed_data.Uint8List cameraInfoDescriptor = $convert.base64Decode(
+    'CgpDYW1lcmFJbmZvEhQKBWluZGV4GAEgASgFUgVpbmRleBISCgRuYW1lGAIgASgJUgRuYW1l');
+
+@$core.Deprecated('Use listCamerasResponseDescriptor instead')
+const ListCamerasResponse$json = {
+  '1': 'ListCamerasResponse',
+  '2': [
+    {
+      '1': 'cameras',
+      '3': 1,
+      '4': 3,
+      '5': 11,
+      '6': '.mlstudio.runtime.v1.CameraInfo',
+      '10': 'cameras'
+    },
+    {'1': 'problem', '3': 2, '4': 1, '5': 9, '10': 'problem'},
+  ],
+};
+
+/// Descriptor for `ListCamerasResponse`. Decode as a `google.protobuf.DescriptorProto`.
+final $typed_data.Uint8List listCamerasResponseDescriptor = $convert.base64Decode(
+    'ChNMaXN0Q2FtZXJhc1Jlc3BvbnNlEjkKB2NhbWVyYXMYASADKAsyHy5tbHN0dWRpby5ydW50aW'
+    '1lLnYxLkNhbWVyYUluZm9SB2NhbWVyYXMSGAoHcHJvYmxlbRgCIAEoCVIHcHJvYmxlbQ==');
+
+@$core.Deprecated('Use streamCameraRequestDescriptor instead')
+const StreamCameraRequest$json = {
+  '1': 'StreamCameraRequest',
+  '2': [
+    {'1': 'request_id', '3': 1, '4': 1, '5': 9, '10': 'requestId'},
+    {'1': 'path', '3': 2, '4': 1, '5': 9, '10': 'path'},
+    {'1': 'camera_index', '3': 3, '4': 1, '5': 5, '10': 'cameraIndex'},
+    {'1': 'options_json', '3': 4, '4': 1, '5': 9, '10': 'optionsJson'},
+    {'1': 'provider', '3': 5, '4': 1, '5': 9, '10': 'provider'},
+    {'1': 'max_fps', '3': 6, '4': 1, '5': 1, '10': 'maxFps'},
+  ],
+};
+
+/// Descriptor for `StreamCameraRequest`. Decode as a `google.protobuf.DescriptorProto`.
+final $typed_data.Uint8List streamCameraRequestDescriptor = $convert.base64Decode(
+    'ChNTdHJlYW1DYW1lcmFSZXF1ZXN0Eh0KCnJlcXVlc3RfaWQYASABKAlSCXJlcXVlc3RJZBISCg'
+    'RwYXRoGAIgASgJUgRwYXRoEiEKDGNhbWVyYV9pbmRleBgDIAEoBVILY2FtZXJhSW5kZXgSIQoM'
+    'b3B0aW9uc19qc29uGAQgASgJUgtvcHRpb25zSnNvbhIaCghwcm92aWRlchgFIAEoCVIIcHJvdm'
+    'lkZXISFwoHbWF4X2ZwcxgGIAEoAVIGbWF4RnBz');
+
+@$core.Deprecated('Use cameraFrameDescriptor instead')
+const CameraFrame$json = {
+  '1': 'CameraFrame',
+  '2': [
+    {'1': 'jpeg', '3': 1, '4': 1, '5': 12, '10': 'jpeg'},
+    {'1': 'result_json', '3': 2, '4': 1, '5': 9, '10': 'resultJson'},
+    {'1': 'timestamp_unix_ms', '3': 3, '4': 1, '5': 3, '10': 'timestampUnixMs'},
+    {'1': 'error', '3': 4, '4': 1, '5': 9, '10': 'error'},
+  ],
+};
+
+/// Descriptor for `CameraFrame`. Decode as a `google.protobuf.DescriptorProto`.
+final $typed_data.Uint8List cameraFrameDescriptor = $convert.base64Decode(
+    'CgtDYW1lcmFGcmFtZRISCgRqcGVnGAEgASgMUgRqcGVnEh8KC3Jlc3VsdF9qc29uGAIgASgJUg'
+    'pyZXN1bHRKc29uEioKEXRpbWVzdGFtcF91bml4X21zGAMgASgDUg90aW1lc3RhbXBVbml4TXMS'
+    'FAoFZXJyb3IYBCABKAlSBWVycm9y');
+
 @$core.Deprecated('Use startTaskRequestDescriptor instead')
 const StartTaskRequest$json = {
   '1': 'StartTaskRequest',

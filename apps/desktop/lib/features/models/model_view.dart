@@ -13,9 +13,20 @@ import 'node_filters.dart';
 
 /// Search and node list beside the graph canvas, styled in DevSpace's language.
 class ModelView extends StatefulWidget {
-  const ModelView({super.key, required this.controller});
+  const ModelView({
+    super.key,
+    required this.controller,
+    this.onOpenPlayground,
+    this.playgroundReason,
+  });
 
   final ModelViewController controller;
+
+  /// Opens the playground for this model; the button is hidden when null.
+  final VoidCallback? onOpenPlayground;
+
+  /// Why the model cannot be run; the button is then disabled.
+  final String? playgroundReason;
 
   @override
   State<ModelView> createState() => _ModelViewState();
@@ -398,7 +409,11 @@ class _ModelViewState extends State<ModelView> {
           Positioned(
             right: 12,
             top: 12,
-            child: GraphOptionsBar(controller: controller),
+            child: GraphOptionsBar(
+              controller: controller,
+              onOpenPlayground: widget.onOpenPlayground,
+              playgroundReason: widget.playgroundReason,
+            ),
           ),
           Positioned(
             right: 12,

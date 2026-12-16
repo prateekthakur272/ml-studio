@@ -19,6 +19,7 @@ import 'core/persistence/legacy_migration.dart';
 import 'core/persistence/sqlite_repositories.dart';
 import 'core/storage/preferences.dart';
 import 'core/updates/update_checker.dart';
+import 'features/models/model_formats.dart';
 import 'features/models/models_controller.dart';
 import 'features/projects/projects_controller.dart';
 import 'features/projects/session_tracker.dart';
@@ -128,9 +129,9 @@ Future<void> _start() async {
       pickDirectory: () => getDirectoryPath(confirmButtonText: 'Use folder'),
       models: models,
       pickModelFile: () async => (await openFile(
-        acceptedTypeGroups: const [
-          XTypeGroup(label: 'ONNX models', extensions: ['onnx']),
-        ],
+        acceptedTypeGroups: pickerTypeGroups(
+          worker.info?.supportedFormats ?? const [],
+        ),
       ))?.path,
       themeController: themeController,
       services: services,

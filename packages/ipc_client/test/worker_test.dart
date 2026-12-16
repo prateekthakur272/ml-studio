@@ -22,8 +22,21 @@ void main() {
       WorkerState.ready,
       reason: '${manager.error?.details}',
     );
-    expect(manager.info!.supportedOperations, ['diagnostics.self_test']);
-    expect(manager.info!.supportedFormats, ['onnx']);
+    expect(
+      manager.info!.supportedOperations,
+      contains('diagnostics.self_test'),
+    );
+    expect(
+      manager.info!.supportedFormats,
+      containsAll([
+        'onnx',
+        'safetensors',
+        'pytorch',
+        'tflite',
+        'gguf',
+        'numpy',
+      ]),
+    );
     await manager.stop();
     expect(manager.state, WorkerState.stopped);
     expect(manager.processId, isNull);

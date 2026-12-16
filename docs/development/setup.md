@@ -7,7 +7,7 @@
 | Flutter (stable) | 3.50.0 | CI workflow |
 | Dart | 3.14.0 | `pubspec.yaml` (`^3.14.0`), `pubspec.lock` |
 | Python | 3.12 (allowed: 3.11 to 3.13; only 3.12 tested) | `runtime/pyproject.toml` |
-| gRPC, protobuf, protoc, CMake, Ninja | see lock file | `runtime/uv.lock` |
+| gRPC, protobuf, protoc, CMake, Ninja, ONNX, ONNX Runtime, LiteRT, Pillow, tokenizers, OpenCV | see lock file | `runtime/uv.lock` |
 | C++ | C++20 | `native/CMakeLists.txt` |
 
 Verified on macOS (arm64) with Xcode 27.2. CMake, Ninja and protoc come from the

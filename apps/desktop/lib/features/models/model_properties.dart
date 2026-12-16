@@ -5,6 +5,8 @@ import '../../components/inspector.dart';
 import '../../components/text.dart';
 import '../../theme/theme.dart';
 import 'inspector_widgets.dart';
+import 'model_formats.dart';
+import 'tensors/format_details.dart';
 import 'model_list.dart' show formatBytes;
 import 'model_view_controller.dart';
 
@@ -47,7 +49,7 @@ List<InspectorSectionData> modelSections(
       title: 'MODEL PROPERTIES',
       entries: [
         InspectorEntry(label: 'Name', value: ir.name, mono: false),
-        InspectorEntry(label: 'Format', value: ir.sourceFormat),
+        InspectorEntry(label: 'Format', value: formatName(ir.sourceFormat)),
         InspectorEntry(label: 'Producer', value: producer),
         if (ir.irVersion != null)
           InspectorEntry(label: 'IR version', value: '${ir.irVersion}'),
@@ -72,17 +74,27 @@ List<InspectorSectionData> modelSections(
           ),
       ],
     ),
-    InspectorSectionData(
-      id: 'opsets',
-      title: 'OPSET IMPORTS',
-      entries: [
-        for (final e in ir.opsets.entries)
-          InspectorEntry(label: e.key, value: 'version ${e.value}'),
-      ],
-      trailingContent: ir.opsets.isEmpty
-          ? const EmptyNote('The model imports no operator sets.')
-          : null,
-    ),
+    for (final section in formatSections(ir.formatDetails))
+      InspectorSectionData(
+        id: 'format-${section.title}',
+        title: section.title == 'GENERAL' ? 'FORMAT DETAILS' : section.title,
+        entries: [
+          for (final (label, value) in section.entries.take(100))
+            InspectorEntry(label: label, value: value),
+        ],
+      ),
+    if (ir.opsets.isNotEmpty || ir.sourceFormat == 'onnx')
+      InspectorSectionData(
+        id: 'opsets',
+        title: 'OPSET IMPORTS',
+        entries: [
+          for (final e in ir.opsets.entries)
+            InspectorEntry(label: e.key, value: 'version ${e.value}'),
+        ],
+        trailingContent: ir.opsets.isEmpty
+            ? const EmptyNote('The model imports no operator sets.')
+            : null,
+      ),
     if (ir.metadataProps.isNotEmpty)
       InspectorSectionData(
         id: 'metadata',

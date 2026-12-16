@@ -1,11 +1,15 @@
+import 'dart:async';
 import 'dart:convert';
 import 'dart:math';
 import 'dart:typed_data';
 
+import 'package:fixnum/fixnum.dart';
 import 'package:grpc/grpc.dart';
 import 'package:ml_studio_domain/ml_studio_domain.dart';
 
 import 'generated/mlstudio/runtime/v1/runtime.pbgrpc.dart' as pb;
+import 'playground_models.dart';
+import 'tensor_models.dart';
 
 const protocolVersion = 1;
 const _tokenHeader = 'x-mlstudio-token';
@@ -138,6 +142,204 @@ class RuntimeClient {
     return bytes.takeBytes();
   });
 
+  static const _sliceTimeout = Duration(minutes: 2);
+  static const _statsTimeout = Duration(minutes: 10);
+
+  /// A bounded window of a stored tensor. Empty [starts] and [lengths] mean
+  /// the first elements in row-major order, up to the limit.
+  Future<TensorSlice> readTensorSlice(
+    String path,
+    String tensorName, {
+    List<int> starts = const [],
+    List<int> lengths = const [],
+  }) => _guard(() async {
+    final r = await _stub.readTensorSlice(
+      pb.ReadTensorSliceRequest(
+        requestId: _requestId(),
+        path: path,
+        tensorName: tensorName,
+        starts: [for (final v in starts) Int64(v)],
+        lengths: [for (final v in lengths) Int64(v)],
+      ),
+      options: CallOptions(timeout: _sliceTimeout),
+    );
+    return _parse(
+      () => TensorSlice.parse(
+        dtype: r.dtype,
+        shape: [for (final d in r.shape) d.toInt()],
+        valuesJson: r.valuesJson,
+        exact: r.exact,
+        note: r.note,
+      ),
+      'tensor slice',
+    );
+  });
+
+  /// Value statistics of a stored tensor. When [cancelWhen] completes first,
+  /// the call is cancelled on the wire and this throws an [AppError] with
+  /// [ErrorCode.taskCancelled].
+  Future<TensorStatsResult> getTensorStats(
+    String path,
+    String tensorName, {
+    Future<void>? cancelWhen,
+  }) => _guard(() async {
+    final call = _stub.getTensorStats(
+      pb.GetTensorStatsRequest(
+        requestId: _requestId(),
+        path: path,
+        tensorName: tensorName,
+      ),
+      options: CallOptions(timeout: _statsTimeout),
+    );
+    var cancelled = false;
+    unawaited(
+      cancelWhen?.then((_) {
+        cancelled = true;
+        return call.cancel();
+      }),
+    );
+    try {
+      final r = await call;
+      final stats = _parse(
+        () => TensorStatsResult.parse(r.statsJson),
+        'statistics report',
+      );
+      return stats;
+    } on GrpcError catch (error) {
+      if (cancelled && error.code == StatusCode.cancelled) {
+        throw AppError(
+          ErrorCode.taskCancelled,
+          'The calculation was cancelled.',
+          component: 'tensors',
+        );
+      }
+      rethrow;
+    }
+  });
+
+  static const _describeTimeout = Duration(minutes: 2);
+  static const _inferenceTimeout = Duration(minutes: 10);
+  static const _cameraListTimeout = Duration(seconds: 30);
+
+  /// The model's signature, for the playground. Runs nothing.
+  Future<ModelSignature> describeModel(String path) => _guard(() async {
+    final r = await _stub.describeModel(
+      pb.DescribeModelRequest(requestId: _requestId(), path: path),
+      options: CallOptions(timeout: _describeTimeout),
+    );
+    return _parse(() => ModelSignature.parse(r.signatureJson), 'signature');
+  });
+
+  /// One inference. [mode] is `image`, `text` or `tensors`; [image] holds the
+  /// encoded picture for image mode. When [cancelWhen] completes first, the
+  /// call is cancelled on the wire and this throws an [AppError] with
+  /// [ErrorCode.taskCancelled].
+  Future<InferenceResult> runInference(
+    String path,
+    String mode,
+    Map<String, Object?> options, {
+    Uint8List? image,
+    String provider = '',
+    Future<void>? cancelWhen,
+  }) => _guard(() async {
+    final call = _stub.runInference(
+      pb.RunInferenceRequest(
+        requestId: _requestId(),
+        path: path,
+        mode: mode,
+        optionsJson: jsonEncode(options),
+        image: image,
+        provider: provider,
+      ),
+      options: CallOptions(timeout: _inferenceTimeout),
+    );
+    var cancelled = false;
+    unawaited(
+      cancelWhen?.then((_) {
+        cancelled = true;
+        return call.cancel();
+      }),
+    );
+    final InferenceResult result;
+    try {
+      final r = await call;
+      result = _parse(() => InferenceResult.parse(r.resultJson), 'result');
+    } on GrpcError catch (error) {
+      if (cancelled && error.code == StatusCode.cancelled) {
+        throw AppError(
+          ErrorCode.taskCancelled,
+          'The run was cancelled.',
+          component: 'playground',
+        );
+      }
+      rethrow;
+    }
+    return result;
+  });
+
+  /// The cameras the worker can open, or the reason it cannot.
+  Future<CameraList> listCameras() => _guard(() async {
+    final r = await _stub.listCameras(
+      pb.ListCamerasRequest(requestId: _requestId()),
+      options: CallOptions(timeout: _cameraListTimeout),
+    );
+    return CameraList(
+      cameras: [
+        for (final c in r.cameras) CameraDevice(index: c.index, name: c.name),
+      ],
+      problem: r.problem,
+    );
+  });
+
+  /// Live frames and predictions. The stream ends when the subscription is
+  /// cancelled, and that cancels the call, which releases the camera.
+  Stream<CameraFrameResult> streamCamera(
+    String path,
+    int cameraIndex,
+    Map<String, Object?> options, {
+    String provider = '',
+    double maxFps = 0,
+  }) async* {
+    final frames = _stub.streamCamera(
+      pb.StreamCameraRequest(
+        requestId: _requestId(),
+        path: path,
+        cameraIndex: cameraIndex,
+        optionsJson: jsonEncode(options),
+        provider: provider,
+        maxFps: maxFps,
+      ),
+    );
+    try {
+      await for (final frame in frames) {
+        yield CameraFrameResult.fromParts(
+          jpeg: frame.jpeg,
+          resultJson: frame.resultJson,
+          timestampMs: frame.timestampUnixMs.toInt(),
+          error: frame.error,
+        );
+      }
+    } on GrpcError catch (error) {
+      throw _translate(error, null);
+    } finally {
+      // Runs when the listener cancels: this is what stops the worker.
+      unawaited(frames.cancel());
+    }
+  }
+
+  static T _parse<T>(T Function() parse, String what) {
+    try {
+      return parse();
+    } on FormatException catch (error) {
+      throw AppError(
+        ErrorCode.internalError,
+        'The worker sent a $what this version of ML Studio cannot read.',
+        component: 'ipc',
+        details: error.message,
+      );
+    }
+  }
+
   Future<void> startTask(
     String taskId,
     String taskType,
@@ -206,6 +408,17 @@ class RuntimeClient {
         ),
         error.message ?? 'The worker could not read the model.',
         component: 'adapter',
+        recoverable: true,
+      );
+    }
+    // An older worker does not have every method the app knows.
+    if (error.code == StatusCode.unimplemented) {
+      return AppError(
+        ErrorCode.dependencyMissing,
+        'The running Python worker does not support this yet. Update the '
+        'worker and restart it.',
+        component: 'ipc',
+        details: error.message,
         recoverable: true,
       );
     }

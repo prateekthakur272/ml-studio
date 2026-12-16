@@ -49,6 +49,64 @@ class TensorStats {
   bool get isUnavailable => status == 'unavailable';
 }
 
+/// A JSON object with string keys, or an empty map for anything else.
+Map<String, Object?> _object(Object? value) => value is Map
+    ? {for (final e in value.entries) '${e.key}': e.value}
+    : const {};
+
+/// Quantization parameters of a tensor (IR 1.1, optional). Every field is
+/// parsed defensively: a per-tensor value and a per-axis list are both read.
+class TensorQuantization {
+  const TensorQuantization({
+    this.scheme,
+    this.scales = const [],
+    this.zeroPoints = const [],
+    this.axis,
+  });
+
+  /// Null when [value] is not an object or carries nothing readable.
+  static TensorQuantization? fromJson(Object? value) {
+    if (value is! Map) return null;
+    final json = _object(value);
+    List<num> numbers(Object? v) => [
+      for (final item in v is List ? v : [v])
+        if (item is num) item,
+    ];
+    final scheme = json['scheme'];
+    final axis = json['axis'];
+    final result = TensorQuantization(
+      scheme: scheme is String ? scheme : null,
+      scales: numbers(json['scale']),
+      zeroPoints: numbers(json['zero_point']),
+      axis: axis is int ? axis : null,
+    );
+    return result.scheme == null &&
+            result.scales.isEmpty &&
+            result.zeroPoints.isEmpty
+        ? null
+        : result;
+  }
+
+  final String? scheme;
+  final List<num> scales;
+  final List<num> zeroPoints;
+  final int? axis;
+
+  /// One line, such as `affine, scale 0.0039, zero point -128`.
+  String get summary => [
+    scheme ?? 'quantized',
+    if (scales.length == 1)
+      'scale ${scales.single}'
+    else if (scales.length > 1)
+      '${scales.length} scales',
+    if (zeroPoints.length == 1)
+      'zero point ${zeroPoints.single}'
+    else if (zeroPoints.length > 1)
+      '${zeroPoints.length} zero points',
+    if (axis != null && scales.length > 1) 'axis $axis',
+  ].join(', ');
+}
+
 /// Metadata of an input, output, intermediate value or stored tensor.
 class TensorInfo {
   TensorInfo.fromJson(_Json json)
@@ -56,9 +114,11 @@ class TensorInfo {
       shape = (json['shape'] as List?)?.cast<Object?>(),
       dtype = json['dtype'] as String,
       sourceDtype = json['source_dtype'] as String?,
-      provenance = json['provenance'] as String,
+      provenance = json['provenance'] as String? ?? 'unknown',
       byteSize = json['byte_size'] as int?,
       external = json['external'] == true,
+      quantization = TensorQuantization.fromJson(json['quantization']),
+      group = json['group'] is String ? json['group'] as String : null,
       stats = json['stats'] == null
           ? null
           : TensorStats.fromJson(json['stats'] as _Json);
@@ -75,6 +135,10 @@ class TensorInfo {
   final String provenance;
   final int? byteSize;
   final bool external;
+  final TensorQuantization? quantization;
+
+  /// Dotted prefix of the name, for display (IR 1.1, optional).
+  final String? group;
 
   /// Only stored tensors (initializers, tensor attributes) have statistics.
   final TensorStats? stats;
@@ -220,7 +284,7 @@ class IrGraph {
       values = _list(json['values'], TensorInfo.fromJson),
       docString = json['doc_string'] as String? ?? '',
       nodes = [
-        for (final node in (json['nodes'] as List).cast<_Json>())
+        for (final node in (json['nodes'] as List? ?? const []).cast<_Json>())
           IrNode.fromJson(
             node,
             operators['${node['domain']}:${node['operator']}'],
@@ -306,8 +370,9 @@ class ModelIr {
       metadataProps = (model['metadata_props'] as Map? ?? const {})
           .cast<String, String>(),
       supportLevel = model['support_level'] as String,
-      warnings = (model['warnings'] as List).cast<String>(),
-      opsets = (model['opsets'] as Map).cast<String, int>(),
+      warnings = (model['warnings'] as List? ?? const []).cast<String>(),
+      opsets = (model['opsets'] as Map? ?? const {}).cast<String, int>(),
+      formatDetails = _object(model['format_details']),
       graphs = [
         for (final graph in model['graphs'] as List)
           IrGraph.fromJson(graph as _Json, operators),
@@ -337,6 +402,9 @@ class ModelIr {
   final String supportLevel;
   final List<String> warnings;
   final Map<String, int> opsets;
+
+  /// Format-specific facts (IR 1.1, optional); empty when absent.
+  final Map<String, Object?> formatDetails;
 
   /// Operator documentation by `domain:Operator`; empty for IR 1.0.
   final Map<String, OperatorInfo> operators;

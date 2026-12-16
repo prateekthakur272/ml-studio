@@ -1,6 +1,5 @@
 import 'package:material_ui/material_ui.dart';
 import 'package:ml_studio_domain/ml_studio_domain.dart';
-import 'package:path/path.dart' as p;
 
 import '../../components/buttons.dart';
 import '../../components/layout.dart';
@@ -8,6 +7,8 @@ import '../../components/modifiers.dart';
 import '../../components/illustrations.dart';
 import '../../components/text.dart';
 import '../../theme/theme.dart';
+import 'import_flow.dart';
+import 'model_formats.dart';
 import 'models_controller.dart';
 
 /// Returns a model file chosen by the user, or null if dismissed.
@@ -22,6 +23,7 @@ class ModelList extends StatefulWidget {
     required this.pickModelFile,
     required this.onOpen,
     required this.onRemoved,
+    this.onPlayground,
   });
 
   final Project project;
@@ -29,6 +31,9 @@ class ModelList extends StatefulWidget {
   final ModelFilePicker pickModelFile;
   final ValueChanged<Artifact> onOpen;
   final ValueChanged<String> onRemoved;
+
+  /// Opens the model in the playground; the button is hidden when null.
+  final ValueChanged<Artifact>? onPlayground;
 
   @override
   State<ModelList> createState() => _ModelListState();
@@ -46,41 +51,12 @@ class _ModelListState extends State<ModelList> {
     );
   }
 
-  Future<void> _import() async {
-    final path = await widget.pickModelFile();
-    if (path == null || !mounted) return;
-    final pal = context.pal;
-    final copy = await showDialog<bool>(
-      context: context,
-      builder: (context) => ModalScaffold(
-        title: 'Import ${p.basename(path)}',
-        width: 460,
-        onClose: () => Navigator.pop(context),
-        actions: [
-          Btn(label: 'Cancel', onClick: () => Navigator.pop(context)),
-          Btn(
-            label: 'Copy into project',
-            outlined: true,
-            onClick: () => Navigator.pop(context, true),
-          ),
-          Btn(
-            label: 'Link to file',
-            primary: true,
-            onClick: () => Navigator.pop(context, false),
-          ),
-        ],
-        child: T(
-          'Link to the file where it is, or copy it into the project folder. '
-          'The original is not modified either way.',
-          size: 12.5,
-          color: pal.muted,
-          maxLines: 4,
-        ),
-      ),
-    );
-    if (copy == null) return;
-    await _models.import(widget.project, path, copy: copy);
-  }
+  Future<void> _import() => runImportFlow(
+    context,
+    project: widget.project,
+    models: _models,
+    pickModelFile: widget.pickModelFile,
+  );
 
   @override
   Widget build(BuildContext context) {
@@ -108,7 +84,7 @@ class _ModelListState extends State<ModelList> {
             ),
             Btn(
               icon: Icons.file_open_outlined,
-              label: 'Import ONNX model',
+              label: 'Import model',
               primary: true,
               onClick: _models.canImport && !importing ? _import : null,
             ),
@@ -118,7 +94,7 @@ class _ModelListState extends State<ModelList> {
           Padding(
             padding: const EdgeInsets.only(top: 8),
             child: T(
-              'Importing needs a running worker with ONNX support.',
+              'Importing needs a running Python worker.',
               size: 12,
               color: pal.muted,
             ),
@@ -179,10 +155,11 @@ class _ModelListState extends State<ModelList> {
                 const SizedBox(width: 14),
                 Expanded(
                   child: T(
-                    'No models yet. Import an .onnx file to inspect it.',
+                    'No models yet. Import an ONNX, SafeTensors, PyTorch, '
+                    'TensorFlow Lite, GGUF or NumPy file to inspect it.',
                     size: 13,
                     color: pal.muted,
-                    maxLines: 2,
+                    maxLines: 3,
                   ),
                 ),
               ],
@@ -192,7 +169,11 @@ class _ModelListState extends State<ModelList> {
           _ModelCard(
             artifact: artifact,
             model: model,
+            playgroundReason: _models.playgroundBlocked(artifact),
             onOpen: () => widget.onOpen(artifact),
+            onPlayground: widget.onPlayground == null
+                ? null
+                : () => widget.onPlayground!(artifact),
             onRemove: () => _confirmRemove(artifact),
           ),
       ],
@@ -238,12 +219,16 @@ class _ModelCard extends StatelessWidget {
     required this.model,
     required this.onOpen,
     required this.onRemove,
+    this.onPlayground,
+    this.playgroundReason,
   });
 
   final Artifact artifact;
   final ModelRecord model;
   final VoidCallback onOpen;
+  final VoidCallback? onPlayground;
   final VoidCallback onRemove;
+  final String? playgroundReason;
 
   @override
   Widget build(BuildContext context) {
@@ -284,7 +269,11 @@ class _ModelCard extends StatelessWidget {
                   borderRadius: BorderRadius.circular(7),
                 ),
                 child: Icon(
-                  missing ? Icons.link_off_rounded : Icons.account_tree_rounded,
+                  missing
+                      ? Icons.link_off_rounded
+                      : artifact.artifactKind == 'weights_only'
+                      ? Icons.data_array_rounded
+                      : Icons.account_tree_rounded,
                   size: 17,
                   color: missing ? pal.err : pal.accent,
                 ),
@@ -308,15 +297,20 @@ class _ModelCard extends StatelessWidget {
                         if (missing)
                           StatusPill(label: 'File not found', color: pal.err),
                         StatusPill(
-                          label: artifact.artifactKind == 'complete'
-                              ? 'graph and weights'
-                              : 'graph only',
+                          label: formatName(artifact.format),
                           color: pal.accent,
                         ),
                         StatusPill(
-                          label: '${model.nodeCount} nodes',
-                          color: pal.muted,
+                          label: kindLabel(artifact.artifactKind),
+                          color: artifact.artifactKind == 'weights_only'
+                              ? pal.warn
+                              : pal.accent,
                         ),
+                        if (artifact.artifactKind != 'weights_only')
+                          StatusPill(
+                            label: '${model.nodeCount} nodes',
+                            color: pal.muted,
+                          ),
                         StatusPill(
                           label: formatBytes(artifact.sizeBytes),
                           color: pal.muted,
@@ -331,6 +325,31 @@ class _ModelCard extends StatelessWidget {
                 ),
               ),
               const SizedBox(width: 8),
+              if (onPlayground != null && !missing) ...[
+                if (playgroundReason case final reason?)
+                  // Swallows the tap so a disabled button does not open the
+                  // model behind it.
+                  GestureDetector(
+                    onTap: () {},
+                    child: IconBtn(
+                      key: const ValueKey('playground-blocked'),
+                      tooltip: reason,
+                      icon: Icons.play_disabled_rounded,
+                      size: 28,
+                      iconSize: 16,
+                      color: pal.muted.withValues(alpha: 0.6),
+                    ),
+                  )
+                else
+                  IconBtn(
+                    tooltip: 'Open in Playground',
+                    icon: Icons.play_circle_outline_rounded,
+                    size: 28,
+                    iconSize: 16,
+                    onClick: onPlayground,
+                  ),
+                const SizedBox(width: 2),
+              ],
               IconBtn(
                 tooltip: 'Remove from project',
                 icon: Icons.close_rounded,

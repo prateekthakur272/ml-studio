@@ -1,4 +1,19 @@
-# Architecture (R0)
+# Architecture
+
+| Document | Content | Describes |
+|----------|---------|-----------|
+| [components.md](components.md) | Independent components, contracts, packaging | target design (proposed) |
+| [system.md](system.md) | Components, process model, key flows | target design (proposed) |
+| [binder.md](binder.md) | Manifest, routing, supervision, permissions | target design (proposed) |
+| [services.md](services.md) | Service catalog, how to add one | target design (proposed) |
+| [ipc.md](ipc.md) | Interfaces and the mapping from today's protocol | target design (proposed) |
+| [migration.md](migration.md) | Steps, acceptance checks, risks | plan, not started |
+| [formats.md](formats.md) | Model format adapters | current |
+| [playground.md](playground.md) | Running models | current |
+
+The rest of this page describes what is built **today**.
+
+## Today
 
 ```text
 apps/desktop      Flutter UI, controllers, SQLite repositories
@@ -50,9 +65,24 @@ maps command ids to handlers (`command_host.dart`), the menu layout
 bindings for Windows/Linux, and the palette (`Cmd/Ctrl+K`). A command with no
 handler is disabled in menus and absent from the palette.
 
+## Formats and the playground
+
+`runtime/adapters/registry.py` chooses a format adapter; `runtime/adapters/
+onnx_runtime/` runs ONNX models and `tflite_format/` runs TFLite. The app side
+is `features/models/` (graph viewer and tensor browser) and
+`features/playground/`. Contracts: `formats.md` and `playground.md`.
+
 ## Known limitations
 
-- Only ONNX can be imported. No SafeTensors or PyTorch support, and no tensor value view yet.
+- PyTorch, SafeTensors, GGUF and NumPy files cannot be run, only browsed.
+  TorchScript graphs are not shown.
+- A hostile or unusual `.tflite` model can still crash the worker (the UI
+  survives and the worker can be restarted).
+- Playground tasks without built-in decoding: object-detection boxes,
+  segmentation masks and text generation show raw output tensors only.
+- Camera capture, CoreML execution and real third-party GGUF/TFLite files have
+  not been verified; GGUF dequantisation is checked only against hand-built
+  data.
 - Parsing an ONNX file cannot be cancelled and loads the whole file into the worker's memory.
 - Upstream/downstream highlighting and parameter counts are not implemented.
 - Open graphs are not remembered when the project is reopened.
@@ -71,5 +101,7 @@ handler is disabled in menus and absent from the palette.
 - Menus, shortcuts and the in-window bar are verified by widget tests only;
   the native macOS menu bar and window-frame restore have not been exercised by
   hand on a real window.
-- Linux and Windows window icons are not wired (the macOS and Windows icon files
-  exist; Linux needs a change in `my_application.cc`).
+- The app icon is built for macOS (asset catalog) and Windows (`app_icon.ico`);
+  Linux loads `assets/icon/app_icon.png` as the window icon at start-up. Only the
+  macOS bundle has been built and inspected; Windows and Linux are unverified.
+  Regenerate all icons with `uv run --with pillow --with numpy python scripts/generate_icon.py`.

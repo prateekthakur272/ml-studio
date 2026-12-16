@@ -1,0 +1,7 @@
+{
+  "model_type": "mlstudio-fixture",
+  "id2label": {
+    "0": "NEG",
+    "1": "POS"
+  }
+}

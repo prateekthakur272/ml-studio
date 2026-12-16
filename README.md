@@ -17,6 +17,25 @@ python3.12 scripts/dev.py test
 cd apps/desktop && flutter run -d macos   # or linux, windows
 ```
 
+## Models
+
+| Format | Inspect | Tensor values | Run in the playground |
+|--------|---------|---------------|-----------------------|
+| ONNX `.onnx` | graph | initializers | yes |
+| TensorFlow Lite `.tflite` | graph | constants | yes |
+| PyTorch `.pt` `.pth` `.bin` | weights only | yes | no |
+| SafeTensors `.safetensors` | weights only | yes | no |
+| GGUF `.gguf` | weights only | yes | no |
+| NumPy `.npy` `.npz` | weights only | yes | no |
+
+ML Studio never runs code from a model file. PyTorch files are read without
+unpickling; full pickled models are refused. Details:
+[formats](docs/architecture/formats.md), [playground](docs/architecture/playground.md).
+
+**Playground:** open a runnable model and choose **Playground** (also in the
+Runtime menu and the palette) to try it with an image, the camera, text or raw
+tensors.
+
 ## Using it
 
 - **Command palette:** `Cmd/Ctrl+K`. Every menu action is also a palette command.

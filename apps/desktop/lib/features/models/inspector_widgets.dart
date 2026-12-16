@@ -36,6 +36,7 @@ String describeTensor(TensorInfo info) => [
   if (info.isDynamic) 'dynamic',
   if (info.byteSize case final size?) formatBytes(size),
   if (info.external) 'external data',
+  if (info.quantization case final q?) q.summary,
 ].join(' · ');
 
 /// A clickable reference to another node of the graph.
@@ -116,6 +117,7 @@ class TensorCard extends StatelessWidget {
     this.links = const [],
     this.onNameTap,
     this.note,
+    this.onViewValues,
   });
 
   final String name;
@@ -129,6 +131,9 @@ class TensorCard extends StatelessWidget {
   final List<Widget> links;
   final VoidCallback? onNameTap;
   final String? note;
+
+  /// Opens the values viewer for a stored tensor.
+  final VoidCallback? onViewValues;
 
   @override
   Widget build(BuildContext context) {
@@ -193,6 +198,21 @@ class TensorCard extends StatelessWidget {
             const SizedBox(height: 5),
             TensorStatsView(stats: stats),
           ],
+          if (onViewValues != null)
+            HoverBuilder(
+              key: ValueKey('view-values-$name'),
+              cursor: SystemMouseCursors.click,
+              onTap: onViewValues,
+              builder: (context, hovered) => Padding(
+                padding: const EdgeInsets.only(top: 4),
+                child: T(
+                  'View values',
+                  size: 11,
+                  weight: FontWeight.w600,
+                  color: hovered ? p.text : p.accent,
+                ),
+              ),
+            ),
           if (links.isNotEmpty) ...[const SizedBox(height: 4), ...links],
         ],
       ),

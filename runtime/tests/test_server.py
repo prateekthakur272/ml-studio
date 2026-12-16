@@ -9,6 +9,7 @@ import pytest
 from mlstudio.runtime.v1 import runtime_pb2 as pb
 from mlstudio.runtime.v1 import runtime_pb2_grpc as pb_grpc
 
+from adapters.base.format import FORMAT_IDS
 from worker.server import TOKEN_HEADER, create_server
 
 TOKEN = "t" * 40
@@ -44,8 +45,18 @@ def test_health_and_capabilities(stub):
     health = stub.GetHealth(pb.HealthRequest(), metadata=AUTH, timeout=5)
     assert health.ready and health.protocol_version == 1
     capabilities = stub.GetCapabilities(pb.CapabilitiesRequest(), metadata=AUTH, timeout=5)
-    assert list(capabilities.supported_formats) == ["onnx"]
-    assert list(capabilities.supported_operations) == ["diagnostics.self_test"]
+    formats = list(capabilities.supported_formats)
+    assert formats == sorted(formats)
+    assert {"onnx", "safetensors", "gguf", "numpy"} <= set(formats) <= set(FORMAT_IDS)
+    operations = list(capabilities.supported_operations)
+    assert operations[0] == "diagnostics.self_test"
+    assert set(operations) <= {
+        "diagnostics.self_test",
+        "inference.run",
+        "inference.image",
+        "inference.text",
+        "inference.camera",
+    }
 
 
 @pytest.mark.parametrize("metadata", [(), ((TOKEN_HEADER, "wrong"),)])

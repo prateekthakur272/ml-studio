@@ -56,6 +56,36 @@ class RuntimeServiceStub:
                 request_serializer=mlstudio_dot_runtime_dot_v1_dot_runtime__pb2.GetGraphRequest.SerializeToString,
                 response_deserializer=mlstudio_dot_runtime_dot_v1_dot_runtime__pb2.GraphChunk.FromString,
                 _registered_method=True)
+        self.ReadTensorSlice = channel.unary_unary(
+                '/mlstudio.runtime.v1.RuntimeService/ReadTensorSlice',
+                request_serializer=mlstudio_dot_runtime_dot_v1_dot_runtime__pb2.ReadTensorSliceRequest.SerializeToString,
+                response_deserializer=mlstudio_dot_runtime_dot_v1_dot_runtime__pb2.ReadTensorSliceResponse.FromString,
+                _registered_method=True)
+        self.GetTensorStats = channel.unary_unary(
+                '/mlstudio.runtime.v1.RuntimeService/GetTensorStats',
+                request_serializer=mlstudio_dot_runtime_dot_v1_dot_runtime__pb2.GetTensorStatsRequest.SerializeToString,
+                response_deserializer=mlstudio_dot_runtime_dot_v1_dot_runtime__pb2.GetTensorStatsResponse.FromString,
+                _registered_method=True)
+        self.DescribeModel = channel.unary_unary(
+                '/mlstudio.runtime.v1.RuntimeService/DescribeModel',
+                request_serializer=mlstudio_dot_runtime_dot_v1_dot_runtime__pb2.DescribeModelRequest.SerializeToString,
+                response_deserializer=mlstudio_dot_runtime_dot_v1_dot_runtime__pb2.DescribeModelResponse.FromString,
+                _registered_method=True)
+        self.RunInference = channel.unary_unary(
+                '/mlstudio.runtime.v1.RuntimeService/RunInference',
+                request_serializer=mlstudio_dot_runtime_dot_v1_dot_runtime__pb2.RunInferenceRequest.SerializeToString,
+                response_deserializer=mlstudio_dot_runtime_dot_v1_dot_runtime__pb2.RunInferenceResponse.FromString,
+                _registered_method=True)
+        self.ListCameras = channel.unary_unary(
+                '/mlstudio.runtime.v1.RuntimeService/ListCameras',
+                request_serializer=mlstudio_dot_runtime_dot_v1_dot_runtime__pb2.ListCamerasRequest.SerializeToString,
+                response_deserializer=mlstudio_dot_runtime_dot_v1_dot_runtime__pb2.ListCamerasResponse.FromString,
+                _registered_method=True)
+        self.StreamCamera = channel.unary_stream(
+                '/mlstudio.runtime.v1.RuntimeService/StreamCamera',
+                request_serializer=mlstudio_dot_runtime_dot_v1_dot_runtime__pb2.StreamCameraRequest.SerializeToString,
+                response_deserializer=mlstudio_dot_runtime_dot_v1_dot_runtime__pb2.CameraFrame.FromString,
+                _registered_method=True)
         self.StartTask = channel.unary_unary(
                 '/mlstudio.runtime.v1.RuntimeService/StartTask',
                 request_serializer=mlstudio_dot_runtime_dot_v1_dot_runtime__pb2.StartTaskRequest.SerializeToString,
@@ -103,6 +133,46 @@ class RuntimeServiceServicer:
         context.set_details('Method not implemented!')
         raise NotImplementedError('Method not implemented!')
 
+    def ReadTensorSlice(self, request, context):
+        """Bounded, lazy tensor access for any format (docs/architecture/formats.md).
+        """
+        context.set_code(grpc.StatusCode.UNIMPLEMENTED)
+        context.set_details('Method not implemented!')
+        raise NotImplementedError('Method not implemented!')
+
+    def GetTensorStats(self, request, context):
+        """Missing associated documentation comment in .proto file."""
+        context.set_code(grpc.StatusCode.UNIMPLEMENTED)
+        context.set_details('Method not implemented!')
+        raise NotImplementedError('Method not implemented!')
+
+    def DescribeModel(self, request, context):
+        """Playground: run a model on user-supplied input. JSON shapes are specified
+        in docs/architecture/playground.md.
+        """
+        context.set_code(grpc.StatusCode.UNIMPLEMENTED)
+        context.set_details('Method not implemented!')
+        raise NotImplementedError('Method not implemented!')
+
+    def RunInference(self, request, context):
+        """Missing associated documentation comment in .proto file."""
+        context.set_code(grpc.StatusCode.UNIMPLEMENTED)
+        context.set_details('Method not implemented!')
+        raise NotImplementedError('Method not implemented!')
+
+    def ListCameras(self, request, context):
+        """Missing associated documentation comment in .proto file."""
+        context.set_code(grpc.StatusCode.UNIMPLEMENTED)
+        context.set_details('Method not implemented!')
+        raise NotImplementedError('Method not implemented!')
+
+    def StreamCamera(self, request, context):
+        """Frames and results until the client cancels the call.
+        """
+        context.set_code(grpc.StatusCode.UNIMPLEMENTED)
+        context.set_details('Method not implemented!')
+        raise NotImplementedError('Method not implemented!')
+
     def StartTask(self, request, context):
         """Missing associated documentation comment in .proto file."""
         context.set_code(grpc.StatusCode.UNIMPLEMENTED)
@@ -143,6 +213,36 @@ def add_RuntimeServiceServicer_to_server(servicer, server):
                     servicer.GetGraph,
                     request_deserializer=mlstudio_dot_runtime_dot_v1_dot_runtime__pb2.GetGraphRequest.FromString,
                     response_serializer=mlstudio_dot_runtime_dot_v1_dot_runtime__pb2.GraphChunk.SerializeToString,
+            ),
+            'ReadTensorSlice': grpc.unary_unary_rpc_method_handler(
+                    servicer.ReadTensorSlice,
+                    request_deserializer=mlstudio_dot_runtime_dot_v1_dot_runtime__pb2.ReadTensorSliceRequest.FromString,
+                    response_serializer=mlstudio_dot_runtime_dot_v1_dot_runtime__pb2.ReadTensorSliceResponse.SerializeToString,
+            ),
+            'GetTensorStats': grpc.unary_unary_rpc_method_handler(
+                    servicer.GetTensorStats,
+                    request_deserializer=mlstudio_dot_runtime_dot_v1_dot_runtime__pb2.GetTensorStatsRequest.FromString,
+                    response_serializer=mlstudio_dot_runtime_dot_v1_dot_runtime__pb2.GetTensorStatsResponse.SerializeToString,
+            ),
+            'DescribeModel': grpc.unary_unary_rpc_method_handler(
+                    servicer.DescribeModel,
+                    request_deserializer=mlstudio_dot_runtime_dot_v1_dot_runtime__pb2.DescribeModelRequest.FromString,
+                    response_serializer=mlstudio_dot_runtime_dot_v1_dot_runtime__pb2.DescribeModelResponse.SerializeToString,
+            ),
+            'RunInference': grpc.unary_unary_rpc_method_handler(
+                    servicer.RunInference,
+                    request_deserializer=mlstudio_dot_runtime_dot_v1_dot_runtime__pb2.RunInferenceRequest.FromString,
+                    response_serializer=mlstudio_dot_runtime_dot_v1_dot_runtime__pb2.RunInferenceResponse.SerializeToString,
+            ),
+            'ListCameras': grpc.unary_unary_rpc_method_handler(
+                    servicer.ListCameras,
+                    request_deserializer=mlstudio_dot_runtime_dot_v1_dot_runtime__pb2.ListCamerasRequest.FromString,
+                    response_serializer=mlstudio_dot_runtime_dot_v1_dot_runtime__pb2.ListCamerasResponse.SerializeToString,
+            ),
+            'StreamCamera': grpc.unary_stream_rpc_method_handler(
+                    servicer.StreamCamera,
+                    request_deserializer=mlstudio_dot_runtime_dot_v1_dot_runtime__pb2.StreamCameraRequest.FromString,
+                    response_serializer=mlstudio_dot_runtime_dot_v1_dot_runtime__pb2.CameraFrame.SerializeToString,
             ),
             'StartTask': grpc.unary_unary_rpc_method_handler(
                     servicer.StartTask,
@@ -270,6 +370,168 @@ class RuntimeService:
             '/mlstudio.runtime.v1.RuntimeService/GetGraph',
             mlstudio_dot_runtime_dot_v1_dot_runtime__pb2.GetGraphRequest.SerializeToString,
             mlstudio_dot_runtime_dot_v1_dot_runtime__pb2.GraphChunk.FromString,
+            options,
+            channel_credentials,
+            insecure,
+            call_credentials,
+            compression,
+            wait_for_ready,
+            timeout,
+            metadata,
+            _registered_method=True)
+
+    @staticmethod
+    def ReadTensorSlice(request,
+            target,
+            options=(),
+            channel_credentials=None,
+            call_credentials=None,
+            insecure=False,
+            compression=None,
+            wait_for_ready=None,
+            timeout=None,
+            metadata=None):
+        return grpc.experimental.unary_unary(
+            request,
+            target,
+            '/mlstudio.runtime.v1.RuntimeService/ReadTensorSlice',
+            mlstudio_dot_runtime_dot_v1_dot_runtime__pb2.ReadTensorSliceRequest.SerializeToString,
+            mlstudio_dot_runtime_dot_v1_dot_runtime__pb2.ReadTensorSliceResponse.FromString,
+            options,
+            channel_credentials,
+            insecure,
+            call_credentials,
+            compression,
+            wait_for_ready,
+            timeout,
+            metadata,
+            _registered_method=True)
+
+    @staticmethod
+    def GetTensorStats(request,
+            target,
+            options=(),
+            channel_credentials=None,
+            call_credentials=None,
+            insecure=False,
+            compression=None,
+            wait_for_ready=None,
+            timeout=None,
+            metadata=None):
+        return grpc.experimental.unary_unary(
+            request,
+            target,
+            '/mlstudio.runtime.v1.RuntimeService/GetTensorStats',
+            mlstudio_dot_runtime_dot_v1_dot_runtime__pb2.GetTensorStatsRequest.SerializeToString,
+            mlstudio_dot_runtime_dot_v1_dot_runtime__pb2.GetTensorStatsResponse.FromString,
+            options,
+            channel_credentials,
+            insecure,
+            call_credentials,
+            compression,
+            wait_for_ready,
+            timeout,
+            metadata,
+            _registered_method=True)
+
+    @staticmethod
+    def DescribeModel(request,
+            target,
+            options=(),
+            channel_credentials=None,
+            call_credentials=None,
+            insecure=False,
+            compression=None,
+            wait_for_ready=None,
+            timeout=None,
+            metadata=None):
+        return grpc.experimental.unary_unary(
+            request,
+            target,
+            '/mlstudio.runtime.v1.RuntimeService/DescribeModel',
+            mlstudio_dot_runtime_dot_v1_dot_runtime__pb2.DescribeModelRequest.SerializeToString,
+            mlstudio_dot_runtime_dot_v1_dot_runtime__pb2.DescribeModelResponse.FromString,
+            options,
+            channel_credentials,
+            insecure,
+            call_credentials,
+            compression,
+            wait_for_ready,
+            timeout,
+            metadata,
+            _registered_method=True)
+
+    @staticmethod
+    def RunInference(request,
+            target,
+            options=(),
+            channel_credentials=None,
+            call_credentials=None,
+            insecure=False,
+            compression=None,
+            wait_for_ready=None,
+            timeout=None,
+            metadata=None):
+        return grpc.experimental.unary_unary(
+            request,
+            target,
+            '/mlstudio.runtime.v1.RuntimeService/RunInference',
+            mlstudio_dot_runtime_dot_v1_dot_runtime__pb2.RunInferenceRequest.SerializeToString,
+            mlstudio_dot_runtime_dot_v1_dot_runtime__pb2.RunInferenceResponse.FromString,
+            options,
+            channel_credentials,
+            insecure,
+            call_credentials,
+            compression,
+            wait_for_ready,
+            timeout,
+            metadata,
+            _registered_method=True)
+
+    @staticmethod
+    def ListCameras(request,
+            target,
+            options=(),
+            channel_credentials=None,
+            call_credentials=None,
+            insecure=False,
+            compression=None,
+            wait_for_ready=None,
+            timeout=None,
+            metadata=None):
+        return grpc.experimental.unary_unary(
+            request,
+            target,
+            '/mlstudio.runtime.v1.RuntimeService/ListCameras',
+            mlstudio_dot_runtime_dot_v1_dot_runtime__pb2.ListCamerasRequest.SerializeToString,
+            mlstudio_dot_runtime_dot_v1_dot_runtime__pb2.ListCamerasResponse.FromString,
+            options,
+            channel_credentials,
+            insecure,
+            call_credentials,
+            compression,
+            wait_for_ready,
+            timeout,
+            metadata,
+            _registered_method=True)
+
+    @staticmethod
+    def StreamCamera(request,
+            target,
+            options=(),
+            channel_credentials=None,
+            call_credentials=None,
+            insecure=False,
+            compression=None,
+            wait_for_ready=None,
+            timeout=None,
+            metadata=None):
+        return grpc.experimental.unary_stream(
+            request,
+            target,
+            '/mlstudio.runtime.v1.RuntimeService/StreamCamera',
+            mlstudio_dot_runtime_dot_v1_dot_runtime__pb2.StreamCameraRequest.SerializeToString,
+            mlstudio_dot_runtime_dot_v1_dot_runtime__pb2.CameraFrame.FromString,
             options,
             channel_credentials,
             insecure,
