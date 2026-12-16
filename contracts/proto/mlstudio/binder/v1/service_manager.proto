@@ -1,0 +1,45 @@
+syntax = "proto3";
+
+package mlstudio.binder.v1;
+
+// What a client asks about the system as a whole. Served by the runtime until
+// the binder exists (docs/architecture/migration.md).
+service ServiceManager {
+  rpc GetHealth(HealthRequest) returns (HealthResponse);
+  rpc GetCapabilities(CapabilitiesRequest) returns (CapabilitiesResponse);
+}
+
+message HealthRequest {
+  string request_id = 1;
+}
+
+message HealthResponse {
+  string worker_version = 1;
+  bool ready = 2;
+  uint32 protocol_version = 3;
+  string python_version = 4;
+  string python_executable = 5;
+}
+
+message CapabilitiesRequest {
+  string request_id = 1;
+}
+
+message CapabilitiesResponse {
+  repeated string supported_formats = 1;
+  repeated string supported_operations = 2;
+  repeated string frameworks = 3;
+  repeated FormatInfo formats = 4;
+}
+
+// A model format the runtime can read, so clients need no table of their own.
+message FormatInfo {
+  string id = 1;
+  string display_name = 2;
+  // Lowercase, with the dot.
+  repeated string extensions = 3;
+  // "complete" (graph and weights) or "weights_only".
+  string artifact_kind = 4;
+  // Whether models of this format can be run.
+  bool can_run = 5;
+}

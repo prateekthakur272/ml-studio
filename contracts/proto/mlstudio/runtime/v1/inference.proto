@@ -1,0 +1,62 @@
+syntax = "proto3";
+
+package mlstudio.runtime.v1;
+
+// Running a model (docs/architecture/playground.md). `path` must stay field 2
+// of every request: it decides which process serves the call.
+service InferenceService {
+  rpc DescribeModel(DescribeModelRequest) returns (DescribeModelResponse);
+  rpc RunInference(RunInferenceRequest) returns (RunInferenceResponse);
+  // Frames and results until the client cancels the call.
+  rpc StreamCamera(StreamCameraRequest) returns (stream CameraFrame);
+}
+
+message DescribeModelRequest {
+  string request_id = 1;
+  // Absolute path of a model that can be run.
+  string path = 2;
+}
+
+message DescribeModelResponse {
+  // Model signature and suggested modes (see the playground contract).
+  string signature_json = 1;
+}
+
+message RunInferenceRequest {
+  string request_id = 1;
+  string path = 2;
+  // "image", "text" or "tensors".
+  string mode = 3;
+  // Mode-specific options.
+  string options_json = 4;
+  // Encoded image (PNG, JPEG, ...) for image mode; empty otherwise.
+  bytes image = 5;
+  // Execution provider; empty means CPU.
+  string provider = 6;
+}
+
+message RunInferenceResponse {
+  string result_json = 1;
+}
+
+message StreamCameraRequest {
+  string request_id = 1;
+  string path = 2;
+  int32 camera_index = 3;
+  // Image options, as in image mode.
+  string options_json = 4;
+  string provider = 5;
+  // Upper bound on frames per second; 0 means the worker's default.
+  double max_fps = 6;
+}
+
+message CameraFrame {
+  // Preview of the frame that was run, as JPEG.
+  bytes jpeg = 1;
+  // Predictions and timings for that frame.
+  string result_json = 2;
+  int64 timestamp_unix_ms = 3;
+  // Set instead of the above when a frame failed; the stream continues unless
+  // the call itself fails.
+  string error = 4;
+}

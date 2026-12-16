@@ -6,7 +6,7 @@ from format_fixtures import FORMATS, REPO, coded, write
 
 from adapters import registry
 from adapters.base.errors import AdapterError
-from worker import capabilities
+from services import capabilities
 
 SAFE = FORMATS / "safetensors" / "weights.safetensors"
 

@@ -5,11 +5,13 @@ import 'dart:io';
 
 import 'package:ml_studio_domain/ml_studio_domain.dart';
 import 'package:ml_studio_ipc/ml_studio_ipc.dart';
-import 'package:test/test.dart';
+import 'package:flutter_test/flutter_test.dart';
 
-/// These run against the real Python worker. `scripts/dev.py setup` first.
+import 'system.dart';
+
+/// The app's client against the built runtime. `scripts/dev.py setup` first.
 void main() {
-  final config = WorkerConfig.discover(searchFrom: [Directory.current.path]);
+  final config = systemRuntime();
   late WorkerManager manager;
 
   setUp(() => manager = WorkerManager(config));
@@ -112,8 +114,7 @@ void main() {
 
   test('inspects a model and streams its graph', () async {
     await manager.start();
-    final fixtures = '${config!.runtimeDirectory}/../fixtures/onnx';
-    final path = File('$fixtures/tiny_cnn.onnx').absolute.path;
+    final path = fixture('onnx/tiny_cnn.onnx');
     final inspection = await manager.client!.inspectArtifact(path);
     expect(inspection.artifactKind, 'complete');
     expect(inspection.nodeCount, 5);
@@ -123,38 +124,11 @@ void main() {
 
   test('maps adapter failures to their error codes', () async {
     await manager.start();
-    final fixtures = '${config!.runtimeDirectory}/../fixtures/onnx';
-    final path = File('$fixtures/corrupt.onnx').absolute.path;
+    final path = fixture('onnx/corrupt.onnx');
     final corrupt = throwsA(
       isA<AppError>().having((e) => e.code, 'code', ErrorCode.artifactCorrupt),
     );
     await expectLater(manager.client!.inspectArtifact(path), corrupt);
     await expectLater(manager.client!.getGraph(path), corrupt);
-  });
-
-  test('explains a missing environment', () async {
-    final unconfigured = WorkerManager(null);
-    await unconfigured.start();
-    expect(unconfigured.state, WorkerState.failed);
-    expect(unconfigured.error!.code, ErrorCode.dependencyMissing);
-    await unconfigured.dispose();
-  });
-
-  test('times out and kills a worker that never becomes ready', () async {
-    final directory = Directory.systemTemp.createTempSync('mlsfake');
-    addTearDown(() => directory.deleteSync(recursive: true));
-    File('${directory.path}/run_worker.py')
-        .writeAsStringSync('import time\ntime.sleep(60)\n');
-    final hung = WorkerManager(
-      WorkerConfig(
-        pythonExecutable: config!.pythonExecutable,
-        runtimeDirectory: directory.path,
-      ),
-      startTimeout: const Duration(seconds: 1),
-    );
-    await hung.start();
-    expect(hung.state, WorkerState.failed);
-    expect(hung.processId, isNull);
-    await hung.dispose();
   });
 }

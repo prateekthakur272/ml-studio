@@ -31,7 +31,14 @@ migrate_working_dir/
 .pub-cache/
 .pub/
 /build/
+/packages/*/build/
+# Binder and runtime executables copied in for release builds.
+/bundle/
 /coverage/
+
+# Python developer scripts
+__pycache__/
+.ruff_cache/
 
 # Symbolication related
 app.*.symbols

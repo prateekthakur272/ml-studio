@@ -5,15 +5,15 @@ from pathlib import Path
 import grpc
 import numpy as np
 import pytest
-from mlstudio.runtime.v1 import runtime_pb2 as pb
 from onnx import TensorProto, helper, numpy_helper, save
+from rpc import pb
 from test_server import AUTH, stub  # noqa: F401  (fixture)
 
 from adapters import onnx_adapter
 from adapters.base.errors import AdapterError
-from worker.server import ERROR_HEADER
+from services.common import ERROR_HEADER
 
-FIXTURES = Path(__file__).resolve().parents[2] / "fixtures" / "onnx"
+FIXTURES = Path(__file__).resolve().parents[1] / "fixtures" / "onnx"
 TINY = str(FIXTURES / "tiny_cnn.onnx")
 
 
@@ -226,7 +226,9 @@ def test_tensor_attributes_carry_statistics(tmp_path):
 
 def test_ir_matches_the_published_schema():
     jsonschema = pytest.importorskip("jsonschema")
-    schema = json.loads((FIXTURES.parents[1] / "schemas/model-ir/model-ir.schema.json").read_text())
+    schema = json.loads(
+        (FIXTURES.parents[2] / "contracts/schemas/model-ir/model-ir.schema.json").read_text()
+    )
     for name in ("tiny_cnn", "branching", "residual_block"):
         ir, _ = onnx_adapter.convert(str(FIXTURES / f"{name}.onnx"))
         jsonschema.validate(json.loads(json.dumps(ir, allow_nan=False)), schema)

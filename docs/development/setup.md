@@ -5,10 +5,12 @@
 | Tool | Version | Pinned by |
 |------|---------|-----------|
 | Flutter (stable) | 3.50.0 | CI workflow |
-| Dart | 3.14.0 | `pubspec.yaml` (`^3.14.0`), `pubspec.lock` |
+| Dart | 3.14.0 | `desktop/pubspec.yaml` (`^3.14.0`), `desktop/pubspec.lock` |
 | Python | 3.12 (allowed: 3.11 to 3.13; only 3.12 tested) | `runtime/pyproject.toml` |
-| gRPC, protobuf, protoc, CMake, Ninja, ONNX, ONNX Runtime, LiteRT, Pillow, tokenizers, OpenCV | see lock file | `runtime/uv.lock` |
-| C++ | C++20 | `native/CMakeLists.txt` |
+| Runtime packages, CMake, Ninja | see lock file | `runtime/uv.lock` |
+| protoc and ruff used by the UI | `grpcio-tools` 1.86.0, `ruff` 0.17.7 | `desktop/scripts/dev.py` |
+| Go | 1.26 | `binder/go.mod` |
+| C++ | C++20 | `runtime/native/CMakeLists.txt` |
 
 Verified on macOS (arm64) with Xcode 27.2. CMake, Ninja and protoc come from the
 Python environment, so they need no separate install.
@@ -19,29 +21,45 @@ from a developer prompt).
 
 ## Commands
 
-Run from the repository root with `python3.12 scripts/dev.py <command>`
+Each component has its own script; the one at the root runs them all
 (`python` on Windows).
 
-| Command | Does |
-|---------|------|
-| `setup` | Creates `runtime/.venv` from the lock file and fetches Dart packages |
-| `gen` | Regenerates Dart and Python protobuf/gRPC bindings from `proto/` |
-| `format` | Formats Dart and Python |
-| `lint` | Format check, `flutter analyze`, ruff |
-| `test` | C++, Python, Dart package and Flutter tests |
-| `build` | Debug desktop build for the current OS |
+| Command | `runtime/dev.py` | `binder/dev.py` | `desktop/scripts/dev.py` |
+|---------|------------------|-----------------|------------------|
+| `setup` | creates `runtime/.venv` | downloads Go modules | fetches Dart packages |
+| `gen` | Python bindings | none | Dart bindings |
+| `format`, `lint` | ruff | gofmt, go vet | Dart format, `flutter analyze`, ruff |
+| `test` | C++ and Python tests | Go tests | Dart and Flutter tests |
+| `build` | `runtime/build/dist/` (standalone executable) | `binder/build/mlstudio-binder` | debug desktop build |
+
+`python3.12 scripts/dev.py <command>` runs them all, then `tests/system/`; its
+`lint` also checks that no component reaches into another.
 
 Generated code is committed; do not edit it by hand.
 
-## Choosing the Python environment
+## Release build
 
-Debug builds search parent folders for `runtime/.venv`. Release builds do not,
-so set both variables:
+`python3.12 scripts/dev.py package` builds the runtime and binder, copies them
+into `desktop/bundle/` and runs the Flutter release build, which puts them in the
+app (macOS: `desktop/scripts/bundle_macos.sh`; Windows and Linux: the install
+rules in their `CMakeLists.txt`). A release build fails if `bundle/` is empty;
+debug builds ignore it. Each system, and each processor type, is built on itself.
+The result is signed for local use only. Verified on macOS arm64.
 
-- `ML_STUDIO_RUNTIME_DIR`: folder containing `run_worker.py`
-- `ML_STUDIO_PYTHON`: interpreter with `grpcio` and `protobuf` installed
+## How the app reaches the runtime
 
-The application never installs packages or changes a global environment.
+The app starts one thing, the **binder**, and talks only to it. The binder reads
+the runtime's `services.toml` and starts what it lists. **Build the binder
+before running the app** (`python3.12 scripts/dev.py build`); `flutter run`
+does not build it.
+
+- The app looks for the binder at `ML_STUDIO_BINDER`, then beside itself, then
+  (debug builds only) at `binder/build/` in a parent folder.
+- The binder looks for the manifest at `ML_STUDIO_SERVICES`, then in the
+  `runtime/` folder beside it.
+- The runtime's launcher uses `runtime/.venv`, or `ML_STUDIO_PYTHON`.
+
+Nothing is ever installed or changed globally.
 
 ## Local data
 

@@ -6,11 +6,11 @@ from pathlib import Path
 
 import grpc
 import pytest
-from mlstudio.runtime.v1 import runtime_pb2 as pb
-from mlstudio.runtime.v1 import runtime_pb2_grpc as pb_grpc
+from rpc import pb, pb_grpc
 
 from adapters.base.format import FORMAT_IDS
-from worker.server import TOKEN_HEADER, create_server
+from services.common import TOKEN_HEADER
+from services.server import create_server
 
 TOKEN = "t" * 40
 AUTH = ((TOKEN_HEADER, TOKEN),)
@@ -43,11 +43,16 @@ def statuses(stub, task_id="a"):
 
 def test_health_and_capabilities(stub):
     health = stub.GetHealth(pb.HealthRequest(), metadata=AUTH, timeout=5)
-    assert health.ready and health.protocol_version == 1
+    assert health.ready and health.protocol_version == 2
     capabilities = stub.GetCapabilities(pb.CapabilitiesRequest(), metadata=AUTH, timeout=5)
     formats = list(capabilities.supported_formats)
     assert formats == sorted(formats)
     assert {"onnx", "safetensors", "gguf", "numpy"} <= set(formats) <= set(FORMAT_IDS)
+    described = {f.id: f for f in capabilities.formats}
+    assert set(described) == set(formats)
+    assert described["onnx"].can_run and described["onnx"].artifact_kind == "complete"
+    assert described["gguf"].artifact_kind == "weights_only" and not described["gguf"].can_run
+    assert list(described["pytorch"].extensions) == [".pt", ".pth", ".bin"]
     operations = list(capabilities.supported_operations)
     assert operations[0] == "diagnostics.self_test"
     assert set(operations) <= {
@@ -96,7 +101,7 @@ def test_rejects_invalid_configuration(stub, config):
 
 
 def test_worker_exits_when_stdin_closes():
-    script = Path(__file__).resolve().parents[1] / "run_worker.py"
+    script = Path(__file__).resolve().parents[1] / "run_service.py"
     process = subprocess.Popen(
         [sys.executable, "-I", "-u", str(script), "--tcp"],
         stdin=subprocess.PIPE,

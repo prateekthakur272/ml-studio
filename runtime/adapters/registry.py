@@ -13,7 +13,7 @@ from typing import Any
 
 from adapters import format_support as fs
 from adapters.base.errors import AdapterError
-from worker.log import log
+from services.log import log
 
 # Format id -> module exposing ADAPTER. The order is the order in which every
 # adapter sniffs an unrecognised file.

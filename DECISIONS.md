@@ -40,6 +40,8 @@ await product-owner confirmation.
 | D-033 | The app owns the binder and all services; no background daemon | Owner's choice: simplest lifetime and security |
 | D-034 | Services are declared in `runtime/services.toml`; the binder routes by method name and reads at most one request field | The binder stays free of ML knowledge and needs no change for a new service |
 | D-035 | UI, binder and runtime are independent in code and at run time: they share only `contracts/`, build and test alone, and are only packaged together (`docs/architecture/components.md`) | Requested by the owner. Any part can be changed or replaced without the others |
+| D-036 | The app sits directly in `desktop/`, with its packages in `desktop/packages/` and its scripts in `desktop/scripts/` | Owner asked for a flat layout |
+| D-037 | The runtime ships as a PyInstaller folder build (`bin/mlstudio-service` plus `_internal/`), the binder as one Go executable | Owner wants executables; a single-file runtime took about 6 s to start |
 
 ## Open questions
 

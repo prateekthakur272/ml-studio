@@ -3,7 +3,6 @@ import shutil
 
 import grpc
 import pytest
-from mlstudio.runtime.v1 import runtime_pb2 as pb
 from pg_support import (
     DYNAMIC,
     MULTI,
@@ -18,11 +17,12 @@ from pg_support import (
     run_rpc,
     snapshot,
 )
+from rpc import pb
 from test_server import AUTH, stub  # noqa: F401  (fixture)
 
 from adapters.onnx_runtime import camera, common, runner
-from worker import capabilities
-from worker.server import ERROR_HEADER
+from services import capabilities
+from services.common import ERROR_HEADER
 
 
 def failure(call):

@@ -6,17 +6,16 @@ import 'dart:io';
 
 import 'package:ml_studio_domain/ml_studio_domain.dart';
 import 'package:ml_studio_ipc/ml_studio_ipc.dart';
-import 'package:test/test.dart';
+import 'package:flutter_test/flutter_test.dart';
+
+import 'system.dart';
 
 /// Every model format through the real Python worker: inspect, IR, tensor
 /// values and statistics, and refusals.
 void main() {
-  final config = WorkerConfig.discover(searchFrom: [Directory.current.path])!;
-  final fixtures = File('${config.runtimeDirectory}/../fixtures/formats')
-      .absolute
-      .path;
+  final config = systemRuntime();
   String path(String relative) =>
-      File('$fixtures/$relative').resolveSymbolicLinksSync();
+      File(fixture('formats/$relative')).resolveSymbolicLinksSync();
 
   late WorkerManager manager;
   setUpAll(() async {
@@ -75,7 +74,7 @@ void main() {
   }
 
   test('a TFLite model has an operator graph and can be run', () async {
-    final folder = Directory('$fixtures/tflite/image_float');
+    final folder = Directory(fixture('formats/tflite/image_float'));
     final target = folder
         .listSync()
         .whereType<File>()

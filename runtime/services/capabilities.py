@@ -37,3 +37,24 @@ def installed_frameworks() -> list[str]:
         except metadata.PackageNotFoundError:
             pass
     return found
+
+
+# Formats that hold a model graph; the rest hold weights only.
+_GRAPH_FORMATS = {"onnx", "tflite"}
+
+
+def formats() -> list[dict]:
+    """What each available format is, so clients need no table of their own."""
+    found = []
+    for format_id in registry.available_formats():
+        adapter = registry.adapter_for(format_id)
+        found.append(
+            {
+                "id": format_id,
+                "display_name": adapter.display_name,
+                "extensions": list(adapter.extensions),
+                "artifact_kind": "complete" if format_id in _GRAPH_FORMATS else "weights_only",
+                "can_run": bool(adapter.supports_inference),
+            }
+        )
+    return found

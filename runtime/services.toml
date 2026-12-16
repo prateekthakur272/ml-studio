@@ -1,0 +1,15 @@
+# What the binder may start (docs/architecture/binder.md). Paths are relative
+# to this folder.
+manifest_version = 1
+
+# One process serves every interface for now (migration.md, step 3 splits it).
+[services.runtime]
+command = ["bin/mlstudio-service"]
+instances = "singleton"
+interfaces = [
+  "mlstudio.binder.v1.ServiceManager",
+  "mlstudio.runtime.v1.InspectorService",
+  "mlstudio.runtime.v1.InferenceService",
+  "mlstudio.runtime.v1.CameraService",
+  "mlstudio.runtime.v1.TaskService",
+]

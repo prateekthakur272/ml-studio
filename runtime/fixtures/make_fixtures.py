@@ -1,6 +1,6 @@
 """Regenerates the synthetic ONNX fixtures. Self-made; no third-party content.
 
-Run: runtime/.venv/bin/python fixtures/make_fixtures.py
+Run: runtime/.venv/bin/python runtime/fixtures/make_fixtures.py
 """
 
 from pathlib import Path
@@ -101,29 +101,47 @@ def residual_block():
             numpy_helper.from_array(np.ones(channels, np.float32), f"{prefix}.scale"),
             numpy_helper.from_array(np.zeros(channels, np.float32), f"{prefix}.bias"),
             weights(f"{prefix}.mean", channels, scale=0.5),
-            numpy_helper.from_array(np.abs(rng.normal(1, 0.1, channels)).astype(np.float32), f"{prefix}.var"),
+            numpy_helper.from_array(
+                np.abs(rng.normal(1, 0.1, channels)).astype(np.float32), f"{prefix}.var"
+            ),
         ]
 
     nodes = [
         helper.make_node(
-            "Conv", ["input", "stem.weight", "stem.bias"], ["stem"], "stem_conv",
-            kernel_shape=[3, 3], strides=[1, 1], pads=[1, 1, 1, 1],
+            "Conv",
+            ["input", "stem.weight", "stem.bias"],
+            ["stem"],
+            "stem_conv",
+            kernel_shape=[3, 3],
+            strides=[1, 1],
+            pads=[1, 1, 1, 1],
         ),
         helper.make_node(
-            "BatchNormalization", ["stem", "bn1.scale", "bn1.bias", "bn1.mean", "bn1.var"],
-            ["stem_bn"], "stem_bn", epsilon=1e-5,
+            "BatchNormalization",
+            ["stem", "bn1.scale", "bn1.bias", "bn1.mean", "bn1.var"],
+            ["stem_bn"],
+            "stem_bn",
+            epsilon=1e-5,
         ),
         helper.make_node("Relu", ["stem_bn"], ["stem_act"], "stem_relu"),
         helper.make_node(
             "MaxPool", ["stem_act"], ["pooled"], "pool", kernel_shape=[2, 2], strides=[2, 2]
         ),
         helper.make_node(
-            "Conv", ["pooled", "block.weight"], ["block_conv"], "block_conv",
-            kernel_shape=[3, 3], pads=[1, 1, 1, 1], group=1, dilations=[1, 1],
+            "Conv",
+            ["pooled", "block.weight"],
+            ["block_conv"],
+            "block_conv",
+            kernel_shape=[3, 3],
+            pads=[1, 1, 1, 1],
+            group=1,
+            dilations=[1, 1],
         ),
         helper.make_node(
-            "BatchNormalization", ["block_conv", "bn2.scale", "bn2.bias", "bn2.mean", "bn2.var"],
-            ["block_bn"], "block_bn",
+            "BatchNormalization",
+            ["block_conv", "bn2.scale", "bn2.bias", "bn2.mean", "bn2.var"],
+            ["block_bn"],
+            "block_bn",
         ),
         helper.make_node("Add", ["block_bn", "pooled"], ["skip"], "skip_add"),
         helper.make_node("Relu", ["skip"], ["block_act"], "block_relu"),

@@ -1,5 +1,7 @@
 #!/usr/bin/env python3
-"""UI developer tasks: setup | gen | format | lint | test | build.
+"""UI developer tasks: setup | gen | format | lint | test | build | release.
+
+`release` needs the binder and runtime in bundle/ (scripts/dev.py package).
 
 This component needs only desktop/ and contracts/. It never reads the
 runtime.
@@ -95,9 +97,13 @@ def test():
     run("flutter", "test")
 
 
-def build():
+def build(mode="--debug"):
     target = {"Darwin": "macos", "Windows": "windows", "Linux": "linux"}[platform.system()]
-    run("flutter", "build", target, "--debug")
+    run("flutter", "build", target, mode)
+
+
+def release():
+    build("--release")
 
 
 COMMANDS = {
@@ -107,6 +113,7 @@ COMMANDS = {
     "lint": lint,
     "test": test,
     "build": build,
+    "release": release,
 }
 
 if __name__ == "__main__":

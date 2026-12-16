@@ -28,8 +28,8 @@ plugin services, shared-memory transfer, OS sandboxing.
 
 | Layer | Android analogue | Location | Knows about | Must not |
 |-------|------------------|----------|-------------|----------|
-| UI | App | `ui/` | screens, state | spawn or address services |
-| Runtime SDK (part of the UI) | framework `*Manager` classes | `ui/packages/ipc_client` | interfaces | know the process layout |
+| UI | App | `desktop/` | screens, state | spawn or address services |
+| Runtime SDK (part of the UI) | framework `*Manager` classes | `desktop/packages/ipc_client` | interfaces | know the process layout |
 | Binder | Binder, ServiceManager, system_server | `binder/` (Go) | services, processes, permissions | contain ML code or decode payloads |
 | Services | system services | `runtime/services/` | one interface each | talk to each other directly |
 | Engine (part of the runtime) | HAL and native libraries | `runtime/adapters/` | formats and ML runtimes | know about IPC |
@@ -75,9 +75,9 @@ exits. No process outlives the app.
 contracts/          the only thing shared
   proto/mlstudio/   binder/v1 and runtime/v1
   schemas/          model IR, playground and tensor JSON
-ui/                 Flutter app
-  app/              (today apps/desktop)
+desktop/            the Flutter app
   packages/         ipc_client (Runtime SDK), domain, graph_view
+  scripts/          developer tasks, icon generator
 binder/             Go module: cmd/mlstudio-binder, internal/{config,registry,router,supervisor,auth}
 runtime/            Python project
   services.toml     service manifest
@@ -85,7 +85,6 @@ runtime/            Python project
   services/         one servicer per role
   adapters/         engine: format adapters and ML runtimes
   tests/            its own tests and fixtures
-packaging/          assembles the three built artifacts
 tests/system/       black-box tests of the packaged product
 ```
 

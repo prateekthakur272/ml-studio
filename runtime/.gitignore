@@ -1,8 +1,7 @@
 .DS_Store
-.dart_tool/
+*.log
+.venv/
 build/
-runtime/.venv/
 __pycache__/
 .pytest_cache/
 .ruff_cache/
-*.log

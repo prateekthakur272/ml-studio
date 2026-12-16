@@ -7,8 +7,8 @@ import shutil
 
 import numpy as np
 import pytest
-from mlstudio.runtime.v1 import runtime_pb2 as pb
 from pytorch_support import hashes
+from rpc import pb
 from test_server import AUTH, stub  # noqa: F401  (fixture)
 from tflite_support import CUSTOM, FIXTURES, FLOAT, INT8, MULTI, TEXT, UINT8, Builder
 

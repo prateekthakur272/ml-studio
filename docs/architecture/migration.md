@@ -1,6 +1,6 @@
 # Migration to the binder architecture
 
-**Status: not started.** Each step leaves a working app and can be reverted on
+**Status: steps 1 and 2 done; steps 3 to 5 not started.** Each step leaves a working app and can be reverted on
 its own.
 
 Related: [system](system.md) · [binder](binder.md) · [services](services.md) ·
@@ -14,7 +14,7 @@ Without this the refactor cannot be reviewed or reverted.
 ## Step 1: separate the code
 
 No behaviour changes. Move to the layout in [system.md](system.md): `contracts/`,
-`ui/`, `runtime/`. Split `runtime.proto` as in [ipc.md](ipc.md) and register all
+`desktop/`, `runtime/`. Split `runtime.proto` as in [ipc.md](ipc.md) and register all
 the Python servicers on one server. Add the runtime launcher. Move the tests that
 reach into another component to `tests/system/`. Send format descriptions in
 `GetCapabilities` and delete the UI's own format table.
@@ -22,6 +22,20 @@ reach into another component to `tests/system/`. Send format descriptions in
 **Accept when:** all test suites pass with no change to what they assert, the
 UI and the runtime each build and test on a checkout holding only `contracts/`
 and itself, and the boundary check passes.
+
+**Done.** Both components were built, linted and tested from folders holding
+only `contracts/` and themselves. Differences from the plan:
+
+- The runtime launcher arrived in this step, so the app no longer starts Python
+  itself. `ML_STUDIO_PYTHON` is read by the launcher.
+- `ServiceManager` already exists (`GetHealth`, `GetCapabilities`), served by
+  the one runtime process until the binder takes it over.
+- The system tests drive the UI's own client code (`ipc_client`, the task
+  controller) against the runtime, and read the runtime's fixtures. That is the
+  one deliberate dependency on two components at once.
+- The app still refuses some file types by name before asking the runtime
+  (`model_formats.dart`, `refusalFor`). The runtime refuses them too.
+- The UI's real-window integration test now takes `--dart-define=FIXTURES=`.
 
 ## Step 2: binder as a proxy
 
@@ -33,6 +47,19 @@ tests and CI job; packaging assembles the three artifacts. Go code generators ar
 **Accept when:** the system tests (today's three `*_worker_test.dart` files,
 moved in step 1) pass through the binder; killing the app leaves no process; the macOS app builds
 with the binder beside it.
+
+**Done.** `scripts/dev.py package` puts the binder and runtime into the release
+app (verified on macOS arm64; signing for distribution is still to do). Developer
+builds find them in the repository. Differences from the plan:
+
+- The binder decodes no messages at all, so it has no generated code and no
+  protobuf tools yet. `ServiceManager` is still answered by the runtime and
+  proxied.
+- The manifest has one `singleton` service holding every interface. `per_key`,
+  permissions, `--describe`, `ServiceControl` and idle stopping belong to step 3;
+  the manifest loader rejects settings it does not implement.
+- A crashed runtime is restarted by the binder, with the backoff and crash limit
+  from [binder.md](binder.md).
 
 ## Step 3: separate processes
 

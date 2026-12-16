@@ -6,29 +6,22 @@ import 'dart:typed_data';
 
 import 'package:ml_studio_domain/ml_studio_domain.dart';
 import 'package:ml_studio_ipc/ml_studio_ipc.dart';
-import 'package:test/test.dart';
+import 'package:flutter_test/flutter_test.dart';
+
+import 'system.dart';
 
 /// The Dart client against the real Python worker, on the fixture models.
 /// Camera listing is deliberately not called: it can open a real camera.
 void main() {
-  final config = WorkerConfig.discover(searchFrom: [Directory.current.path])!;
-  final fixtures = File('${config.runtimeDirectory}/../fixtures/playground')
-      .absolute
-      .path;
+  final config = systemRuntime();
   String model(String relative) =>
-      File('$fixtures/$relative').resolveSymbolicLinksSync();
+      File(fixture('playground/$relative')).resolveSymbolicLinksSync();
 
   late WorkerManager manager;
   late Uint8List png;
 
   setUpAll(() async {
-    final made = await Process.run(config.pythonExecutable, [
-      '-c',
-      'import io,sys;from PIL import Image;b=io.BytesIO();'
-          'Image.new("RGB",(64,48),(200,30,60)).save(b,"PNG");'
-          'sys.stdout.buffer.write(b.getvalue())',
-    ], stdoutEncoding: null);
-    png = Uint8List.fromList(made.stdout as List<int>);
+    png = _solidPng(64, 48, 200, 30, 60);
     manager = WorkerManager(config);
     await manager.start();
     expect(manager.state, WorkerState.ready, reason: manager.error?.details);
@@ -92,9 +85,54 @@ void main() {
 
   test('a missing model is a coded error, not a crash', () async {
     await expectLater(
-      manager.client!.describeModel('$fixtures/nope.onnx'),
+      manager.client!.describeModel(fixture('playground/nope.onnx')),
       throwsA(isA<AppError>()),
     );
     expect(manager.state, WorkerState.ready);
   });
+}
+
+/// A one-colour RGB PNG, so the test needs no image library.
+Uint8List _solidPng(int width, int height, int r, int g, int b) {
+  int crc(List<int> bytes) {
+    var c = 0xFFFFFFFF;
+    for (final byte in bytes) {
+      c ^= byte;
+      for (var k = 0; k < 8; k++) {
+        c = (c & 1) == 1 ? 0xEDB88320 ^ (c >> 1) : c >> 1;
+      }
+    }
+    return c ^ 0xFFFFFFFF;
+  }
+
+  List<int> word(int v) => [
+    v >> 24 & 255,
+    v >> 16 & 255,
+    v >> 8 & 255,
+    v & 255,
+  ];
+  List<int> chunk(String type, List<int> data) {
+    final body = [...type.codeUnits, ...data];
+    return [...word(data.length), ...body, ...word(crc(body))];
+  }
+
+  final rows = [
+    for (var y = 0; y < height; y++) ...[
+      0,
+      for (var x = 0; x < width; x++) ...[r, g, b],
+    ],
+  ];
+  return Uint8List.fromList([
+    137,
+    80,
+    78,
+    71,
+    13,
+    10,
+    26,
+    10,
+    ...chunk('IHDR', [...word(width), ...word(height), 8, 2, 0, 0, 0]),
+    ...chunk('IDAT', ZLibCodec().encode(rows)),
+    ...chunk('IEND', const []),
+  ]);
 }

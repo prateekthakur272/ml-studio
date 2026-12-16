@@ -5,7 +5,7 @@ import threading
 import time
 from collections.abc import Callable, Iterator
 
-from worker.log import log
+from services.log import log
 
 SELF_TEST = "diagnostics.self_test"
 TERMINAL = {"completed", "cancelled", "failed"}

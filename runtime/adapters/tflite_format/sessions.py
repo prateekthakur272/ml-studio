@@ -29,7 +29,8 @@ CRASHED = (
 )
 # Runs in its own process: an ordinary error there is left for the real load to
 # report; only the process dying matters.
-_PROBE = """
+PROBE_FLAG = "--probe-tflite"
+PROBE_SCRIPT = """
 import sys
 import numpy as np
 from ai_edge_litert.interpreter import Interpreter
@@ -68,11 +69,18 @@ def _create(path: str):
     return interpreter
 
 
+def probe_command(path: str) -> list[str]:
+    """How to start the trial run: a built runtime is its own interpreter."""
+    if getattr(sys, "frozen", False):
+        return [sys.executable, PROBE_FLAG, path]
+    return [sys.executable, "-I", "-c", PROBE_SCRIPT, path]
+
+
 def probe(path: str) -> None:
     """Refuses a model whose trial run kills the process that tries it."""
     try:
         done = subprocess.run(
-            [sys.executable, "-I", "-c", _PROBE, path],
+            probe_command(path),
             stdin=subprocess.DEVNULL,
             stdout=subprocess.DEVNULL,
             stderr=subprocess.DEVNULL,
