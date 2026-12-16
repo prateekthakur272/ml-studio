@@ -5,6 +5,8 @@ import 'package:flutter/foundation.dart';
 import 'package:ml_studio_domain/ml_studio_domain.dart';
 import 'package:ml_studio_graph_view/ml_studio_graph_view.dart';
 
+import 'tensors/tensor_data_source.dart';
+
 typedef GraphLoader = Future<Uint8List> Function();
 
 /// One open model tab: the parsed IR, the shown graph and the selection.
@@ -13,6 +15,9 @@ class ModelViewController extends ChangeNotifier {
 
   final GraphLoader _loadBytes;
   final viewport = GraphViewportController();
+
+  /// Where stored tensor values are read from, when a worker can read them.
+  TensorDataSource? tensorSource;
 
   ModelIr? ir;
   IrGraph? graph;
@@ -33,6 +38,9 @@ class ModelViewController extends ChangeNotifier {
   final _scenes = <String, GraphScene>{};
   bool _disposed = false;
 
+  /// The file lists tensors but no operators: there is no graph to draw.
+  bool get isWeightsOnly => ir != null && ir!.graphs.first.nodes.isEmpty;
+
   Future<void> load() async {
     if (loading) return;
     loading = true;
@@ -43,10 +51,17 @@ class ModelViewController extends ChangeNotifier {
       // Decoding and layout run off the UI thread.
       ir = await _parse(bytes);
       _scenes.clear();
-      await showGraph(ir!.graphs.first.id);
+      if (isWeightsOnly) {
+        // No scene: a tensor list of 200,000 entries is not copied around.
+        graph = ir!.graphs.first;
+        scene = null;
+      } else {
+        await showGraph(ir!.graphs.first.id);
+      }
     } on AppError catch (failure) {
       error = failure;
-    } on Exception catch (failure) {
+    } catch (failure) {
+      // Also a malformed document, which fails with a type error.
       error = AppError(
         ErrorCode.internalError,
         'The model graph could not be read.',
@@ -58,11 +73,13 @@ class ModelViewController extends ChangeNotifier {
     _notify();
   }
 
-  static Future<ModelIr> _parse(Uint8List bytes) => Isolate.run(
-    () => ModelIr.fromJson(
+  static Future<ModelIr> _parse(Uint8List bytes) => Isolate.run(() {
+    final ir = ModelIr.fromJson(
       jsonDecode(utf8.decode(bytes)) as Map<String, dynamic>,
-    ),
-  );
+    );
+    if (ir.graphs.isEmpty) throw const FormatException('no graphs');
+    return ir;
+  });
 
   static Future<GraphScene> _build(IrGraph graph, bool horizontal) =>
       Isolate.run(() => GraphScene.build(graph, horizontal: horizontal));

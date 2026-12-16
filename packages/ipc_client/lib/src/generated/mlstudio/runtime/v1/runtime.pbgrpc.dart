@@ -65,6 +65,54 @@ class RuntimeServiceClient extends $grpc.Client {
         options: options);
   }
 
+  /// Bounded, lazy tensor access for any format (docs/architecture/formats.md).
+  $grpc.ResponseFuture<$0.ReadTensorSliceResponse> readTensorSlice(
+    $0.ReadTensorSliceRequest request, {
+    $grpc.CallOptions? options,
+  }) {
+    return $createUnaryCall(_$readTensorSlice, request, options: options);
+  }
+
+  $grpc.ResponseFuture<$0.GetTensorStatsResponse> getTensorStats(
+    $0.GetTensorStatsRequest request, {
+    $grpc.CallOptions? options,
+  }) {
+    return $createUnaryCall(_$getTensorStats, request, options: options);
+  }
+
+  /// Playground: run a model on user-supplied input. JSON shapes are specified
+  /// in docs/architecture/playground.md.
+  $grpc.ResponseFuture<$0.DescribeModelResponse> describeModel(
+    $0.DescribeModelRequest request, {
+    $grpc.CallOptions? options,
+  }) {
+    return $createUnaryCall(_$describeModel, request, options: options);
+  }
+
+  $grpc.ResponseFuture<$0.RunInferenceResponse> runInference(
+    $0.RunInferenceRequest request, {
+    $grpc.CallOptions? options,
+  }) {
+    return $createUnaryCall(_$runInference, request, options: options);
+  }
+
+  $grpc.ResponseFuture<$0.ListCamerasResponse> listCameras(
+    $0.ListCamerasRequest request, {
+    $grpc.CallOptions? options,
+  }) {
+    return $createUnaryCall(_$listCameras, request, options: options);
+  }
+
+  /// Frames and results until the client cancels the call.
+  $grpc.ResponseStream<$0.CameraFrame> streamCamera(
+    $0.StreamCameraRequest request, {
+    $grpc.CallOptions? options,
+  }) {
+    return $createStreamingCall(
+        _$streamCamera, $async.Stream.fromIterable([request]),
+        options: options);
+  }
+
   $grpc.ResponseFuture<$0.StartTaskResponse> startTask(
     $0.StartTaskRequest request, {
     $grpc.CallOptions? options,
@@ -110,6 +158,36 @@ class RuntimeServiceClient extends $grpc.Client {
           '/mlstudio.runtime.v1.RuntimeService/GetGraph',
           ($0.GetGraphRequest value) => value.writeToBuffer(),
           $0.GraphChunk.fromBuffer);
+  static final _$readTensorSlice =
+      $grpc.ClientMethod<$0.ReadTensorSliceRequest, $0.ReadTensorSliceResponse>(
+          '/mlstudio.runtime.v1.RuntimeService/ReadTensorSlice',
+          ($0.ReadTensorSliceRequest value) => value.writeToBuffer(),
+          $0.ReadTensorSliceResponse.fromBuffer);
+  static final _$getTensorStats =
+      $grpc.ClientMethod<$0.GetTensorStatsRequest, $0.GetTensorStatsResponse>(
+          '/mlstudio.runtime.v1.RuntimeService/GetTensorStats',
+          ($0.GetTensorStatsRequest value) => value.writeToBuffer(),
+          $0.GetTensorStatsResponse.fromBuffer);
+  static final _$describeModel =
+      $grpc.ClientMethod<$0.DescribeModelRequest, $0.DescribeModelResponse>(
+          '/mlstudio.runtime.v1.RuntimeService/DescribeModel',
+          ($0.DescribeModelRequest value) => value.writeToBuffer(),
+          $0.DescribeModelResponse.fromBuffer);
+  static final _$runInference =
+      $grpc.ClientMethod<$0.RunInferenceRequest, $0.RunInferenceResponse>(
+          '/mlstudio.runtime.v1.RuntimeService/RunInference',
+          ($0.RunInferenceRequest value) => value.writeToBuffer(),
+          $0.RunInferenceResponse.fromBuffer);
+  static final _$listCameras =
+      $grpc.ClientMethod<$0.ListCamerasRequest, $0.ListCamerasResponse>(
+          '/mlstudio.runtime.v1.RuntimeService/ListCameras',
+          ($0.ListCamerasRequest value) => value.writeToBuffer(),
+          $0.ListCamerasResponse.fromBuffer);
+  static final _$streamCamera =
+      $grpc.ClientMethod<$0.StreamCameraRequest, $0.CameraFrame>(
+          '/mlstudio.runtime.v1.RuntimeService/StreamCamera',
+          ($0.StreamCameraRequest value) => value.writeToBuffer(),
+          $0.CameraFrame.fromBuffer);
   static final _$startTask =
       $grpc.ClientMethod<$0.StartTaskRequest, $0.StartTaskResponse>(
           '/mlstudio.runtime.v1.RuntimeService/StartTask',
@@ -164,6 +242,59 @@ abstract class RuntimeServiceBase extends $grpc.Service {
         true,
         ($core.List<$core.int> value) => $0.GetGraphRequest.fromBuffer(value),
         ($0.GraphChunk value) => value.writeToBuffer()));
+    $addMethod($grpc.ServiceMethod<$0.ReadTensorSliceRequest,
+            $0.ReadTensorSliceResponse>(
+        'ReadTensorSlice',
+        readTensorSlice_Pre,
+        false,
+        false,
+        ($core.List<$core.int> value) =>
+            $0.ReadTensorSliceRequest.fromBuffer(value),
+        ($0.ReadTensorSliceResponse value) => value.writeToBuffer()));
+    $addMethod($grpc.ServiceMethod<$0.GetTensorStatsRequest,
+            $0.GetTensorStatsResponse>(
+        'GetTensorStats',
+        getTensorStats_Pre,
+        false,
+        false,
+        ($core.List<$core.int> value) =>
+            $0.GetTensorStatsRequest.fromBuffer(value),
+        ($0.GetTensorStatsResponse value) => value.writeToBuffer()));
+    $addMethod(
+        $grpc.ServiceMethod<$0.DescribeModelRequest, $0.DescribeModelResponse>(
+            'DescribeModel',
+            describeModel_Pre,
+            false,
+            false,
+            ($core.List<$core.int> value) =>
+                $0.DescribeModelRequest.fromBuffer(value),
+            ($0.DescribeModelResponse value) => value.writeToBuffer()));
+    $addMethod(
+        $grpc.ServiceMethod<$0.RunInferenceRequest, $0.RunInferenceResponse>(
+            'RunInference',
+            runInference_Pre,
+            false,
+            false,
+            ($core.List<$core.int> value) =>
+                $0.RunInferenceRequest.fromBuffer(value),
+            ($0.RunInferenceResponse value) => value.writeToBuffer()));
+    $addMethod(
+        $grpc.ServiceMethod<$0.ListCamerasRequest, $0.ListCamerasResponse>(
+            'ListCameras',
+            listCameras_Pre,
+            false,
+            false,
+            ($core.List<$core.int> value) =>
+                $0.ListCamerasRequest.fromBuffer(value),
+            ($0.ListCamerasResponse value) => value.writeToBuffer()));
+    $addMethod($grpc.ServiceMethod<$0.StreamCameraRequest, $0.CameraFrame>(
+        'StreamCamera',
+        streamCamera_Pre,
+        false,
+        true,
+        ($core.List<$core.int> value) =>
+            $0.StreamCameraRequest.fromBuffer(value),
+        ($0.CameraFrame value) => value.writeToBuffer()));
     $addMethod($grpc.ServiceMethod<$0.StartTaskRequest, $0.StartTaskResponse>(
         'StartTask',
         startTask_Pre,
@@ -221,6 +352,58 @@ abstract class RuntimeServiceBase extends $grpc.Service {
 
   $async.Stream<$0.GraphChunk> getGraph(
       $grpc.ServiceCall call, $0.GetGraphRequest request);
+
+  $async.Future<$0.ReadTensorSliceResponse> readTensorSlice_Pre(
+      $grpc.ServiceCall $call,
+      $async.Future<$0.ReadTensorSliceRequest> $request) async {
+    return readTensorSlice($call, await $request);
+  }
+
+  $async.Future<$0.ReadTensorSliceResponse> readTensorSlice(
+      $grpc.ServiceCall call, $0.ReadTensorSliceRequest request);
+
+  $async.Future<$0.GetTensorStatsResponse> getTensorStats_Pre(
+      $grpc.ServiceCall $call,
+      $async.Future<$0.GetTensorStatsRequest> $request) async {
+    return getTensorStats($call, await $request);
+  }
+
+  $async.Future<$0.GetTensorStatsResponse> getTensorStats(
+      $grpc.ServiceCall call, $0.GetTensorStatsRequest request);
+
+  $async.Future<$0.DescribeModelResponse> describeModel_Pre(
+      $grpc.ServiceCall $call,
+      $async.Future<$0.DescribeModelRequest> $request) async {
+    return describeModel($call, await $request);
+  }
+
+  $async.Future<$0.DescribeModelResponse> describeModel(
+      $grpc.ServiceCall call, $0.DescribeModelRequest request);
+
+  $async.Future<$0.RunInferenceResponse> runInference_Pre(
+      $grpc.ServiceCall $call,
+      $async.Future<$0.RunInferenceRequest> $request) async {
+    return runInference($call, await $request);
+  }
+
+  $async.Future<$0.RunInferenceResponse> runInference(
+      $grpc.ServiceCall call, $0.RunInferenceRequest request);
+
+  $async.Future<$0.ListCamerasResponse> listCameras_Pre($grpc.ServiceCall $call,
+      $async.Future<$0.ListCamerasRequest> $request) async {
+    return listCameras($call, await $request);
+  }
+
+  $async.Future<$0.ListCamerasResponse> listCameras(
+      $grpc.ServiceCall call, $0.ListCamerasRequest request);
+
+  $async.Stream<$0.CameraFrame> streamCamera_Pre($grpc.ServiceCall $call,
+      $async.Future<$0.StreamCameraRequest> $request) async* {
+    yield* streamCamera($call, await $request);
+  }
+
+  $async.Stream<$0.CameraFrame> streamCamera(
+      $grpc.ServiceCall call, $0.StreamCameraRequest request);
 
   $async.Future<$0.StartTaskResponse> startTask_Pre($grpc.ServiceCall $call,
       $async.Future<$0.StartTaskRequest> $request) async {

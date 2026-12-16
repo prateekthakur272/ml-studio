@@ -8,17 +8,22 @@ import 'package:path/path.dart' as p;
 import '../components/buttons.dart';
 import '../components/dot_pattern.dart';
 import '../components/inspector.dart';
-import '../components/layout.dart';
 import '../components/modifiers.dart';
 import '../components/text.dart';
 import '../core/log.dart';
 import '../core/storage/preferences.dart';
 import '../core/persistence/project_folder.dart';
 import '../features/files/file_view.dart';
+import '../features/models/import_flow.dart';
+import '../features/models/inspector_widgets.dart';
+import '../features/models/model_formats.dart';
 import '../features/models/model_list.dart';
-import '../features/models/model_view.dart';
+import '../features/models/model_tab.dart';
 import '../features/models/models_controller.dart';
 import '../features/models/node_inspector.dart';
+import '../features/playground/playground_backend.dart';
+import '../features/playground/playground_controller.dart';
+import '../features/playground/playground_view.dart';
 import '../features/projects/project_explorer.dart';
 import '../features/projects/project_views.dart';
 import '../features/projects/projects_controller.dart';
@@ -84,6 +89,11 @@ class _WorkspaceShellState extends State<WorkspaceShell> {
 
   late final Preferences _prefs;
   VoidCallback? _removeCommands;
+  VoidCallback? _removePlayground;
+  String? _playgroundCommandFor;
+
+  /// One controller per open Playground tab, by artifact id.
+  final Map<String, PlaygroundController> _playgrounds = {};
 
   @override
   void initState() {
@@ -139,6 +149,8 @@ class _WorkspaceShellState extends State<WorkspaceShell> {
   @override
   void dispose() {
     _removeCommands?.call();
+    _removePlayground?.call();
+    _disposePlaygrounds();
     super.dispose();
   }
 
@@ -146,6 +158,7 @@ class _WorkspaceShellState extends State<WorkspaceShell> {
   void didUpdateWidget(WorkspaceShell oldWidget) {
     super.didUpdateWidget(oldWidget);
     if (oldWidget.project.id != widget.project.id) {
+      _disposePlaygrounds();
       _openTabs
         ..clear()
         ..add(_overviewTab);
@@ -162,9 +175,62 @@ class _WorkspaceShellState extends State<WorkspaceShell> {
       ? tab.substring(modelTabPrefix.length)
       : null;
 
+  /// The artifact shown by a playground tab, if it is one.
+  String? _playgroundId(String? tab) =>
+      tab != null && tab.startsWith(playgroundTabPrefix)
+      ? tab.substring(playgroundTabPrefix.length)
+      : null;
+
+  void _disposePlaygrounds() {
+    for (final controller in _playgrounds.values) {
+      controller.dispose();
+    }
+    _playgrounds.clear();
+  }
+
+  /// Opens (or focuses) the playground tab of a model.
+  void _openPlayground(String artifactId) {
+    final entry = _models.entry(artifactId);
+    if (entry == null) return;
+    final artifact = entry.$1;
+    if (formatById(artifact.format)?.canRun != true) return;
+    _playgrounds.putIfAbsent(
+      artifactId,
+      () => PlaygroundController(
+        backend: RuntimeBackend(widget.tasks.worker),
+        modelPath: Uri.parse(artifact.uri).toFilePath(),
+        modelName: artifact.displayName,
+        log: widget.log,
+      ),
+    );
+    _showTab('$playgroundTabPrefix$artifactId');
+  }
+
+  /// Keeps the "Open in Playground" command registered exactly while a model
+  /// or its playground is the active tab.
+  void _syncPlaygroundCommand() {
+    var target = _artifactId(_activeTab) ?? _playgroundId(_activeTab);
+    final artifact = target == null ? null : _models.entry(target)?.$1;
+    if (artifact != null && _models.playgroundBlocked(artifact) != null) {
+      target = null;
+    }
+    if (target == _playgroundCommandFor) return;
+    _playgroundCommandFor = target;
+    _removePlayground?.call();
+    final id = target;
+    _removePlayground = id == null
+        ? null
+        : AppServices.of(context).commands
+              .register(Cmd.playgroundOpen, () => _openPlayground(id));
+  }
+
   String _title(String tab) {
     if (tab == _overviewTab) return 'Overview';
     if (tab == settingsTab) return 'Settings';
+    if (tab.startsWith(playgroundTabPrefix)) {
+      final name = _models.entry(_playgroundId(tab)!)?.$1.displayName ?? '';
+      return 'Playground: $name';
+    }
     if (tab.startsWith(fileTabPrefix)) {
       return p.basename(tab.substring(fileTabPrefix.length));
     }
@@ -204,11 +270,21 @@ class _WorkspaceShellState extends State<WorkspaceShell> {
   void _closeTab(String tab) {
     final artifact = _artifactId(tab);
     if (artifact != null) _models.closeViewer(artifact);
+    // A model's playground goes with the model.
+    final playground = artifact ?? _playgroundId(tab);
+    if (playground != null &&
+        (artifact != null || tab.startsWith(playgroundTabPrefix))) {
+      _playgrounds.remove(playground)?.dispose();
+    }
+    final closing = {
+      tab,
+      if (artifact != null) '$playgroundTabPrefix$artifact',
+    };
     setState(() {
       final index = _openTabs.indexOf(tab);
-      if (index < 0) return;
-      _openTabs.removeAt(index);
-      if (_activeTab == tab) {
+      final wasActive = closing.contains(_activeTab);
+      _openTabs.removeWhere(closing.contains);
+      if (wasActive) {
         _activeTab = _openTabs.isEmpty
             ? null
             : _openTabs[index.clamp(0, _openTabs.length - 1)];
@@ -216,41 +292,12 @@ class _WorkspaceShellState extends State<WorkspaceShell> {
     });
   }
 
-  Future<void> _importModel() async {
-    final path = await widget.pickModelFile();
-    if (path == null || !mounted) return;
-    final pal = context.pal;
-    final copy = await showDialog<bool>(
-      context: context,
-      builder: (context) => ModalScaffold(
-        title: 'Import ${p.basename(path)}',
-        width: 460,
-        onClose: () => Navigator.pop(context),
-        actions: [
-          Btn(label: 'Cancel', onClick: () => Navigator.pop(context)),
-          Btn(
-            label: 'Copy into project',
-            outlined: true,
-            onClick: () => Navigator.pop(context, true),
-          ),
-          Btn(
-            label: 'Link to file',
-            primary: true,
-            onClick: () => Navigator.pop(context, false),
-          ),
-        ],
-        child: T(
-          'Link to the file where it is, or copy it into the project folder. '
-          'The original is not modified either way.',
-          size: 12.5,
-          color: pal.muted,
-          maxLines: 4,
-        ),
-      ),
-    );
-    if (copy == null) return;
-    await _models.import(_project, path, copy: copy);
-  }
+  Future<void> _importModel() => runImportFlow(
+    context,
+    project: _project,
+    models: _models,
+    pickModelFile: widget.pickModelFile,
+  );
 
   Future<void> _performDeleteProject() async {
     final models = _models.modelsOf(_project.id) ?? const [];
@@ -267,6 +314,7 @@ class _WorkspaceShellState extends State<WorkspaceShell> {
   @override
   Widget build(BuildContext context) {
     _rememberLayout();
+    _syncPlaygroundCommand();
     final p = context.pal;
     return ListenableBuilder(
       listenable: Listenable.merge([
@@ -697,6 +745,8 @@ class _WorkspaceShellState extends State<WorkspaceShell> {
                           ? Icons.dashboard_outlined
                           : tab.startsWith(fileTabPrefix)
                           ? Icons.description_outlined
+                          : tab.startsWith(playgroundTabPrefix)
+                          ? Icons.play_circle_outline_rounded
                           : Icons.account_tree_rounded,
                       selected: tab == active,
                       onSelect: () => _showTab(tab),
@@ -713,8 +763,21 @@ class _WorkspaceShellState extends State<WorkspaceShell> {
                     path: active.substring(fileTabPrefix.length),
                     rootPath: _project.rootPath,
                   )
+                : active.startsWith(playgroundTabPrefix) &&
+                      _playgrounds[_playgroundId(active)] != null
+                ? PlaygroundView(
+                    key: ValueKey(active),
+                    controller: _playgrounds[_playgroundId(active)]!,
+                    onOpenSettings: () => _showTab(settingsTab),
+                  )
                 : viewer != null
-                ? ModelView(key: ValueKey(active), controller: viewer)
+                ? ModelTab(
+                    key: ValueKey(active),
+                    models: _models,
+                    artifactId: _artifactId(active)!,
+                    onOpenPlayground: () =>
+                        _openPlayground(_artifactId(active)!),
+                  )
                 : Stack(
                     fit: StackFit.expand,
                     children: [
@@ -744,6 +807,8 @@ class _WorkspaceShellState extends State<WorkspaceShell> {
                               _showTab('$modelTabPrefix${artifact.id}');
                             },
                             onRemoved: (id) => _closeTab('$modelTabPrefix$id'),
+                            onPlayground: (artifact) =>
+                                _openPlayground(artifact.id),
                           ),
                         ),
                     ],
@@ -757,6 +822,9 @@ class _WorkspaceShellState extends State<WorkspaceShell> {
   Widget _inspector(BuildContext context) {
     final p = context.pal;
     final viewer = _models.viewer(_artifactId(_activeTab) ?? '');
+    if (viewer != null && viewer.isWeightsOnly) {
+      return _weightsInspector(context, _artifactId(_activeTab)!);
+    }
     if (viewer != null) {
       return NodeInspector(
         controller: viewer,
@@ -818,6 +886,57 @@ class _WorkspaceShellState extends State<WorkspaceShell> {
             InspectorEntry(
               label: 'Created',
               value: '${_project.createdAt.toLocal()}',
+            ),
+          ],
+        ),
+      ],
+    );
+  }
+
+  /// The inspector of a weights-only model: there are no nodes to select.
+  Widget _weightsInspector(BuildContext context, String artifactId) {
+    final p = context.pal;
+    final entry = _models.entry(artifactId);
+    final browser = _models.browser(artifactId);
+    if (entry == null || browser == null) return const SizedBox.shrink();
+    final (artifact, _) = entry;
+    final ir = browser.ir;
+    return InspectorPanel(
+      targetBadge: 'Model',
+      targetColor: p.accent,
+      onClose: () => setState(() => _showRight = false),
+      sections: [
+        InspectorSectionData(
+          id: 'model',
+          title: 'MODEL PROPERTIES',
+          entries: [
+            InspectorEntry(label: 'Name', value: ir.name, mono: false),
+            InspectorEntry(label: 'Format', value: formatName(artifact.format)),
+            InspectorEntry(
+              label: 'Kind',
+              value: kindLabel(artifact.artifactKind),
+            ),
+            if (ir.framework case final framework?)
+              InspectorEntry(
+                label: 'Producer',
+                value: '$framework ${ir.frameworkVersion ?? ''}'.trim(),
+              ),
+            InspectorEntry(
+              label: 'Support',
+              value: ir.supportLevel,
+              valueColor: supportColor(p, ir.supportLevel),
+            ),
+            InspectorEntry(
+              label: 'Tensors',
+              value: formatCount(browser.catalog.tensors.length),
+            ),
+            InspectorEntry(
+              label: 'Parameters',
+              value: formatCount(browser.catalog.totalParameters),
+            ),
+            InspectorEntry(
+              label: 'File size',
+              value: formatBytes(artifact.sizeBytes),
             ),
           ],
         ),

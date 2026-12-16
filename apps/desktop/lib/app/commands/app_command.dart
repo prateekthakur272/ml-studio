@@ -37,6 +37,7 @@ abstract final class Cmd {
   static const workerRestart = 'runtime.restart';
   static const workerStop = 'runtime.stop';
   static const workerSelfTest = 'runtime.selfTest';
+  static const playgroundOpen = 'playground.open';
 
   static const undo = 'edit.undo';
   static const redo = 'edit.redo';
@@ -105,10 +106,10 @@ final List<CommandSpec> kCommandSpecs = [
   ),
   CommandSpec(
     Cmd.modelImport,
-    'Import ONNX Model…',
+    'Import Model…',
     'File',
     Icons.file_open_outlined,
-    subtitle: 'Add an .onnx file to the open project',
+    subtitle: 'Add a model file to the open project',
     shortcut: _k(LogicalKeyboardKey.keyI),
   ),
   CommandSpec(
@@ -231,6 +232,13 @@ final List<CommandSpec> kCommandSpecs = [
   ),
   CommandSpec(Cmd.themeDark, 'Theme: Dark', 'View', Icons.dark_mode_rounded),
   CommandSpec(Cmd.themeLight, 'Theme: Light', 'View', Icons.light_mode_rounded),
+  CommandSpec(
+    Cmd.playgroundOpen,
+    'Open in Playground',
+    'Runtime',
+    Icons.play_circle_outline_rounded,
+    subtitle: 'Run the open model on your own input',
+  ),
   CommandSpec(
     Cmd.workerStart,
     'Start Worker',

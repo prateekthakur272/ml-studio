@@ -21,9 +21,20 @@ BoxDecoration _floating(Pal p) => BoxDecoration(
 
 /// Display options of the graph: edge labels, dependency highlight, direction.
 class GraphOptionsBar extends StatelessWidget {
-  const GraphOptionsBar({super.key, required this.controller});
+  const GraphOptionsBar({
+    super.key,
+    required this.controller,
+    this.onOpenPlayground,
+    this.playgroundReason,
+  });
 
   final ModelViewController controller;
+
+  /// Opens the playground for this model; the button is hidden when null.
+  final VoidCallback? onOpenPlayground;
+
+  /// Why the model cannot be run; the button is then disabled.
+  final String? playgroundReason;
 
   @override
   Widget build(BuildContext context) {
@@ -71,6 +82,20 @@ class GraphOptionsBar extends StatelessWidget {
             iconSize: 15,
             onClick: () => controller.setHorizontal(!controller.horizontal),
           ),
+          if (onOpenPlayground != null) ...[
+            const SizedBox(width: 6),
+            Tooltip(
+              message: playgroundReason ?? 'Run the model on your own input',
+              child: Btn(
+                key: const ValueKey('open-playground'),
+                label: 'Playground',
+                icon: Icons.play_arrow_rounded,
+                height: 28,
+                outlined: true,
+                onClick: playgroundReason == null ? onOpenPlayground : null,
+              ),
+            ),
+          ],
         ],
       ),
     );

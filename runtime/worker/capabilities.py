@@ -2,25 +2,30 @@
 
 from importlib import metadata
 
-from adapters import onnx_adapter
-from adapters.base import AdapterInfo
+from adapters import onnx_runtime, registry
 
-ADAPTERS: tuple[AdapterInfo, ...] = (onnx_adapter.INFO,)
-OPERATIONS = ("diagnostics.self_test",)
+_INFERENCE = (
+    ("inference.run", "run"),
+    ("inference.image", "image"),
+    ("inference.text", "text"),
+    ("inference.camera", "camera"),
+)
 _FRAMEWORKS = ("onnx", "safetensors", "torch")
 
 
+def operations() -> list[str]:
+    """Playground features are listed only when their packages are installed.
+    The list is global: whether a given file can run is decided per file."""
+    found = ["diagnostics.self_test"]
+    found += [name for name, feature in _INFERENCE if onnx_runtime.feature_available(feature)]
+    found += [f"format.{format_id}.unavailable" for format_id in registry.unavailable_formats()]
+    return found
+
+
 def supported_formats() -> list[str]:
-    return sorted({fmt for a in ADAPTERS if _available(a) for fmt in a.formats})
-
-
-def _available(adapter: AdapterInfo) -> bool:
-    try:
-        for name in adapter.required_dependencies:
-            metadata.version(name)
-    except metadata.PackageNotFoundError:
-        return False
-    return True
+    """Formats whose adapter imports and can run here. Adapters import their
+    heavy packages only when a file is read."""
+    return registry.available_formats()
 
 
 def installed_frameworks() -> list[str]:

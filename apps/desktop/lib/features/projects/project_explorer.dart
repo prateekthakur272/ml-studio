@@ -202,7 +202,7 @@ class _ProjectExplorerState extends State<ProjectExplorer> {
                   else
                     IconBtn(
                       icon: Icons.add_rounded,
-                      tooltip: 'Import ONNX model',
+                      tooltip: 'Import model',
                       size: 22,
                       iconSize: 14,
                       onClick: widget.onImportModel,
@@ -369,6 +369,8 @@ class _ProjectExplorerState extends State<ProjectExplorer> {
                 label: artifact.displayName,
                 icon: artifact.availabilityStatus == 'missing'
                     ? Icons.link_off_rounded
+                    : artifact.artifactKind == 'weights_only'
+                    ? Icons.data_array_rounded
                     : Icons.account_tree_rounded,
                 iconColor: artifact.availabilityStatus == 'missing'
                     ? pal.err
@@ -385,7 +387,13 @@ class _ProjectExplorerState extends State<ProjectExplorer> {
                       ),
                       const SizedBox(width: 4),
                     ],
-                    MonoText('${model.nodeCount}n', size: 10, color: pal.muted),
+                    MonoText(
+                      artifact.artifactKind == 'weights_only'
+                          ? 'weights'
+                          : '${model.nodeCount}n',
+                      size: 10,
+                      color: pal.muted,
+                    ),
                   ],
                 ),
                 onTap: artifact.availabilityStatus == 'missing'
@@ -539,7 +547,14 @@ class _ProjectExplorerState extends State<ProjectExplorer> {
   }
 
   IconData _fileIcon(String name) => switch (p.extension(name).toLowerCase()) {
-    '.onnx' || '.pt' || '.pth' || '.safetensors' => Icons.account_tree_rounded,
+    '.onnx' || '.tflite' => Icons.account_tree_rounded,
+    '.pt' ||
+    '.pth' ||
+    '.bin' ||
+    '.safetensors' ||
+    '.gguf' ||
+    '.npy' ||
+    '.npz' => Icons.data_array_rounded,
     '.json' || '.yaml' || '.yml' || '.toml' => Icons.data_object_rounded,
     '.md' || '.txt' || '.log' => Icons.description_outlined,
     _ => Icons.insert_drive_file_outlined,

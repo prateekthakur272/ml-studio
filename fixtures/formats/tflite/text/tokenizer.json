@@ -1,0 +1,88 @@
+{
+  "added_tokens": [],
+  "decoder": null,
+  "model": {
+    "type": "WordLevel",
+    "unk_token": "[UNK]",
+    "vocab": {
+      "[CLS]": 2,
+      "[PAD]": 0,
+      "[SEP]": 3,
+      "[UNK]": 1,
+      "acting": 10,
+      "bad": 14,
+      "boring": 15,
+      "film": 8,
+      "good": 5,
+      "great": 4,
+      "hate": 16,
+      "love": 6,
+      "movie": 12,
+      "ok": 7,
+      "plot": 9,
+      "terrible": 17,
+      "this": 11,
+      "was": 13
+    }
+  },
+  "normalizer": {
+    "type": "Lowercase"
+  },
+  "padding": null,
+  "piece_normalizer": null,
+  "post_processor": {
+    "pair": [
+      {
+        "ids": [
+          2
+        ],
+        "type_id": 0
+      },
+      {
+        "seq": "A",
+        "type_id": 0
+      },
+      {
+        "ids": [
+          3
+        ],
+        "type_id": 0
+      },
+      {
+        "seq": "B",
+        "type_id": 1
+      },
+      {
+        "ids": [
+          3
+        ],
+        "type_id": 1
+      }
+    ],
+    "single": [
+      {
+        "ids": [
+          2
+        ],
+        "type_id": 0
+      },
+      {
+        "seq": "A",
+        "type_id": 0
+      },
+      {
+        "ids": [
+          3
+        ],
+        "type_id": 0
+      }
+    ],
+    "type": "TemplateProcessing"
+  },
+  "pre_tokenizer": {
+    "type": "Whitespace"
+  },
+  "role_to_token": null,
+  "truncation": null,
+  "version": "2.0"
+}

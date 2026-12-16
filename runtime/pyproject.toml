@@ -4,9 +4,14 @@ version = "0.1.0"
 description = "ML Studio Python worker"
 requires-python = ">=3.11,<3.14"
 dependencies = [
+    "ai-edge-litert>=2.4.1",
     "grpcio",
     "onnx>=1.23.2",
+    "onnxruntime>=1.32.0",
+    "opencv-python-headless>=5.1.0.95",
+    "pillow>=13.0.0",
     "protobuf",
+    "tokenizers>=1.0.0",
 ]
 
 [dependency-groups]

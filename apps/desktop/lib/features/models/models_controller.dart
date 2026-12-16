@@ -1,4 +1,6 @@
+import 'dart:convert';
 import 'dart:io';
+import 'dart:isolate';
 
 import 'package:flutter/foundation.dart';
 import 'package:ml_studio_domain/ml_studio_domain.dart';
@@ -7,7 +9,10 @@ import 'package:path/path.dart' as p;
 
 import '../../core/log.dart';
 import '../../core/persistence/sqlite_repositories.dart' show newId;
+import 'model_backend.dart';
+import 'model_formats.dart';
 import 'model_view_controller.dart';
+import 'tensors/tensor_browser_controller.dart';
 
 typedef ModelEntry = (Artifact, ModelRecord);
 
@@ -15,14 +20,21 @@ const modelTabPrefix = 'model:';
 
 /// Imported models per project, and the viewers of open model tabs.
 class ModelsController extends ChangeNotifier {
-  ModelsController(this._repository, this.worker, this._log);
+  ModelsController(
+    this._repository,
+    this.worker,
+    this._log, {
+    ModelBackend? backend,
+  }) : backend = backend ?? WorkerModelBackend(worker);
 
   final ArtifactRepository _repository;
   final WorkerManager worker;
+  final ModelBackend backend;
   final LogStore _log;
 
   final _byProject = <String, List<ModelEntry>>{};
   final _viewers = <String, ModelViewController>{};
+  final _browsers = <String, TensorBrowserController>{};
 
   /// Projects with an import in progress.
   final importing = <String>{};
@@ -40,8 +52,42 @@ class ModelsController extends ChangeNotifier {
   }
 
   bool get canImport =>
-      worker.state == WorkerState.ready &&
-      (worker.info?.supportedFormats.contains('onnx') ?? false);
+      backend.ready &&
+      readableFormats(backend.supportedFormats ?? const []).isNotEmpty;
+
+  /// Why the model cannot be run, or null when the playground can open it.
+  String? playgroundBlocked(Artifact artifact) =>
+      playgroundBlockedReason(artifact.format, backend.supportedOperations);
+
+  /// Asks the worker what a file is, without registering anything. Throws
+  /// [AppError] when it refuses.
+  Future<ArtifactInspection> inspect(String path) async {
+    try {
+      return await backend.inspect(path);
+    } on AppError catch (failure) {
+      _logFailure(failure);
+      rethrow;
+    }
+  }
+
+  /// How many tensors the file lists (the inspection does not say), or null
+  /// when that cannot be found out.
+  Future<int?> countTensors(String path) async {
+    try {
+      return await _count(await backend.getGraph(path));
+    } catch (_) {
+      return null;
+    }
+  }
+
+  static Future<int> _count(Uint8List bytes) => Isolate.run(
+    () =>
+        ModelIr.fromJson(jsonDecode(utf8.decode(bytes)) as Map<String, dynamic>)
+            .graphs
+            .first
+            .initializers
+            .length,
+  );
 
   Future<void> load(String projectId) => _run(() async {
     _byProject[projectId] = await _repository.list(projectId);
@@ -53,22 +99,14 @@ class ModelsController extends ChangeNotifier {
     Project project,
     String sourcePath, {
     required bool copy,
+    ArtifactInspection? inspection,
   }) async {
     if (!importing.add(project.id)) return false;
     notifyListeners();
     File? copied;
     final succeeded = await _run(() async {
-      final client = worker.client;
-      if (client == null) {
-        throw AppError(
-          ErrorCode.workerDisconnected,
-          'The Python worker is not ready.',
-          component: 'models',
-          recoverable: true,
-        );
-      }
       // Inspect first, so a bad file is never copied or registered.
-      final found = await client.inspectArtifact(sourcePath);
+      final found = inspection ?? await backend.inspect(sourcePath);
       var path = p.normalize(sourcePath);
       if (copy) {
         copied = await _copyIntoProject(project, path);
@@ -148,25 +186,34 @@ class ModelsController extends ChangeNotifier {
   /// Opens (or returns) the viewer of a model and starts loading its graph.
   ModelViewController open(Artifact artifact) {
     return _viewers[artifact.id] ??= () {
-      final viewer = ModelViewController(() async {
-        final client = worker.client;
-        if (client == null) {
-          throw AppError(
-            ErrorCode.workerDisconnected,
-            'Start the Python worker, then retry.',
-            component: 'models',
-            recoverable: true,
-          );
-        }
-        return client.getGraph(Uri.parse(artifact.uri).toFilePath());
-      });
+      final path = Uri.parse(artifact.uri).toFilePath();
+      final viewer = ModelViewController(() => backend.getGraph(path));
+      viewer.tensorSource = backend.tensors(path);
       viewer.addListener(notifyListeners);
       viewer.load();
       return viewer;
     }();
   }
 
-  void closeViewer(String artifactId) => _viewers.remove(artifactId)?.dispose();
+  /// The tensor browser of an open weights-only model, kept while its tab is
+  /// open so filters, selection and results survive switching tabs.
+  TensorBrowserController? browser(String artifactId) {
+    final viewer = _viewers[artifactId];
+    final ir = viewer?.ir;
+    if (viewer == null || ir == null) return null;
+    final current = _browsers[artifactId];
+    if (current != null && identical(current.ir, ir)) return current;
+    current?.dispose();
+    return _browsers[artifactId] = TensorBrowserController(
+      ir,
+      viewer.tensorSource!,
+    );
+  }
+
+  void closeViewer(String artifactId) {
+    _browsers.remove(artifactId)?.dispose();
+    _viewers.remove(artifactId)?.dispose();
+  }
 
   void clearError() {
     error = null;
@@ -189,18 +236,23 @@ class ModelsController extends ChangeNotifier {
         details: '$failure',
       );
     }
-    _log.record(
-      'error',
-      error!.component,
-      error!.code.wireName,
-      '${error!.diagnosticId} ${error!.details ?? error!.message}',
-    );
+    _logFailure(error!);
     notifyListeners();
     return false;
   }
 
+  void _logFailure(AppError failure) => _log.record(
+    'error',
+    failure.component,
+    failure.code.wireName,
+    '${failure.diagnosticId} ${failure.details ?? failure.message}',
+  );
+
   @override
   void dispose() {
+    for (final browser in _browsers.values) {
+      browser.dispose();
+    }
     for (final viewer in _viewers.values) {
       viewer.dispose();
     }
