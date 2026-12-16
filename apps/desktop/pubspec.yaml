@@ -45,6 +45,9 @@ dependencies:
     path: ../../packages/graph_view
   ml_studio_ipc:
     path: ../../packages/ipc_client
+  package_info_plus: ^10.2.2
+  url_launcher: ^6.3.3
+  http: ^1.7.0
 
 dev_dependencies:
   flutter_test:
@@ -69,6 +72,9 @@ flutter:
   # included with your application, so that you can use the icons in
   # the material Icons class.
   uses-material-design: true
+
+  assets:
+    - assets/icon/
 
   # To add assets to your application, add an assets section, like this:
   # assets:

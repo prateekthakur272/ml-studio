@@ -10,13 +10,21 @@ from pathlib import Path
 from adapters.base import AdapterInfo
 from adapters.base.errors import AdapterError
 
-IR_SCHEMA_VERSION = "1.0"
+IR_SCHEMA_VERSION = "1.1"
 # Shape inference copies the whole model, so it is skipped for large files.
 INFERENCE_LIMIT_BYTES = 64 * 1024 * 1024
 MAX_LIST_ITEMS = 1000
 MAX_TEXT = 4096
 MAX_SUBGRAPH_DEPTH = 32
 DEFAULT_DOMAIN = "ai.onnx"
+# Value statistics are computed here, never in the UI, and always bounded.
+STATS_EXACT_LIMIT = 4_000_000  # elements analysed exactly per tensor
+STATS_PARTIAL_LIMIT = 1_000_000  # leading elements analysed for larger tensors
+STATS_MODEL_BUDGET = 64_000_000  # elements analysed across the whole model
+STATS_PREVIEW_VALUES = 8
+MAX_DOC = 6000
+MAX_SHORT_DOC = 400
+MAX_METADATA_ENTRIES = 200
 
 INFO = AdapterInfo(
     adapter_id="onnx",
@@ -96,12 +104,105 @@ _BITS = {
 }  # fmt: skip
 
 
-def _tensor(proto, name: str | None = None) -> dict:
+def _unavailable(count: int, reason: str) -> dict:
+    return {"status": "unavailable", "reason": reason, "element_count": count}
+
+
+def _summarise(values, count: int, status: str, reason: str | None) -> dict:
+    """Statistics over finite values. `values` is a flat numpy array."""
+    import numpy as np
+
+    stats = {
+        "status": status,
+        "reason": reason,
+        "element_count": count,
+        "analyzed_count": int(values.size),
+        "min": None,
+        "max": None,
+        "mean": None,
+        "std": None,
+        "nonfinite_count": 0,
+        "first_values": [],
+    }
+    if values.dtype.kind == "c":
+        # No ordering for complex numbers; keep the preview only.
+        values = values.astype("complex128")
+        stats["first_values"] = [str(v) for v in values[:STATS_PREVIEW_VALUES]]
+        return stats
+    if values.dtype.kind in "OSUV":
+        return _unavailable(count, "Values of this type are not summarised.")
+    stats["first_values"] = [_number(v.item()) for v in values[:STATS_PREVIEW_VALUES]]
+    if values.dtype.kind == "f":
+        finite = np.isfinite(values)
+        stats["nonfinite_count"] = int(values.size - np.count_nonzero(finite))
+        if stats["nonfinite_count"]:
+            values = values[finite]
+    if values.size:
+        wide = values.astype("float64", copy=False)
+        stats["min"] = _number(float(wide.min()))
+        stats["max"] = _number(float(wide.max()))
+        stats["mean"] = _number(float(wide.mean()))
+        stats["std"] = _number(float(wide.std()))
+    return stats
+
+
+def _tensor_stats(proto, budget: list[int]) -> dict:
+    """Bounded value statistics of a stored tensor, labelled exact or partial.
+
+    `budget` is a one-item list holding the elements still allowed for the model.
+    """
+    from onnx import TensorProto, numpy_helper
+
+    count = math.prod(proto.dims)
+    if proto.data_location == TensorProto.EXTERNAL:
+        return _unavailable(count, "The values are in an external file, which is not opened.")
+    if proto.data_type == TensorProto.STRING:
+        return _unavailable(count, "String tensors are not summarised.")
+    if count == 0:
+        import numpy as np
+
+        return _summarise(np.zeros(0), 0, "exact", None)
+    if budget[0] <= 0:
+        return _unavailable(count, "Skipped to keep the import fast on a large model.")
+    limit = min(STATS_EXACT_LIMIT, budget[0])
+    try:
+        if count <= limit:
+            values = numpy_helper.to_array(proto).reshape(-1)
+            budget[0] -= count
+            return _summarise(values, count, "exact", None)
+        head = _leading_values(proto, min(STATS_PARTIAL_LIMIT, budget[0]))
+        if head is None:
+            return _unavailable(count, f"Larger than {limit:,} elements; not analysed.")
+        budget[0] -= head.size
+        reason = f"Only the first {head.size:,} of {count:,} elements were analysed."
+        return _summarise(head, count, "partial", reason)
+    except Exception:  # a malformed tensor must not fail the whole import
+        return _unavailable(count, "The values could not be decoded.")
+
+
+def _leading_values(proto, wanted: int):
+    """The first `wanted` elements of a raw-data tensor, without decoding the rest."""
+    import numpy as np
+    from onnx import helper
+
+    if not proto.raw_data:
+        return None
+    try:
+        dtype = np.dtype(helper.tensor_dtype_to_np_dtype(proto.data_type)).newbyteorder("<")
+    except Exception:
+        return None
+    if dtype.kind not in "fiub":
+        return None
+    available = len(proto.raw_data) // dtype.itemsize
+    return np.frombuffer(proto.raw_data, dtype=dtype, count=min(wanted, available))
+
+
+def _tensor(proto, name: str | None = None, budget: list[int] | None = None) -> dict:
     """Metadata of a stored tensor. Values are never copied into the IR."""
     dtype, source = _type_name(proto.data_type)
     shape = list(proto.dims)
     bits = _BITS.get(dtype)
-    return {
+    result = {
         "name": name if name is not None else proto.name,
         "shape": shape,
         "dtype": dtype,
@@ -110,6 +211,9 @@ def _tensor(proto, name: str | None = None) -> dict:
         "byte_size": None if bits is None else (math.prod(shape) * bits + 7) // 8,
         "external": proto.data_location == 1,
     }
+    if budget is not None:
+        result["stats"] = _tensor_stats(proto, budget)
+    return result
 
 
 def _value(info, provenance: str = "declared") -> dict:
@@ -143,14 +247,22 @@ class _Converter:
         self.external_tensors = 0
         self.unsafe_external_paths = 0
         self.local_functions = {(f.domain, f.name) for f in model.functions}
+        self.stats_budget = [STATS_MODEL_BUDGET]
+        self.opsets = {o.domain or DEFAULT_DOMAIN: o.version for o in model.opset_import}
+        self.operators: dict[str, dict] = {}
 
     def graph(self, graph, graph_id: str, parent_node: str | None, depth: int, inferred) -> str:
         if depth > MAX_SUBGRAPH_DEPTH:
             raise AdapterError("ARTIFACT_CORRUPT", "Subgraphs are nested too deeply.")
-        entry = {"id": graph_id, "name": graph.name, "parent_node": parent_node}
+        entry = {
+            "id": graph_id,
+            "name": graph.name,
+            "parent_node": parent_node,
+            "doc_string": _text(graph.doc_string),
+        }
         self.graphs.append(entry)
 
-        initializers = [_tensor(t) for t in graph.initializer]
+        initializers = [_tensor(t, budget=self.stats_budget) for t in graph.initializer]
         initializers += [self._sparse(t) for t in graph.sparse_initializer]
         self._check_external(graph.initializer)
         stored = {t["name"] for t in initializers}
@@ -193,6 +305,8 @@ class _Converter:
         else:
             support = "unknown"
             self.unknown_operators.add(f"{domain}:{node.op_type}")
+        if support == "full":
+            self._document(domain, node.op_type)
         return {
             "id": node_id,
             "source_id": node.name or None,
@@ -203,6 +317,50 @@ class _Converter:
             "outputs": list(node.output),
             "attributes": [self._attribute(a, node_id, depth) for a in node.attribute],
             "support_level": support,
+            "doc_string": _text(node.doc_string),
+        }
+
+    def _document(self, domain: str, operator: str) -> None:
+        """Records the operator schema (documentation, formal parameters) once."""
+        key = f"{domain}:{operator}"
+        if key in self.operators:
+            return
+        from onnx import defs
+
+        opset = self.opsets.get(domain)
+        try:
+            schema = (
+                defs.get_schema(operator, opset, "" if domain == DEFAULT_DOMAIN else domain)
+                if opset
+                else defs.get_schema(operator, domain="" if domain == DEFAULT_DOMAIN else domain)
+            )
+        except Exception:  # no schema at this opset version
+            self.operators[key] = None
+            return
+
+        def parameters(items) -> list[dict]:
+            return [
+                {
+                    "name": p.name,
+                    "option": p.option.name.lower(),
+                    "description": _text(p.description)[:MAX_SHORT_DOC],
+                }
+                for p in items
+            ]
+
+        self.operators[key] = {
+            "since_version": schema.since_version,
+            "doc": _text(schema.doc.strip())[:MAX_DOC],
+            "deprecated": bool(schema.deprecated),
+            "inputs": parameters(schema.inputs),
+            "outputs": parameters(schema.outputs),
+            "attributes": {
+                name: {
+                    "required": bool(a.required),
+                    "description": _text(a.description)[:MAX_SHORT_DOC],
+                }
+                for name, a in schema.attributes.items()
+            },
         }
 
     def _attribute(self, attribute, node_id: str, depth: int) -> dict:
@@ -219,7 +377,7 @@ class _Converter:
         elif kind == "STRING":
             result["value"] = _text(attribute.s)
         elif kind == "TENSOR":
-            result["value"] = _tensor(attribute.t, name=attribute.t.name)
+            result["value"] = _tensor(attribute.t, attribute.t.name, self.stats_budget)
             self._check_external([attribute.t])
         elif kind in ("FLOATS", "INTS", "STRINGS"):
             items = getattr(attribute, kind.lower())
@@ -308,7 +466,13 @@ def convert(path: str, infer: bool = True) -> tuple[dict, int]:
             "framework": model.producer_name or None,
             "framework_version": model.producer_version or None,
             "ir_version": model.ir_version,
-            "opsets": {o.domain or DEFAULT_DOMAIN: o.version for o in model.opset_import},
+            "model_version": model.model_version or None,
+            "doc_string": _text(model.doc_string),
+            "metadata_props": {
+                _text(p.key): _text(p.value) for p in model.metadata_props[:MAX_METADATA_ENTRIES]
+            },
+            "operators": {k: v for k, v in converter.operators.items() if v is not None},
+            "opsets": converter.opsets,
             "support_level": "partial" if partial else "full",
             "warnings": warnings,
             "graphs": converter.graphs,

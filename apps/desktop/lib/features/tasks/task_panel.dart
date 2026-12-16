@@ -6,6 +6,7 @@ import 'package:ml_studio_domain/ml_studio_domain.dart';
 import 'package:ml_studio_ipc/ml_studio_ipc.dart';
 
 import '../../components/buttons.dart';
+import '../../components/illustrations.dart';
 import '../../components/layout.dart';
 import '../../components/modifiers.dart';
 import '../../components/text.dart';
@@ -321,6 +322,9 @@ class _TaskPanelState extends State<TaskPanel> {
       final filtered = _taskFilter != _TaskFilter.all && all.isNotEmpty;
       return _EmptyPaneState(
         icon: Icons.checklist_rounded,
+        illustration: filtered
+            ? IllustrationKind.noResults
+            : IllustrationKind.tasks,
         title: filtered
             ? 'No ${_taskFilter.name} tasks'
             : 'No background tasks',
@@ -445,6 +449,9 @@ class _TaskPanelState extends State<TaskPanel> {
           final hasAny = widget.log.lines.isNotEmpty;
           return _EmptyPaneState(
             icon: Icons.terminal_rounded,
+            illustration: hasAny
+                ? IllustrationKind.noResults
+                : IllustrationKind.console,
             title: hasAny ? 'No matching log entries' : 'Console is empty',
             subtitle: hasAny
                 ? 'Try clearing the level filter or search query.'
@@ -671,6 +678,7 @@ class _FilterChip extends StatelessWidget {
 class _EmptyPaneState extends StatelessWidget {
   const _EmptyPaneState({
     required this.icon,
+    required this.illustration,
     required this.title,
     required this.subtitle,
     this.actionLabel,
@@ -678,6 +686,7 @@ class _EmptyPaneState extends StatelessWidget {
   });
 
   final IconData icon;
+  final IllustrationKind illustration;
   final String title;
   final String subtitle;
   final String? actionLabel;
@@ -692,17 +701,8 @@ class _EmptyPaneState extends StatelessWidget {
         child: Column(
           mainAxisSize: MainAxisSize.min,
           children: [
-            Container(
-              width: 34,
-              height: 34,
-              decoration: BoxDecoration(
-                color: p.panel,
-                borderRadius: BorderRadius.circular(8),
-                border: Border.all(color: p.border, width: 1),
-              ),
-              child: Icon(icon, size: 17, color: p.muted),
-            ),
-            const SizedBox(height: 10),
+            Illustration(illustration, size: 56),
+            const SizedBox(height: 6),
             T(title, size: 12.5, weight: FontWeight.w600, color: p.text),
             const SizedBox(height: 3),
             ConstrainedBox(

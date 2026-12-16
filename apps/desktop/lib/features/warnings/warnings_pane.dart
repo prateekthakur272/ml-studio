@@ -5,6 +5,7 @@ import 'package:ml_studio_ipc/ml_studio_ipc.dart';
 import '../../components/buttons.dart';
 import '../../components/layout.dart';
 import '../../components/modifiers.dart';
+import '../../components/illustrations.dart';
 import '../../components/text.dart';
 import '../../core/log.dart';
 import '../../theme/theme.dart';
@@ -479,23 +480,11 @@ class _WarningsPaneState extends State<WarningsPane> {
         child: Column(
           mainAxisSize: MainAxisSize.min,
           children: [
-            Container(
-              width: 34,
-              height: 34,
-              decoration: BoxDecoration(
-                color: p.field,
-                borderRadius: BorderRadius.circular(8),
-                border: Border.all(color: p.border, width: 1),
-              ),
-              child: Icon(
-                hasFilter
-                    ? Icons.search_off_rounded
-                    : Icons.check_circle_outline_rounded,
-                size: 17,
-                color: hasFilter ? p.muted : p.ok,
-              ),
+            Illustration(
+              hasFilter ? IllustrationKind.noResults : IllustrationKind.success,
+              size: 64,
             ),
-            const SizedBox(height: 10),
+            const SizedBox(height: 6),
             T(
               hasFilter ? 'No matching warnings' : 'No warnings',
               size: 12.5,

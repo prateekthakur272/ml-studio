@@ -9,6 +9,7 @@ import '../../components/layout.dart';
 import '../../components/modifiers.dart';
 import '../../components/text.dart';
 import '../../theme/theme.dart';
+import '../files/file_view.dart' show fileTabPrefix;
 import '../models/model_list.dart' show formatBytes;
 import '../models/models_controller.dart';
 
@@ -24,6 +25,7 @@ class ProjectExplorer extends StatefulWidget {
     required this.overviewTabId,
     required this.onOpenOverview,
     required this.onOpenModel,
+    required this.onOpenFile,
     required this.onImportModel,
   });
 
@@ -33,6 +35,9 @@ class ProjectExplorer extends StatefulWidget {
   final String overviewTabId;
   final VoidCallback onOpenOverview;
   final ValueChanged<Artifact> onOpenModel;
+
+  /// Opens a read-only view of a file that is not an imported model.
+  final ValueChanged<String> onOpenFile;
   final VoidCallback? onImportModel;
 
   @override
@@ -48,7 +53,6 @@ class _ProjectExplorerState extends State<ProjectExplorer> {
   String _filter = '';
   bool _projectExpanded = true;
   bool _modelsExpanded = true;
-  String? _selectedFilePath;
 
   @override
   void initState() {
@@ -65,7 +69,6 @@ class _ProjectExplorerState extends State<ProjectExplorer> {
       _expandedDirs
         ..clear()
         ..add(widget.project.rootPath);
-      _selectedFilePath = null;
     }
   }
 
@@ -497,7 +500,7 @@ class _ProjectExplorerState extends State<ProjectExplorer> {
         final matchedArtifact = _matchArtifact(node.path, allModels);
         final active = matchedArtifact != null
             ? widget.activeTab == 'model:${matchedArtifact.id}'
-            : _selectedFilePath == node.path;
+            : widget.activeTab == '$fileTabPrefix${node.path}';
         widgets.add(
           _TreeRow(
             depth: depth,
@@ -512,9 +515,10 @@ class _ProjectExplorerState extends State<ProjectExplorer> {
                   )
                 : null,
             onTap: () {
-              setState(() => _selectedFilePath = node.path);
               if (matchedArtifact != null) {
                 widget.onOpenModel(matchedArtifact);
+              } else {
+                widget.onOpenFile(node.path);
               }
             },
           ),
@@ -526,7 +530,10 @@ class _ProjectExplorerState extends State<ProjectExplorer> {
 
   Artifact? _matchArtifact(String filePath, List<ModelEntry> entries) {
     for (final (artifact, _) in entries) {
-      if (p.equals(artifact.uri, filePath)) return artifact;
+      // The artifact's uri is a file:// URI, so compare as paths.
+      if (p.equals(Uri.parse(artifact.uri).toFilePath(), filePath)) {
+        return artifact;
+      }
     }
     return null;
   }

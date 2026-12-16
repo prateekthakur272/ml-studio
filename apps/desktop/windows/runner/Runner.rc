@@ -89,11 +89,11 @@ BEGIN
     BEGIN
         BLOCK "040904e4"
         BEGIN
-            VALUE "CompanyName", "dev.mlstudio" "\0"
+            VALUE "CompanyName", "io.github.prateekthakur272" "\0"
             VALUE "FileDescription", "ml_studio_desktop" "\0"
             VALUE "FileVersion", VERSION_AS_STRING "\0"
             VALUE "InternalName", "ml_studio_desktop" "\0"
-            VALUE "LegalCopyright", "Copyright (C) 2026 dev.mlstudio. All rights reserved." "\0"
+            VALUE "LegalCopyright", "Copyright (C) 2026 Prateek Thakur. All rights reserved." "\0"
             VALUE "OriginalFilename", "ml_studio_desktop.exe" "\0"
             VALUE "ProductName", "ml_studio_desktop" "\0"
             VALUE "ProductVersion", VERSION_AS_STRING "\0"

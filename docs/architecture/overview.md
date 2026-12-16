@@ -23,6 +23,33 @@ native/           C++ core behind a versioned C ABI (not yet used by Dart)
 The worker is a normal process with the user's permissions. It is isolated from
 UI crashes but **is not sandboxed**.
 
+## Settings, state and persistence
+
+`Preferences` (`core/storage/preferences.dart`) owns `settings.json` and
+`state.json`. Files carry a schema version; invalid or out-of-range values fall
+back to defaults per field; a file that cannot be parsed is moved aside as
+`*.corrupt` and logged. Window frame restore and save are macOS-only for now
+(native `NSWindow` channel, `app/window_persistence.dart`); the frame is
+validated against the connected screens before it is applied.
+
+## Updates and network use
+
+The only network traffic the application starts itself is the update check
+(`core/updates/update_checker.dart`): a request to
+`github.com/<owner>/ml-studio/releases/latest`, falling back to the GitHub REST
+API. It runs once at launch (toggle in Settings), or when the user asks. It
+sends only the `User-Agent` `ML Studio/<version>`. Nothing is downloaded or
+installed; the dialog opens the releases page. Updates require GitHub Releases
+tagged `vMAJOR.MINOR.PATCH`.
+
+## Commands, menus and palette
+
+`app/commands/` holds one table of commands (`app_command.dart`), a host that
+maps command ids to handlers (`command_host.dart`), the menu layout
+(`menu_model.dart`), the native macOS bar, the in-window bar and shortcut
+bindings for Windows/Linux, and the palette (`Cmd/Ctrl+K`). A command with no
+handler is disabled in menus and absent from the palette.
+
 ## Known limitations
 
 - Only ONNX can be imported. No SafeTensors or PyTorch support, and no tensor value view yet.
@@ -41,3 +68,8 @@ UI crashes but **is not sandboxed**.
 - Panel sizes and open tabs are not saved between sessions (APP-005, P1).
 - Python environment selection is by environment variable only.
 - No diagnostic bundle export yet.
+- Menus, shortcuts and the in-window bar are verified by widget tests only;
+  the native macOS menu bar and window-frame restore have not been exercised by
+  hand on a real window.
+- Linux and Windows window icons are not wired (the macOS and Windows icon files
+  exist; Linux needs a change in `my_application.cc`).

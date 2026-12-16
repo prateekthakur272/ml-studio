@@ -9,14 +9,23 @@ import 'package:path/path.dart' as p;
 import 'package:path_provider/path_provider.dart';
 
 import 'app/app.dart';
+import 'app/app_services.dart';
+import 'app/window_persistence.dart';
 import 'app/window_manager.dart';
+import 'components/illustrations.dart';
 import 'core/log.dart';
 import 'core/persistence/database.dart';
+import 'core/persistence/legacy_migration.dart';
 import 'core/persistence/sqlite_repositories.dart';
+import 'core/storage/preferences.dart';
+import 'core/updates/update_checker.dart';
 import 'features/models/models_controller.dart';
 import 'features/projects/projects_controller.dart';
+import 'features/projects/session_tracker.dart';
 import 'features/tasks/tasks_controller.dart';
+import 'features/updates/update_controller.dart';
 import 'theme/theme.dart';
+import 'utils/app_metadata.dart';
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
@@ -44,6 +53,18 @@ Future<void> _start() async {
     return true;
   };
 
+  await migrateLegacyData(support, log: log);
+  await AppMetadata.load();
+  final preferences = Preferences(PreferencesStore(support, log));
+  const windowController = DesktopWindowController();
+  // Restore the window before the slower startup work so it does not jump.
+  final windowPersistence = WindowPersistence(
+    windowController,
+    preferences,
+    log,
+  );
+  await windowPersistence.start();
+
   final database = await openMetadataDatabase(
     p.join(support.path, 'metadata.db'),
   );
@@ -64,13 +85,34 @@ Future<void> _start() async {
     worker,
     log,
   );
-  final themeController = ThemeController();
-  const windowController = DesktopWindowController();
+  final themeController = ThemeController(preferences.settings.themeMode);
+  themeController.addListener(
+    () => preferences.updateSettings(
+      (s) => s.copyWith(themeMode: themeController.mode),
+    ),
+  );
+  final services = AppServices(
+    log: log,
+    dataDirectory: support,
+    preferences: preferences,
+    updates: UpdateController(
+      checker: UpdateChecker(),
+      preferences: preferences,
+      currentVersion: () => AppMetadata.version,
+      log: log,
+    ),
+  );
   await tasks.load();
   await projects.load();
+  final session = SessionTracker(projects, preferences, log);
+  await session.restore();
+  session.start();
 
   AppLifecycleListener(
     onExitRequested: () async {
+      session.dispose();
+      windowPersistence.dispose();
+      preferences.flush();
       await worker.stop();
       await database.close();
       return AppExitResponse.exit;
@@ -91,6 +133,7 @@ Future<void> _start() async {
         ],
       ))?.path,
       themeController: themeController,
+      services: services,
     ),
   );
   // The UI is usable while the worker starts.
@@ -102,12 +145,23 @@ class _StartupFailure extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return const MaterialApp(
-      home: Scaffold(
-        body: Center(
-          child: Text(
-            'ML Studio could not open its local data. '
-            'See the console output for details.',
+    return MaterialApp(
+      theme: MlStudioTheme.makeTheme(false),
+      home: PalScope(
+        pal: MlStudioTheme.palFor(false),
+        child: const Scaffold(
+          body: Center(
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Illustration(IllustrationKind.error, size: 120),
+                SizedBox(height: 12),
+                Text(
+                  'ML Studio could not open its local data. '
+                  'See the console output for details.',
+                ),
+              ],
+            ),
           ),
         ),
       ),

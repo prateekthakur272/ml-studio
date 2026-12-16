@@ -6,24 +6,33 @@ import '../../components/buttons.dart';
 import '../../components/inspector.dart';
 import '../../components/text.dart';
 import '../../theme/theme.dart';
-import 'model_list.dart' show formatBytes;
+import 'inspector_widgets.dart';
+import 'model_properties.dart';
 import 'model_view_controller.dart';
 
-/// IDE/DevTools property inspector for the active model or selected node.
+/// Netron-style properties panel: the model when nothing is selected, else the
+/// selected node with its attributes, inputs and outputs.
 class NodeInspector extends StatelessWidget {
   const NodeInspector({super.key, required this.controller, this.onClose});
 
   final ModelViewController controller;
   final VoidCallback? onClose;
 
+  /// States whether a shape was declared, inferred or is unknown.
+  static String describe(TensorInfo info) => describeTensor(info);
+
   @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context) => ListenableBuilder(
+    listenable: controller,
+    builder: (context, _) => _build(context),
+  );
+
+  Widget _build(BuildContext context) {
     final p = context.pal;
     final ir = controller.ir;
     final graph = controller.graph;
-    final id = controller.selectedId;
-
-    if (ir == null || graph == null) {
+    final scene = controller.scene;
+    if (ir == null || graph == null || scene == null) {
       return InspectorPanel(
         targetBadge: 'Model',
         onClose: onClose,
@@ -37,33 +46,9 @@ class NodeInspector extends StatelessWidget {
       );
     }
 
-    Color supportColor(String level) => switch (level) {
-      'full' => p.ok,
-      'partial' => p.warn,
-      _ => p.err,
-    };
-
-    List<InspectorEntry> tensorEntries(Iterable<String> names) => [
-      for (final name in names)
-        if (name.isNotEmpty)
-          () {
-            final info = graph.tensors[name];
-            final isParam = graph.parameterNames.contains(name);
-            return InspectorEntry(
-              label: name,
-              badge: isParam ? 'parameter' : null,
-              value: info == null ? 'no metadata (unknown)' : describe(info),
-              valueColor: info == null ? p.muted : null,
-            );
-          }(),
-    ];
-
-    if (id == null) {
-      final opsets = ir.opsets.entries
-          .map((e) => '${e.key} ${e.value}')
-          .join(', ');
-      final producer =
-          '${ir.framework ?? 'unknown'} ${ir.frameworkVersion ?? ''}'.trim();
+    final id = controller.selectedId;
+    final selected = id == null ? -1 : scene.indexOf(id);
+    if (selected < 0) {
       return InspectorPanel(
         targetBadge: 'Model',
         targetColor: p.accent,
@@ -73,213 +58,269 @@ class NodeInspector extends StatelessWidget {
           title: ir.name,
           subtitle: '${ir.sourceFormat} · ${graph.nodes.length} nodes',
         ),
-        sections: [
-          InspectorSectionData(
-            id: 'model',
-            title: 'MODEL',
-            entries: [
-              InspectorEntry(label: 'Model', value: ir.name, mono: false),
-              InspectorEntry(
-                label: 'Format',
-                value: '${ir.sourceFormat} · opsets $opsets',
-              ),
-              InspectorEntry(label: 'Producer', value: producer),
-              InspectorEntry(
-                label: 'Support',
-                value: ir.supportLevel,
-                valueColor: supportColor(ir.supportLevel),
-              ),
-              InspectorEntry(
-                label: 'Stored tensors',
-                value: '${graph.initializers.length}',
-              ),
-            ],
-          ),
-          InspectorSectionData(
-            id: 'graph',
-            title: 'GRAPH SUMMARY',
-            entries: [
-              InspectorEntry(label: 'Graph', value: graph.name),
-              InspectorEntry(label: 'Nodes', value: '${graph.nodes.length}'),
-              InspectorEntry(label: 'Edges', value: '${graph.edges.length}'),
-              InspectorEntry(
-                label: 'Inputs / Outputs',
-                value: '${graph.inputs.length} / ${graph.outputs.length}',
-              ),
-            ],
-          ),
-        ],
-        footer: T('Select a node to inspect it.', size: 11.5, color: p.muted),
+        sections: modelSections(context, controller),
+        footer: T(
+          'Select a node to inspect it. Arrow keys move along the graph.',
+          size: 11.5,
+          color: p.muted,
+          maxLines: 2,
+        ),
       );
     }
 
-    final node = controller.scene!.nodes[controller.scene!.indexOf(id)];
+    final node = scene.nodes[selected];
     final clearBtn = IconBtn(
-      tooltip: 'Back to model summary',
+      tooltip: 'Back to model properties',
       icon: Icons.close_rounded,
       size: 22,
       iconSize: 13,
       onClick: () => controller.select(null),
     );
-
-    switch (node.kind) {
-      case SceneNodeKind.input:
-        final tensor = graph.inputs[node.index];
-        return InspectorPanel(
-          targetBadge: 'Input',
-          targetColor: p.ok,
-          onClose: onClose,
-          summary: InspectorTargetCard(
-            icon: Icons.login_rounded,
-            accent: p.ok,
-            title: tensor.name,
-            subtitle: '${tensor.dtype} · ${tensor.shapeLabel}',
-            action: clearBtn,
-          ),
-          sections: [
-            InspectorSectionData(
-              id: 'input',
-              title: 'INPUT',
-              entries: [
-                InspectorEntry(label: 'Graph input', value: tensor.name),
-                InspectorEntry(label: 'Metadata', value: describe(tensor)),
-                if (tensor.sourceDtype case final src?)
-                  InspectorEntry(label: 'Source dtype', value: src),
-              ],
-            ),
-          ],
-        );
-
-      case SceneNodeKind.output:
-        final tensor = graph.outputs[node.index];
-        return InspectorPanel(
-          targetBadge: 'Output',
-          targetColor: p.accent,
-          onClose: onClose,
-          summary: InspectorTargetCard(
-            icon: Icons.logout_rounded,
-            accent: p.accent,
-            title: tensor.name,
-            subtitle: '${tensor.dtype} · ${tensor.shapeLabel}',
-            action: clearBtn,
-          ),
-          sections: [
-            InspectorSectionData(
-              id: 'output',
-              title: 'OUTPUT',
-              entries: [
-                InspectorEntry(label: 'Graph output', value: tensor.name),
-                InspectorEntry(label: 'Metadata', value: describe(tensor)),
-                if (tensor.sourceDtype case final src?)
-                  InspectorEntry(label: 'Source dtype', value: src),
-              ],
-            ),
-          ],
-        );
-
-      case SceneNodeKind.operator:
-        final op = graph.nodes[node.index];
-        final attrEntries = <InspectorEntry>[];
-        final subgraphButtons = <Widget>[];
-        for (final attribute in op.attributes) {
-          if (attribute.graphIds.isEmpty) {
-            final more = attribute.totalItems;
-            attrEntries.add(
-              InspectorEntry(
-                label: attribute.name,
-                badge: attribute.type,
-                value:
-                    '${attribute.value}${more == null ? '' : ' … $more items in total'}',
-              ),
-            );
-          } else {
-            for (final graphId in attribute.graphIds) {
-              subgraphButtons.add(
-                Padding(
-                  padding: const EdgeInsets.only(bottom: 6),
-                  child: Btn(
-                    label: 'Open ${attribute.name} subgraph',
-                    icon: Icons.account_tree_rounded,
-                    height: 26,
-                    fontSize: 11.5,
-                    outlined: true,
-                    onClick: () => controller.showGraph(graphId),
-                  ),
-                ),
-              );
-            }
-          }
-        }
-        final inputEntries = tensorEntries(op.inputs);
-        final outputEntries = tensorEntries(op.outputs);
-
-        return InspectorPanel(
-          targetBadge: 'Operator',
-          targetColor: supportColor(op.supportLevel),
-          onClose: onClose,
-          summary: InspectorTargetCard(
-            icon: Icons.memory_rounded,
-            accent: supportColor(op.supportLevel),
-            title: op.operator,
-            subtitle: op.domain,
-            action: clearBtn,
-          ),
-          sections: [
-            InspectorSectionData(
-              id: 'operator',
-              title: 'OPERATOR',
-              entries: [
-                InspectorEntry(
-                  label: 'Operator',
-                  value: '${op.operator} (${op.domain})',
-                ),
-                InspectorEntry(
-                  label: 'Source name',
-                  value: op.sourceId ?? 'unnamed in the file',
-                ),
-                if (op.supportLevel != 'full')
-                  InspectorEntry(
-                    label: 'Support',
-                    value: op.supportLevel,
-                    valueColor: supportColor(op.supportLevel),
-                  ),
-              ],
-            ),
-            InspectorSectionData(
-              id: 'attributes',
-              title: 'ATTRIBUTES',
-              entries: attrEntries,
-              trailingContent: subgraphButtons.isNotEmpty
-                  ? Column(
-                      crossAxisAlignment: CrossAxisAlignment.stretch,
-                      children: subgraphButtons,
-                    )
-                  : (attrEntries.isEmpty
-                        ? T('None declared.', size: 11.5, color: p.muted)
-                        : null),
-            ),
-            InspectorSectionData(
-              id: 'inputs',
-              title: 'INPUTS',
-              entries: inputEntries,
-            ),
-            InspectorSectionData(
-              id: 'outputs',
-              title: 'OUTPUTS',
-              entries: outputEntries,
-            ),
-          ],
-        );
-    }
+    return switch (node.kind) {
+      SceneNodeKind.input ||
+      SceneNodeKind.output => _graphIo(context, node, clearBtn),
+      SceneNodeKind.operator => _operator(
+        context,
+        graph.nodes[node.index],
+        clearBtn,
+      ),
+    };
   }
 
-  /// States whether a shape was declared, inferred or is unknown.
-  static String describe(TensorInfo info) => [
-    info.dtype,
-    info.shapeLabel,
-    info.provenance,
-    if (info.isDynamic) 'dynamic',
-    if (info.byteSize case final size?) formatBytes(size),
-    if (info.external) 'external data',
-  ].join(' · ');
+  String _label(String sceneId) {
+    final scene = controller.scene!;
+    final node = scene.nodes[scene.indexOf(sceneId)];
+    return switch (node.kind) {
+      SceneNodeKind.input => 'Graph input ${node.title}',
+      SceneNodeKind.output => 'Graph output ${node.title}',
+      SceneNodeKind.operator => node.title,
+    };
+  }
+
+  Widget _link(String prefix, String sceneId) {
+    final scene = controller.scene!;
+    final node = scene.nodes[scene.indexOf(sceneId)];
+    return NodeLink(
+      label: '$prefix${_label(sceneId)}',
+      caption: node.kind == SceneNodeKind.operator ? node.subtitle : null,
+      onTap: () => controller.select(sceneId, reveal: true),
+    );
+  }
+
+  List<Widget> _producerLinks(
+    BuildContext context,
+    String tensor,
+    bool isParam,
+  ) {
+    final p = context.pal;
+    if (isParam) {
+      return [T('Stored in the model', size: 10.5, color: p.muted)];
+    }
+    final producer = controller.producerOf(tensor);
+    if (producer == null) {
+      return [T('Defined outside this graph', size: 10.5, color: p.muted)];
+    }
+    return [_link('from ', producer)];
+  }
+
+  List<Widget> _consumerLinks(BuildContext context, String tensor) {
+    final p = context.pal;
+    final consumers = controller.consumersOf(tensor);
+    if (consumers.isEmpty) {
+      return [T('Not read by any node', size: 10.5, color: p.muted)];
+    }
+    return [
+      for (final id in consumers.take(5)) _link('to ', id),
+      if (consumers.length > 5)
+        T('+${consumers.length - 5} more', size: 10.5, color: p.muted),
+    ];
+  }
+
+  Widget _graphIo(BuildContext context, SceneNode node, Widget clearBtn) {
+    final p = context.pal;
+    final graph = controller.graph!;
+    final isInput = node.kind == SceneNodeKind.input;
+    final tensor = isInput
+        ? graph.inputs[node.index]
+        : graph.outputs[node.index];
+    final color = isInput ? p.ok : p.accent;
+    return InspectorPanel(
+      targetBadge: isInput ? 'Input' : 'Output',
+      targetColor: color,
+      onClose: onClose,
+      summary: InspectorTargetCard(
+        icon: isInput ? Icons.login_rounded : Icons.logout_rounded,
+        accent: color,
+        title: tensor.name,
+        subtitle: '${tensor.dtype} · ${tensor.shapeLabel}',
+        action: clearBtn,
+      ),
+      sections: [
+        InspectorSectionData(
+          id: 'io',
+          title: isInput ? 'INPUT' : 'OUTPUT',
+          entries: [
+            InspectorEntry(
+              label: isInput ? 'Graph input' : 'Graph output',
+              value: tensor.name,
+            ),
+            InspectorEntry(label: 'Metadata', value: describeTensor(tensor)),
+            if (tensor.sourceDtype case final src?)
+              InspectorEntry(label: 'Source dtype', value: src),
+          ],
+        ),
+        InspectorSectionData(
+          id: 'connections',
+          title: 'CONNECTED TO',
+          trailingContent: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: isInput
+                ? _consumerLinks(context, tensor.name)
+                : _producerLinks(context, tensor.name, false),
+          ),
+        ),
+      ],
+    );
+  }
+
+  Widget _operator(BuildContext context, IrNode op, Widget clearBtn) {
+    final p = context.pal;
+    final ir = controller.ir!;
+    final graph = controller.graph!;
+    final schema = op.schema;
+    final opset = ir.opsetOf(op.domain);
+    final tint = defaultCategoryColors[op.category]!;
+
+    final attributes = <Widget>[
+      for (final a in op.attributes)
+        AttributeRow(
+          attribute: a,
+          description: schema?.attributeDocs[a.name],
+          required: schema?.requiredAttributes.contains(a.name) ?? false,
+          onOpenSubgraph: controller.showGraph,
+        ),
+    ];
+
+    final inputs = <Widget>[
+      for (final (i, name) in op.inputs.indexed)
+        if (name.isNotEmpty)
+          TensorCard(
+            name: name,
+            info: graph.tensors[name],
+            formalName: schema?.inputName(i),
+            isParameter: graph.parameterNames.contains(name),
+            onNameTap: controller.producerOf(name) == null
+                ? null
+                : () => controller.select(
+                    controller.producerOf(name),
+                    reveal: true,
+                  ),
+            links: _producerLinks(
+              context,
+              name,
+              graph.parameterNames.contains(name),
+            ),
+          )
+        else if (schema?.inputName(i) case final formal?)
+          TensorCard(
+            name: '(not provided)',
+            info: null,
+            formalName: formal,
+            note: 'Optional input left empty.',
+          ),
+    ];
+    final outputs = <Widget>[
+      for (final (i, name) in op.outputs.indexed)
+        if (name.isNotEmpty)
+          TensorCard(
+            name: name,
+            info: graph.tensors[name],
+            formalName: schema?.outputName(i),
+            links: _consumerLinks(context, name),
+          ),
+    ];
+
+    return InspectorPanel(
+      targetBadge: 'Operator',
+      targetColor: supportColor(p, op.supportLevel),
+      onClose: onClose,
+      summary: InspectorTargetCard(
+        icon: Icons.memory_rounded,
+        accent: tint,
+        title: op.operator,
+        subtitle: opset == null ? op.domain : '${op.domain} · opset $opset',
+        action: clearBtn,
+      ),
+      sections: [
+        InspectorSectionData(
+          id: 'node',
+          title: 'NODE PROPERTIES',
+          entries: [
+            InspectorEntry(label: 'Type', value: op.operator),
+            InspectorEntry(label: 'Domain', value: op.domain),
+            InspectorEntry(
+              label: 'Opset',
+              value: opset == null
+                  ? 'not imported by the model'
+                  : '$opset${schema == null ? '' : ' (operator since ${schema.sinceVersion})'}',
+            ),
+            InspectorEntry(
+              label: 'Source name',
+              value: op.sourceId ?? 'unnamed in the file',
+            ),
+            InspectorEntry(label: 'Node id', value: op.id),
+            InspectorEntry(
+              label: 'Family',
+              value: op.category.label,
+              mono: false,
+            ),
+            if (op.supportLevel != 'full')
+              InspectorEntry(
+                label: 'Support',
+                value: op.supportLevel == 'unknown'
+                    ? 'unknown operator'
+                    : op.supportLevel,
+                valueColor: supportColor(p, op.supportLevel),
+              ),
+            if (op.docString.isNotEmpty)
+              InspectorEntry(
+                label: 'Description',
+                value: op.docString,
+                mono: false,
+              ),
+          ],
+        ),
+        if (schema != null)
+          InspectorSectionData(
+            id: 'doc',
+            title: 'DOCUMENTATION',
+            trailingContent: OperatorDocView(info: schema, opset: opset),
+          ),
+        InspectorSectionData(
+          id: 'attributes',
+          title: 'ATTRIBUTES',
+          badgeCount: attributes.length,
+          trailingContent: attributes.isEmpty
+              ? const EmptyNote('None declared.')
+              : Column(children: attributes),
+        ),
+        InspectorSectionData(
+          id: 'inputs',
+          title: 'INPUTS',
+          badgeCount: inputs.length,
+          trailingContent: inputs.isEmpty
+              ? const EmptyNote('This node has no inputs.')
+              : Column(children: inputs),
+        ),
+        InspectorSectionData(
+          id: 'outputs',
+          title: 'OUTPUTS',
+          badgeCount: outputs.length,
+          trailingContent: outputs.isEmpty
+              ? const EmptyNote('This node has no outputs.')
+              : Column(children: outputs),
+        ),
+      ],
+    );
+  }
 }

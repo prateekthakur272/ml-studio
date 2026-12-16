@@ -1,3 +1,13 @@
+import 'dart:io';
+
+import 'package:http/http.dart' as http;
+import 'package:http/testing.dart';
+import 'package:material_ui/material_ui.dart';
+import 'package:ml_studio_desktop/app/app_services.dart';
+import 'package:ml_studio_desktop/core/storage/preferences.dart';
+import 'package:ml_studio_desktop/core/updates/update_checker.dart';
+import 'package:ml_studio_desktop/features/updates/update_controller.dart';
+
 import 'dart:async';
 
 import 'package:ml_studio_desktop/core/log.dart';
@@ -84,3 +94,54 @@ class MemoryArtifacts implements ArtifactRepository {
   Future<void> remove(String artifactId) async =>
       items.removeWhere((i) => i.$1.id == artifactId);
 }
+
+/// Services for tests: in-memory preferences, links recorded instead of
+/// opened, and an update checker backed by [handler] (default: offline).
+class FakeServices {
+  FakeServices({
+    Preferences? preferences,
+    http.Client Function()? clientFactory,
+    String version = '1.0.0',
+  }) : preferences = preferences ?? Preferences.inMemory() {
+    services = AppServices(
+      preferences: this.preferences,
+      updates: UpdateController(
+        checker: UpdateChecker(
+          clientFactory:
+              clientFactory ??
+              () => MockClient((_) async => throw const SocketException('x')),
+        ),
+        preferences: this.preferences,
+        currentVersion: () => version,
+      ),
+      openUrl: (url) async {
+        opened.add(url);
+        return true;
+      },
+      copyText: (text) async => copied.add(text),
+    );
+  }
+
+  final Preferences preferences;
+  late final AppServices services;
+  final opened = <String>[];
+  final copied = <String>[];
+}
+
+/// A release redirect the way GitHub answers `/releases/latest`.
+http.Client Function() releaseClient(String? tag) =>
+    () => MockClient((request) async {
+      final location = tag == null
+          ? 'https://github.com/o/r/releases'
+          : 'https://github.com/o/r/releases/tag/$tag';
+      return http.Response('', 302, headers: {'location': location});
+    });
+
+/// Hosts [child] with the app's theme scope and services.
+Widget withServices(FakeServices fake, Widget child) => AppServicesScope(
+  services: fake.services,
+  child: MaterialApp(
+    navigatorKey: fake.services.navigatorKey,
+    home: Scaffold(body: child),
+  ),
+);

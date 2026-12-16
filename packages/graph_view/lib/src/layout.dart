@@ -1,13 +1,23 @@
 import 'dart:math';
 import 'dart:ui';
 
-const nodeSize = Size(180, 44);
-const _gapX = 28.0;
-const _gapY = 48.0;
+/// Width of every node and the smallest node height.
+const nodeSize = Size(220, 44);
+const _gapAcross = 28.0;
+const _gapAlong = 48.0;
+const _gapAlongHorizontal = 96.0;
 
-/// Top-to-bottom layered layout, roughly linear in nodes plus edges per sweep.
-/// Returns the top-left corner of each node. Cycles are tolerated.
-List<Offset> layeredLayout(int count, List<(int, int)> edges) {
+/// Layered layout, roughly linear in nodes plus edges per sweep. Returns the
+/// top-left corner of each node. Cycles are tolerated.
+///
+/// Layers run top to bottom, or left to right when [horizontal]. [sizes] gives
+/// each node's size (default [nodeSize]); a layer is as deep as its largest node.
+List<Offset> layeredLayout(
+  int count,
+  List<(int, int)> edges, {
+  List<Size>? sizes,
+  bool horizontal = false,
+}) {
   final next = List.generate(count, (_) => <int>[]);
   final previous = List.generate(count, (_) => <int>[]);
   final waiting = List.filled(count, 0);
@@ -78,11 +88,30 @@ List<Offset> layeredLayout(int count, List<(int, int)> edges) {
     }
   }
 
+  Size sizeOf(int node) => sizes?[node] ?? nodeSize;
+  double along(Size size) => horizontal ? size.width : size.height;
+  double across(Size size) => horizontal ? size.height : size.width;
+
+  // Each layer starts where the previous one ends.
+  final start = List.filled(layers.length, 0.0);
+  var pitch = 0.0;
+  var cursor = 0.0;
+  final gap = horizontal ? _gapAlongHorizontal : _gapAlong;
+  for (var l = 0; l < layers.length; l++) {
+    start[l] = cursor;
+    var depth = 0.0;
+    for (final node in layers[l]) {
+      depth = max(depth, along(sizeOf(node)));
+      pitch = max(pitch, across(sizeOf(node)));
+    }
+    cursor += depth + gap;
+  }
+  pitch += _gapAcross;
+
   return [
     for (var i = 0; i < count; i++)
-      Offset(
-        slot[i] * (nodeSize.width + _gapX) - nodeSize.width / 2,
-        layer[i] * (nodeSize.height + _gapY),
-      ),
+      horizontal
+          ? Offset(start[layer[i]], slot[i] * pitch - sizeOf(i).height / 2)
+          : Offset(slot[i] * pitch - sizeOf(i).width / 2, start[layer[i]]),
   ];
 }

@@ -3,7 +3,6 @@ import 'dart:io' show Platform;
 import 'package:flutter/foundation.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:ml_studio_domain/ml_studio_domain.dart';
-import 'package:ml_studio_ipc/ml_studio_ipc.dart';
 import 'package:path/path.dart' as p;
 
 import '../components/buttons.dart';
@@ -13,7 +12,9 @@ import '../components/layout.dart';
 import '../components/modifiers.dart';
 import '../components/text.dart';
 import '../core/log.dart';
+import '../core/storage/preferences.dart';
 import '../core/persistence/project_folder.dart';
+import '../features/files/file_view.dart';
 import '../features/models/model_list.dart';
 import '../features/models/model_view.dart';
 import '../features/models/models_controller.dart';
@@ -25,7 +26,10 @@ import '../features/settings/runtime_view.dart';
 import '../features/tasks/task_panel.dart';
 import '../features/tasks/tasks_controller.dart';
 import '../features/warnings/warnings_pane.dart';
+import '../features/updates/status_bar_extras.dart';
 import '../theme/theme.dart';
+import 'app_services.dart';
+import 'commands/app_command.dart';
 import 'window_manager.dart';
 
 const _overviewTab = 'overview';
@@ -78,12 +82,64 @@ class _WorkspaceShellState extends State<WorkspaceShell> {
   ModelsController get _models => widget.models;
   bool get _isMacDesktop => !kIsWeb && Platform.isMacOS;
 
+  late final Preferences _prefs;
+  VoidCallback? _removeCommands;
+
   @override
   void initState() {
     super.initState();
+    _prefs = AppServices.of(context).preferences;
+    final saved = _prefs.state;
+    _left = saved.leftWidth;
+    _right = saved.rightWidth;
+    _bottom = saved.bottomHeight;
+    _showLeft = saved.showLeft;
+    _showRight = saved.showRight;
+    _showBottom = saved.showBottom;
+    _rightPane = _RightPane.values.asNameMap()[saved.rightPane] ?? _rightPane;
+    _removeCommands = AppServices.of(context).commands.registerAll({
+      Cmd.settings: () => _showTab(settingsTab),
+      Cmd.modelImport: _importModel,
+      Cmd.toggleExplorer: () => setState(() => _showLeft = !_showLeft),
+      Cmd.toggleInspector: () => _toggleRightPane(_RightPane.inspector),
+      Cmd.toggleWarnings: () => _toggleRightPane(_RightPane.warnings),
+      Cmd.togglePanel: () => setState(() => _showBottom = !_showBottom),
+      Cmd.tabClose: () {
+        final tab = _activeTab;
+        if (tab != null && tab != _overviewTab) _closeTab(tab);
+      },
+    });
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (mounted) _models.load(_project.id);
     });
+  }
+
+  /// Remembers panel sizes and visibility. Called on every build; it only
+  /// writes when something differs from what is already stored, and the store
+  /// itself waits for dragging to pause.
+  void _rememberLayout() {
+    UiState apply(UiState s) => s.copyWith(
+      leftWidth: _left.clamp(UiState.leftRange.$1, UiState.leftRange.$2),
+      rightWidth: _right.clamp(UiState.rightRange.$1, UiState.rightRange.$2),
+      bottomHeight: _bottom.clamp(
+        UiState.bottomRange.$1,
+        UiState.bottomRange.$2,
+      ),
+      showLeft: _showLeft,
+      showRight: _showRight,
+      showBottom: _showBottom,
+      rightPane: _rightPane.name,
+    );
+    if (apply(_prefs.state) == _prefs.state) return;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted) _prefs.updateState(apply);
+    });
+  }
+
+  @override
+  void dispose() {
+    _removeCommands?.call();
+    super.dispose();
   }
 
   @override
@@ -109,6 +165,9 @@ class _WorkspaceShellState extends State<WorkspaceShell> {
   String _title(String tab) {
     if (tab == _overviewTab) return 'Overview';
     if (tab == settingsTab) return 'Settings';
+    if (tab.startsWith(fileTabPrefix)) {
+      return p.basename(tab.substring(fileTabPrefix.length));
+    }
     final artifact = _artifactId(tab);
     return artifact == null
         ? _project.name
@@ -205,15 +264,9 @@ class _WorkspaceShellState extends State<WorkspaceShell> {
     }
   }
 
-  Color _workerColor(Pal p, WorkerState state) => switch (state) {
-    WorkerState.ready => p.ok,
-    WorkerState.failed => p.err,
-    WorkerState.stopped => p.muted,
-    WorkerState.starting || WorkerState.stopping => p.warn,
-  };
-
   @override
   Widget build(BuildContext context) {
+    _rememberLayout();
     final p = context.pal;
     return ListenableBuilder(
       listenable: Listenable.merge([
@@ -295,6 +348,7 @@ class _WorkspaceShellState extends State<WorkspaceShell> {
                 _models.open(artifact);
                 _showTab('$modelTabPrefix${artifact.id}');
               },
+              onOpenFile: (path) => _showTab('$fileTabPrefix$path'),
               onImportModel: _models.canImport && !importing
                   ? _importModel
                   : null,
@@ -641,6 +695,8 @@ class _WorkspaceShellState extends State<WorkspaceShell> {
                           ? Icons.settings_rounded
                           : tab == _overviewTab
                           ? Icons.dashboard_outlined
+                          : tab.startsWith(fileTabPrefix)
+                          ? Icons.description_outlined
                           : Icons.account_tree_rounded,
                       selected: tab == active,
                       onSelect: () => _showTab(tab),
@@ -651,7 +707,13 @@ class _WorkspaceShellState extends State<WorkspaceShell> {
             ),
           ),
           Expanded(
-            child: viewer != null
+            child: active.startsWith(fileTabPrefix)
+                ? FileView(
+                    key: ValueKey(active),
+                    path: active.substring(fileTabPrefix.length),
+                    rootPath: _project.rootPath,
+                  )
+                : viewer != null
                 ? ModelView(key: ValueKey(active), controller: viewer)
                 : Stack(
                     fit: StackFit.expand,
@@ -765,15 +827,7 @@ class _WorkspaceShellState extends State<WorkspaceShell> {
 
   Widget _statusBar(BuildContext context) {
     final p = context.pal;
-    final state = widget.tasks.worker.state;
-    final statusColor = _workerColor(p, state);
     final modelCount = _models.modelsOf(_project.id)?.length ?? 0;
-    final themeMode = widget.themeController.mode;
-    final themeIcon = switch (themeMode) {
-      ThemeMode.system => Icons.brightness_auto_rounded,
-      ThemeMode.dark => Icons.dark_mode_rounded,
-      ThemeMode.light => Icons.light_mode_rounded,
-    };
 
     return DrawTopBorder(
       color: p.border,
@@ -800,15 +854,7 @@ class _WorkspaceShellState extends State<WorkspaceShell> {
               color: _activeTab == settingsTab ? p.accent : p.muted,
               onClick: () => _showTab(settingsTab),
             ),
-            const SizedBox(width: 4),
-            IconBtn(
-              icon: themeIcon,
-              tooltip: 'Theme: ${themeMode.name} (click to cycle)',
-              size: 20,
-              iconSize: 13,
-              color: p.muted,
-              onClick: widget.themeController.cycle,
-            ),
+            const StatusBarExtras(),
             const SizedBox(width: 12),
             Container(
               width: 6,
@@ -839,13 +885,6 @@ class _WorkspaceShellState extends State<WorkspaceShell> {
                   ),
                 ],
               ),
-            ),
-            const SizedBox(width: 10),
-            StatusChip(
-              label: 'worker ${state.name}',
-              color: statusColor,
-              tooltip: 'Open runtime settings',
-              onTap: () => _showTab(settingsTab),
             ),
           ],
         ),
@@ -1003,8 +1042,8 @@ class _HandleState extends State<_Handle> {
         child: AnimatedContainer(
           duration: const Duration(milliseconds: 120),
           curve: Curves.easeOut,
-          width: horizontal ? 6 : null,
-          height: horizontal ? null : 6,
+          width: horizontal ? 2 : null,
+          height: horizontal ? null : 2,
           color: stripColor,
           child: Center(
             child: AnimatedOpacity(
@@ -1012,8 +1051,8 @@ class _HandleState extends State<_Handle> {
               curve: Curves.easeOut,
               opacity: active ? 1 : 0,
               child: Container(
-                width: horizontal ? 2.5 : 28,
-                height: horizontal ? 28 : 2.5,
+                width: horizontal ? 1.5 : 28,
+                height: horizontal ? 28 : 1.5,
                 decoration: BoxDecoration(
                   color: p.accent,
                   borderRadius: BorderRadius.circular(2),

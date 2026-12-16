@@ -105,7 +105,7 @@ void main() {
     expect(inspection.artifactKind, 'complete');
     expect(inspection.nodeCount, 5);
     final bytes = await manager.client!.getGraph(path);
-    expect(String.fromCharCodes(bytes), contains('"schema_version":"1.0"'));
+    expect(String.fromCharCodes(bytes), contains('"schema_version":"1.1"'));
   });
 
   test('maps adapter failures to their error codes', () async {

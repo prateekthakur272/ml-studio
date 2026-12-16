@@ -651,7 +651,9 @@ class _InspectorGridRowState extends State<_InspectorGridRow> {
                                         size: 10.5,
                                         color: e.valueColor ?? p.text,
                                         selectable: true,
-                                        maxLines: 2,
+                                        // A selectable text reserves every line it
+                                        // may use, so it wraps instead of capping.
+                                        maxLines: null,
                                         softWrap: true,
                                       )
                                     : T(

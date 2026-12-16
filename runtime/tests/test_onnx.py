@@ -3,9 +3,10 @@ import json
 from pathlib import Path
 
 import grpc
+import numpy as np
 import pytest
 from mlstudio.runtime.v1 import runtime_pb2 as pb
-from onnx import TensorProto, helper, save
+from onnx import TensorProto, helper, numpy_helper, save
 from test_server import AUTH, stub  # noqa: F401  (fixture)
 
 from adapters import onnx_adapter
@@ -106,7 +107,7 @@ def test_bad_artifacts_fail_with_a_code(tmp_path, content, name, code):
 def test_graph_is_streamed_over_rpc(stub):  # noqa: F811
     chunks = stub.GetGraph(pb.GetGraphRequest(path=TINY), metadata=AUTH, timeout=30)
     ir = json.loads(b"".join(c.data for c in chunks))
-    assert ir["schema_version"] == "1.0"
+    assert ir["schema_version"] == "1.1"
 
 
 def test_rpc_errors_carry_the_code(stub):  # noqa: F811
@@ -114,3 +115,118 @@ def test_rpc_errors_carry_the_code(stub):  # noqa: F811
     with pytest.raises(grpc.RpcError) as error:
         stub.InspectArtifact(request, metadata=AUTH, timeout=30)
     assert (ERROR_HEADER, "ARTIFACT_CORRUPT") in error.value.trailing_metadata()
+
+
+RESIDUAL = FIXTURES / "residual_block.onnx"
+
+
+def stats_of(tmp_path, tensor):
+    y = helper.make_tensor_value_info("y", tensor.data_type, list(tensor.dims))
+    graph = helper.make_graph(
+        [helper.make_node("Identity", [tensor.name], ["y"])], "g", [], [y], [tensor]
+    )
+    save(helper.make_model(graph), tmp_path / "m.onnx")
+    ir, _ = onnx_adapter.convert(str(tmp_path / "m.onnx"))
+    return ir["model"]["graphs"][0]["initializers"][0]["stats"]
+
+
+def test_initializer_statistics_are_exact_and_json_safe(tmp_path):
+    values = np.array([[1.0, -2.0, 3.0], [4.0, np.nan, np.inf]], dtype=np.float32)
+    stats = stats_of(tmp_path, numpy_helper.from_array(values, "w"))
+    json.dumps(stats, allow_nan=False)
+    assert stats["status"] == "exact" and stats["reason"] is None
+    assert (stats["element_count"], stats["analyzed_count"]) == (6, 6)
+    assert (stats["min"], stats["max"], stats["mean"]) == (-2.0, 4.0, 1.5)
+    assert stats["nonfinite_count"] == 2
+    assert stats["first_values"][:3] == [1.0, -2.0, 3.0]
+    assert stats["first_values"][4] == "nan"
+
+
+def test_large_tensors_are_labelled_partial(tmp_path, monkeypatch):
+    monkeypatch.setattr(onnx_adapter, "STATS_EXACT_LIMIT", 100)
+    monkeypatch.setattr(onnx_adapter, "STATS_PARTIAL_LIMIT", 40)
+    tensor = numpy_helper.from_array(np.arange(1000, dtype=np.float32), "w")
+    stats = stats_of(tmp_path, tensor)
+    assert stats["status"] == "partial"
+    assert (stats["element_count"], stats["analyzed_count"]) == (1000, 40)
+    assert (stats["min"], stats["max"]) == (0.0, 39.0)
+    assert "first 40 of 1,000" in stats["reason"]
+
+
+def test_large_tensors_without_raw_data_are_unavailable(tmp_path, monkeypatch):
+    monkeypatch.setattr(onnx_adapter, "STATS_EXACT_LIMIT", 10)
+    tensor = helper.make_tensor("w", TensorProto.FLOAT, [50], [1.0] * 50)
+    stats = stats_of(tmp_path, tensor)
+    assert stats["status"] == "unavailable" and stats["element_count"] == 50
+    assert "min" not in stats
+
+
+def test_model_wide_budget_skips_later_tensors(tmp_path, monkeypatch):
+    monkeypatch.setattr(onnx_adapter, "STATS_MODEL_BUDGET", 10)
+    first = numpy_helper.from_array(np.ones(10, dtype=np.float32), "a")
+    second = numpy_helper.from_array(np.ones(10, dtype=np.float32), "b")
+    outputs = [helper.make_tensor_value_info("y", TensorProto.FLOAT, [10])]
+    graph = helper.make_graph(
+        [helper.make_node("Add", ["a", "b"], ["y"])], "g", [], outputs, [first, second]
+    )
+    save(helper.make_model(graph), tmp_path / "m.onnx")
+    ir, _ = onnx_adapter.convert(str(tmp_path / "m.onnx"))
+    a, b = ir["model"]["graphs"][0]["initializers"]
+    assert a["stats"]["status"] == "exact"
+    assert b["stats"]["status"] == "unavailable" and "large model" in b["stats"]["reason"]
+
+
+def test_external_and_string_tensors_have_no_values(tmp_path):
+    external = helper.make_tensor("w", TensorProto.FLOAT, [2], [0, 0])
+    del external.float_data[:]
+    external.data_location = TensorProto.EXTERNAL
+    external.external_data.add(key="location", value="weights.bin")
+    assert stats_of(tmp_path, external)["status"] == "unavailable"
+    strings = helper.make_tensor("s", TensorProto.STRING, [1], [b"a"])
+    assert stats_of(tmp_path, strings)["status"] == "unavailable"
+
+
+def test_operator_documentation_is_recorded_once_per_operator():
+    model, by_id = graphs(RESIDUAL)
+    conv = model["operators"]["ai.onnx:Conv"]
+    assert conv["since_version"] == 11 and "convolution" in conv["doc"].lower()
+    assert [p["name"] for p in conv["inputs"]] == ["X", "W", "B"]
+    assert conv["inputs"][2]["option"] == "optional"
+    assert conv["attributes"]["kernel_shape"]["description"]
+    operators = {n["operator"] for n in by_id["main"]["nodes"]}
+    assert {k.split(":")[1] for k in model["operators"]} == operators
+
+
+def test_unknown_operators_have_no_documentation():
+    model, _ = graphs(FIXTURES / "branching.onnx")
+    assert "com.example:Mystery" not in model["operators"]
+
+
+def test_model_properties_are_carried():
+    model, by_id = graphs(RESIDUAL)
+    assert model["doc_string"].startswith("Synthetic classifier")
+    assert model["metadata_props"] == {"author": "ML Studio fixtures", "license": "CC0-1.0"}
+    assert (model["model_version"], model["ir_version"]) == (3, 8)
+    assert by_id["main"]["doc_string"].startswith("A small residual")
+    weight = next(t for t in by_id["main"]["initializers"] if t["name"] == "stem.weight")
+    assert weight["stats"]["status"] == "exact" and weight["stats"]["element_count"] == 216
+    constant_free = [n for n in by_id["main"]["nodes"] if n["doc_string"]]
+    assert constant_free == []
+
+
+def test_tensor_attributes_carry_statistics(tmp_path):
+    value = numpy_helper.from_array(np.array([1, 2, 3], dtype=np.int64), "c")
+    node = helper.make_node("Constant", [], ["y"], value=value)
+    y = helper.make_tensor_value_info("y", TensorProto.INT64, [3])
+    save(helper.make_model(helper.make_graph([node], "g", [], [y])), tmp_path / "m.onnx")
+    ir, _ = onnx_adapter.convert(str(tmp_path / "m.onnx"))
+    attribute = ir["model"]["graphs"][0]["nodes"][0]["attributes"][0]
+    assert attribute["value"]["stats"]["max"] == 3.0
+
+
+def test_ir_matches_the_published_schema():
+    jsonschema = pytest.importorskip("jsonschema")
+    schema = json.loads((FIXTURES.parents[1] / "schemas/model-ir/model-ir.schema.json").read_text())
+    for name in ("tiny_cnn", "branching", "residual_block"):
+        ir, _ = onnx_adapter.convert(str(FIXTURES / f"{name}.onnx"))
+        jsonschema.validate(json.loads(json.dumps(ir, allow_nan=False)), schema)

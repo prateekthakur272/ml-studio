@@ -86,7 +86,8 @@ void main() {
     await tester.enterText(find.byKey(const ValueKey('node-search')), 'relu');
     await tester.pumpAndSettle();
     expect(find.text('1 node(s)'), findsOneWidget);
-    await tester.tap(find.text('Relu'));
+    // The node list comes first; the inspector also names the operator.
+    await tester.tap(find.text('Relu').first);
     await tester.pumpAndSettle();
     expect(find.text('unnamed in the file'), findsOneWidget);
     expect(

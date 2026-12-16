@@ -45,6 +45,22 @@ The application never installs packages or changes a global environment.
 
 ## Local data
 
-The database (`metadata.db`) and rotating logs (`logs/`) are in the OS
-application-support folder, on macOS
-`~/Library/Application Support/dev.mlstudio.mlStudioDesktop/`.
+The application id is `io.github.prateekthakur272.mlstudio`. Local data lives
+in the OS application-support folder named after it, on macOS
+`~/Library/Application Support/io.github.prateekthakur272.mlstudio/`:
+
+| File | Holds |
+|------|-------|
+| `metadata.db` | Projects, models, task history (SQLite) |
+| `settings.json` | Settings: theme, reopen last project, update check |
+| `state.json` | Remembered UI state: panel sizes and visibility, window frame, last project, dismissed update |
+| `logs/app.log` | Rotating structured log |
+
+Earlier builds used the id `dev.mlstudio.mlStudioDesktop`. On first launch with
+the new id, the old folder is copied over (the database as a consistent SQLite
+snapshot). The old folder is never changed or deleted. This runs only when the
+new folder has no database. On Windows the data folder is chosen from the
+company and product names, so no migration is attempted there.
+
+macOS asks again for access to folders such as Documents, because permissions
+belong to the application id.
