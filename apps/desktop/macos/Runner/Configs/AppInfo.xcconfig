@@ -8,7 +8,7 @@
 PRODUCT_NAME = ml_studio_desktop
 
 // The application's bundle identifier
-PRODUCT_BUNDLE_IDENTIFIER = dev.mlstudio.mlStudioDesktop
+PRODUCT_BUNDLE_IDENTIFIER = io.github.prateekthakur272.mlstudio
 
 // The copyright displayed in application information
-PRODUCT_COPYRIGHT = Copyright © 2026 dev.mlstudio. All rights reserved.
+PRODUCT_COPYRIGHT = Copyright © 2026 Prateek Thakur. All rights reserved.

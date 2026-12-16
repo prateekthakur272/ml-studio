@@ -5,6 +5,7 @@ import 'package:path/path.dart' as p;
 import '../../components/buttons.dart';
 import '../../components/layout.dart';
 import '../../components/modifiers.dart';
+import '../../components/illustrations.dart';
 import '../../components/text.dart';
 import '../../theme/theme.dart';
 import 'models_controller.dart';
@@ -174,19 +175,7 @@ class _ModelListState extends State<ModelList> {
             ),
             child: Row(
               children: [
-                Container(
-                  width: 36,
-                  height: 36,
-                  decoration: BoxDecoration(
-                    color: pal.hover,
-                    borderRadius: BorderRadius.circular(8),
-                  ),
-                  child: Icon(
-                    Icons.account_tree_outlined,
-                    size: 18,
-                    color: pal.muted,
-                  ),
-                ),
+                const Illustration(IllustrationKind.empty, size: 72),
                 const SizedBox(width: 14),
                 Expanded(
                   child: T(

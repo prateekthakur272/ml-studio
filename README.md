@@ -17,6 +17,14 @@ python3.12 scripts/dev.py test
 cd apps/desktop && flutter run -d macos   # or linux, windows
 ```
 
+## Using it
+
+- **Command palette:** `Cmd/Ctrl+K`. Every menu action is also a palette command.
+- **Menus:** native menu bar on macOS; an in-window menu bar on Windows and Linux.
+- **Files:** switch the explorer to **Files** to open any project file in a read-only tab. ML Studio never edits your project files from there.
+- **Settings:** Settings opens from the status bar or `Cmd/Ctrl+,`. Theme, startup
+  and update preferences are remembered between launches.
+
 ## Documents
 
 - [Setup and developer commands](docs/development/setup.md)

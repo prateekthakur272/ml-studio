@@ -2,13 +2,52 @@
 /// part of it.
 library;
 
-const supportedIrVersion = '1.0';
+import 'operator_category.dart';
+
+/// 1.1 only adds optional fields to 1.0, so both are read the same way.
+const supportedIrVersions = {'1.0', '1.1'};
 
 typedef _Json = Map<String, dynamic>;
 
 List<T> _list<T>(Object? value, T Function(_Json) convert) => [
   for (final item in value as List? ?? const []) convert(item as _Json),
 ];
+
+/// Value statistics computed by the worker; the app never reads tensor data.
+class TensorStats {
+  TensorStats.fromJson(_Json json)
+    : status = json['status'] as String,
+      reason = json['reason'] as String?,
+      elementCount = json['element_count'] as int,
+      analyzedCount = json['analyzed_count'] as int? ?? 0,
+      min = json['min'] as num?,
+      max = json['max'] as num?,
+      mean = json['mean'] as num?,
+      std = json['std'] as num?,
+      nonFiniteCount =
+          json['non_finite_count'] as int? ??
+          json['nonfinite_count'] as int? ??
+          0,
+      firstValues =
+          (json['first_values'] as List?)?.cast<Object?>() ?? const [];
+
+  /// `exact` (every element), `partial` (a leading part) or `unavailable`.
+  final String status;
+  final String? reason;
+  final int elementCount;
+  final int analyzedCount;
+  final num? min;
+  final num? max;
+  final num? mean;
+  final num? std;
+  final int nonFiniteCount;
+
+  /// Numbers, or strings for values JSON cannot hold (`nan`, `inf`).
+  final List<Object?> firstValues;
+
+  bool get isExact => status == 'exact';
+  bool get isUnavailable => status == 'unavailable';
+}
 
 /// Metadata of an input, output, intermediate value or stored tensor.
 class TensorInfo {
@@ -19,7 +58,10 @@ class TensorInfo {
       sourceDtype = json['source_dtype'] as String?,
       provenance = json['provenance'] as String,
       byteSize = json['byte_size'] as int?,
-      external = json['external'] == true;
+      external = json['external'] == true,
+      stats = json['stats'] == null
+          ? null
+          : TensorStats.fromJson(json['stats'] as _Json);
 
   final String name;
 
@@ -34,11 +76,75 @@ class TensorInfo {
   final int? byteSize;
   final bool external;
 
+  /// Only stored tensors (initializers, tensor attributes) have statistics.
+  final TensorStats? stats;
+
+  /// Null when the shape is unknown or has symbolic dimensions.
+  int? get elementCount {
+    final dims = shape;
+    if (dims == null || dims.any((d) => d is! int)) return null;
+    return dims.fold<int>(1, (total, d) => total * (d as int));
+  }
+
   String get shapeLabel => shape == null
       ? 'unknown shape'
       : '[${shape!.map((d) => d ?? '?').join(', ')}]';
 
   bool get isDynamic => shape?.any((d) => d is! int) ?? false;
+}
+
+/// A formal input or output of an operator schema.
+class OperatorParameter {
+  OperatorParameter.fromJson(_Json json)
+    : name = json['name'] as String,
+      option = json['option'] as String? ?? 'single',
+      description = json['description'] as String? ?? '';
+
+  final String name;
+
+  /// `single`, `optional` or `variadic`.
+  final String option;
+  final String description;
+}
+
+/// Documentation of an operator at the model's opset version.
+class OperatorInfo {
+  OperatorInfo.fromJson(_Json json)
+    : sinceVersion = json['since_version'] as int,
+      doc = json['doc'] as String,
+      deprecated = json['deprecated'] == true,
+      inputs = _list(json['inputs'], OperatorParameter.fromJson),
+      outputs = _list(json['outputs'], OperatorParameter.fromJson),
+      attributeDocs = {
+        for (final e in (json['attributes'] as Map? ?? const {}).entries)
+          e.key as String: (e.value as _Json)['description'] as String? ?? '',
+      },
+      requiredAttributes = {
+        for (final e in (json['attributes'] as Map? ?? const {}).entries)
+          if ((e.value as _Json)['required'] == true) e.key as String,
+      };
+
+  final int sinceVersion;
+  final String doc;
+  final bool deprecated;
+  final List<OperatorParameter> inputs;
+  final List<OperatorParameter> outputs;
+  final Map<String, String> attributeDocs;
+  final Set<String> requiredAttributes;
+
+  static String? _formal(List<OperatorParameter> list, int index) {
+    if (index < list.length) return list[index].name;
+    return list.isNotEmpty && list.last.option == 'variadic'
+        ? list.last.name
+        : null;
+  }
+
+  /// The schema's name for the [index]th input, such as `W` for a convolution.
+  String? inputName(int index) => _formal(inputs, index);
+  String? outputName(int index) => _formal(outputs, index);
+
+  /// The first paragraph of [doc].
+  String get summary => doc.split(RegExp(r'\n\s*\n')).first.trim();
 }
 
 class NodeAttribute {
@@ -59,7 +165,7 @@ class NodeAttribute {
 }
 
 class IrNode {
-  IrNode.fromJson(_Json json)
+  IrNode.fromJson(_Json json, [this.schema])
     : id = json['id'] as String,
       sourceId = json['source_id'] as String?,
       name = json['name'] as String,
@@ -68,7 +174,8 @@ class IrNode {
       inputs = (json['inputs'] as List).cast<String>(),
       outputs = (json['outputs'] as List).cast<String>(),
       attributes = _list(json['attributes'], NodeAttribute.fromJson),
-      supportLevel = json['support_level'] as String;
+      supportLevel = json['support_level'] as String,
+      docString = json['doc_string'] as String? ?? '';
 
   final String id;
 
@@ -83,6 +190,12 @@ class IrNode {
 
   /// `full`, `partial` or `unknown`.
   final String supportLevel;
+  final String docString;
+
+  /// Null for unknown operators and models read from IR 1.0.
+  final OperatorInfo? schema;
+
+  OperatorCategory get category => OperatorCategory.of(operator);
 }
 
 class IrEdge {
@@ -97,7 +210,7 @@ class IrEdge {
 }
 
 class IrGraph {
-  IrGraph.fromJson(_Json json)
+  IrGraph.fromJson(_Json json, [Map<String, OperatorInfo> operators = const {}])
     : id = json['id'] as String,
       name = json['name'] as String,
       parentNode = json['parent_node'] as String?,
@@ -105,12 +218,20 @@ class IrGraph {
       outputs = _list(json['outputs'], TensorInfo.fromJson),
       initializers = _list(json['initializers'], TensorInfo.fromJson),
       values = _list(json['values'], TensorInfo.fromJson),
-      nodes = _list(json['nodes'], IrNode.fromJson),
+      docString = json['doc_string'] as String? ?? '',
+      nodes = [
+        for (final node in (json['nodes'] as List).cast<_Json>())
+          IrNode.fromJson(
+            node,
+            operators['${node['domain']}:${node['operator']}'],
+          ),
+      ],
       edges = _list(json['edges'], IrEdge.fromJson);
 
   final String id;
   final String name;
   final String? parentNode;
+  final String docString;
   final List<TensorInfo> inputs;
   final List<TensorInfo> outputs;
   final List<TensorInfo> initializers;
@@ -126,24 +247,80 @@ class IrGraph {
   late final Set<String> parameterNames = {
     for (final t in initializers) t.name,
   };
+
+  /// The node that produces each tensor.
+  late final Map<String, IrNode> producers = {
+    for (final node in nodes)
+      for (final output in node.outputs)
+        if (output.isNotEmpty) output: node,
+  };
+
+  /// The nodes that read each tensor.
+  late final Map<String, List<IrNode>> consumers = () {
+    final result = <String, List<IrNode>>{};
+    for (final node in nodes) {
+      for (final input in node.inputs.toSet()) {
+        if (input.isNotEmpty) (result[input] ??= []).add(node);
+      }
+    }
+    return result;
+  }();
+
+  /// Node count per operator type, most frequent first.
+  late final List<MapEntry<String, int>> operatorCounts = () {
+    final counts = <String, int>{};
+    for (final node in nodes) {
+      counts[node.operator] = (counts[node.operator] ?? 0) + 1;
+    }
+    return counts.entries.toList()..sort((a, b) {
+      final byCount = b.value.compareTo(a.value);
+      return byCount != 0 ? byCount : a.key.compareTo(b.key);
+    });
+  }();
+
+  /// Elements and bytes held by stored tensors; unknown sizes count as zero.
+  late final (int, int) parameterTotals = () {
+    var count = 0;
+    var bytes = 0;
+    for (final tensor in initializers) {
+      count += tensor.elementCount ?? 0;
+      bytes += tensor.byteSize ?? 0;
+    }
+    return (count, bytes);
+  }();
 }
 
 class ModelIr {
   ModelIr.fromJson(_Json json) : this._(_checked(json));
 
-  ModelIr._(_Json model)
+  ModelIr._(_Json model) : this._read(model, _operatorsOf(model));
+
+  ModelIr._read(_Json model, this.operators)
     : name = model['name'] as String,
       sourceFormat = model['source_format'] as String,
       framework = model['framework'] as String?,
       frameworkVersion = model['framework_version'] as String?,
+      irVersion = model['ir_version'] as int?,
+      modelVersion = model['model_version'] as int?,
+      docString = model['doc_string'] as String? ?? '',
+      metadataProps = (model['metadata_props'] as Map? ?? const {})
+          .cast<String, String>(),
       supportLevel = model['support_level'] as String,
       warnings = (model['warnings'] as List).cast<String>(),
       opsets = (model['opsets'] as Map).cast<String, int>(),
-      graphs = _list(model['graphs'], IrGraph.fromJson);
+      graphs = [
+        for (final graph in model['graphs'] as List)
+          IrGraph.fromJson(graph as _Json, operators),
+      ];
+
+  static Map<String, OperatorInfo> _operatorsOf(_Json model) => {
+    for (final e in (model['operators'] as Map? ?? const {}).entries)
+      e.key as String: OperatorInfo.fromJson(e.value as _Json),
+  };
 
   static _Json _checked(_Json json) {
     final version = json['schema_version'];
-    if (version != supportedIrVersion) {
+    if (!supportedIrVersions.contains(version)) {
       throw FormatException('Unsupported model IR version: $version');
     }
     return json['model'] as _Json;
@@ -153,10 +330,20 @@ class ModelIr {
   final String sourceFormat;
   final String? framework;
   final String? frameworkVersion;
+  final int? irVersion;
+  final int? modelVersion;
+  final String docString;
+  final Map<String, String> metadataProps;
   final String supportLevel;
   final List<String> warnings;
   final Map<String, int> opsets;
 
+  /// Operator documentation by `domain:Operator`; empty for IR 1.0.
+  final Map<String, OperatorInfo> operators;
+
   /// The main graph is first; subgraphs follow.
   final List<IrGraph> graphs;
+
+  /// The opset version that applies to [domain], if the model imports it.
+  int? opsetOf(String domain) => opsets[domain];
 }

@@ -18,6 +18,7 @@ class MainFlutterWindow: NSWindow {
 
     RegisterGeneratedPlugins(registry: flutterViewController)
     configureWindowChannel(engine: flutterViewController.engine)
+    observeFrameChanges()
 
     super.awakeFromNib()
   }
@@ -42,6 +43,10 @@ class MainFlutterWindow: NSWindow {
       case "toggleZoom":
         self.zoom(nil)
         result(nil)
+      case "getWindowFrame":
+        result(self.frameDictionary())
+      case "setWindowFrame":
+        result(self.applyFrame(args))
       case "setWindowTitle":
         self.title = args?["title"] as? String ?? "ML Studio"
         result(nil)
@@ -50,5 +55,49 @@ class MainFlutterWindow: NSWindow {
       }
     }
     windowChannel = channel
+  }
+
+  // MARK: Saved window frame
+
+  private func frameDictionary() -> [String: Double] {
+    return [
+      "x": Double(frame.origin.x),
+      "y": Double(frame.origin.y),
+      "width": Double(frame.size.width),
+      "height": Double(frame.size.height),
+    ]
+  }
+
+  /// Applies a saved frame unless it would leave the window off every screen,
+  /// for example after a monitor was unplugged.
+  private func applyFrame(_ args: [String: Any]?) -> Bool {
+    guard let args,
+      let x = (args["x"] as? NSNumber)?.doubleValue,
+      let y = (args["y"] as? NSNumber)?.doubleValue,
+      let width = (args["width"] as? NSNumber)?.doubleValue,
+      let height = (args["height"] as? NSNumber)?.doubleValue
+    else { return false }
+    let wanted = NSRect(
+      x: x, y: y,
+      width: max(width, minSize.width), height: max(height, minSize.height))
+    let visible = NSScreen.screens.contains { screen in
+      let overlap = screen.visibleFrame.intersection(wanted)
+      return overlap.width >= 120 && overlap.height >= 60
+    }
+    if !visible { return false }
+    setFrame(wanted, display: true)
+    return true
+  }
+
+  private func observeFrameChanges() {
+    let center = NotificationCenter.default
+    for name in [NSWindow.didMoveNotification, NSWindow.didResizeNotification] {
+      center.addObserver(forName: name, object: self, queue: .main) { [weak self] _ in
+        guard let self, let channel = self.windowChannel else { return }
+        // Full-screen and minimised frames are not worth restoring.
+        if self.styleMask.contains(.fullScreen) || self.isMiniaturized { return }
+        channel.invokeMethod("frameChanged", arguments: self.frameDictionary())
+      }
+    }
   }
 }

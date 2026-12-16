@@ -1,88 +1,476 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "title": "ML Studio model IR 1.0",
+  "title": "ML Studio model IR 1.1",
   "type": "object",
-  "required": ["schema_version", "model"],
+  "required": [
+    "schema_version",
+    "model"
+  ],
   "properties": {
-    "schema_version": { "const": "1.0" },
+    "schema_version": {
+      "enum": [
+        "1.0",
+        "1.1"
+      ],
+      "description": "1.1 only adds optional fields to 1.0."
+    },
     "model": {
       "type": "object",
-      "required": ["name", "source_format", "support_level", "warnings", "opsets", "graphs"],
+      "required": [
+        "name",
+        "source_format",
+        "support_level",
+        "warnings",
+        "opsets",
+        "graphs"
+      ],
       "properties": {
-        "name": { "type": "string" },
-        "source_format": { "type": "string" },
-        "framework": { "type": ["string", "null"] },
-        "framework_version": { "type": ["string", "null"] },
-        "ir_version": { "type": "integer" },
-        "opsets": { "type": "object", "additionalProperties": { "type": "integer" } },
-        "support_level": { "enum": ["full", "partial"] },
-        "warnings": { "type": "array", "items": { "type": "string" } },
-        "graphs": { "type": "array", "minItems": 1, "items": { "$ref": "#/$defs/graph" } }
+        "name": {
+          "type": "string"
+        },
+        "source_format": {
+          "type": "string"
+        },
+        "framework": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "framework_version": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "ir_version": {
+          "type": "integer"
+        },
+        "opsets": {
+          "type": "object",
+          "additionalProperties": {
+            "type": "integer"
+          }
+        },
+        "support_level": {
+          "enum": [
+            "full",
+            "partial"
+          ]
+        },
+        "warnings": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "graphs": {
+          "type": "array",
+          "minItems": 1,
+          "items": {
+            "$ref": "#/$defs/graph"
+          }
+        },
+        "model_version": {
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
+        "doc_string": {
+          "type": "string"
+        },
+        "metadata_props": {
+          "type": "object",
+          "additionalProperties": {
+            "type": "string"
+          }
+        },
+        "operators": {
+          "type": "object",
+          "description": "Operator schemas by 'domain:Operator'.",
+          "additionalProperties": {
+            "$ref": "#/$defs/operator"
+          }
+        }
       }
     }
   },
   "$defs": {
     "graph": {
       "type": "object",
-      "required": ["id", "name", "parent_node", "inputs", "outputs", "initializers", "values", "nodes", "edges"],
+      "required": [
+        "id",
+        "name",
+        "parent_node",
+        "inputs",
+        "outputs",
+        "initializers",
+        "values",
+        "nodes",
+        "edges"
+      ],
       "properties": {
-        "id": { "type": "string" },
-        "name": { "type": "string" },
-        "parent_node": { "type": ["string", "null"] },
-        "inputs": { "type": "array", "items": { "$ref": "#/$defs/tensor" } },
-        "outputs": { "type": "array", "items": { "$ref": "#/$defs/tensor" } },
-        "initializers": { "type": "array", "items": { "$ref": "#/$defs/tensor" } },
-        "values": { "type": "array", "items": { "$ref": "#/$defs/tensor" } },
-        "nodes": { "type": "array", "items": { "$ref": "#/$defs/node" } },
+        "id": {
+          "type": "string"
+        },
+        "name": {
+          "type": "string"
+        },
+        "parent_node": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "inputs": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/tensor"
+          }
+        },
+        "outputs": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/tensor"
+          }
+        },
+        "initializers": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/tensor"
+          }
+        },
+        "values": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/tensor"
+          }
+        },
+        "nodes": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/node"
+          }
+        },
         "edges": {
           "type": "array",
           "items": {
             "type": "object",
-            "required": ["from", "to", "tensor"],
-            "properties": { "from": { "type": "string" }, "to": { "type": "string" }, "tensor": { "type": "string" } }
+            "required": [
+              "from",
+              "to",
+              "tensor"
+            ],
+            "properties": {
+              "from": {
+                "type": "string"
+              },
+              "to": {
+                "type": "string"
+              },
+              "tensor": {
+                "type": "string"
+              }
+            }
           }
+        },
+        "doc_string": {
+          "type": "string"
         }
       }
     },
     "tensor": {
       "type": "object",
-      "required": ["name", "shape", "dtype", "source_dtype", "provenance"],
+      "required": [
+        "name",
+        "shape",
+        "dtype",
+        "source_dtype",
+        "provenance"
+      ],
       "properties": {
-        "name": { "type": "string" },
-        "shape": { "type": ["array", "null"], "items": { "type": ["integer", "string", "null"] } },
-        "dtype": { "type": "string" },
-        "source_dtype": { "type": ["string", "null"] },
-        "provenance": { "enum": ["declared", "inferred", "unknown"] },
-        "byte_size": { "type": ["integer", "null"] },
-        "external": { "type": "boolean" }
+        "name": {
+          "type": "string"
+        },
+        "shape": {
+          "type": [
+            "array",
+            "null"
+          ],
+          "items": {
+            "type": [
+              "integer",
+              "string",
+              "null"
+            ]
+          }
+        },
+        "dtype": {
+          "type": "string"
+        },
+        "source_dtype": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "provenance": {
+          "enum": [
+            "declared",
+            "inferred",
+            "unknown"
+          ]
+        },
+        "byte_size": {
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
+        "external": {
+          "type": "boolean"
+        },
+        "stats": {
+          "$ref": "#/$defs/stats"
+        }
       }
     },
     "node": {
       "type": "object",
-      "required": ["id", "source_id", "name", "domain", "operator", "inputs", "outputs", "attributes", "support_level"],
+      "required": [
+        "id",
+        "source_id",
+        "name",
+        "domain",
+        "operator",
+        "inputs",
+        "outputs",
+        "attributes",
+        "support_level"
+      ],
       "properties": {
-        "id": { "type": "string" },
-        "source_id": { "type": ["string", "null"] },
-        "name": { "type": "string" },
-        "domain": { "type": "string" },
-        "operator": { "type": "string" },
-        "inputs": { "type": "array", "items": { "type": "string" } },
-        "outputs": { "type": "array", "items": { "type": "string" } },
+        "id": {
+          "type": "string"
+        },
+        "source_id": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "name": {
+          "type": "string"
+        },
+        "domain": {
+          "type": "string"
+        },
+        "operator": {
+          "type": "string"
+        },
+        "inputs": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "outputs": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
         "attributes": {
           "type": "array",
           "items": {
             "type": "object",
-            "required": ["name", "type"],
+            "required": [
+              "name",
+              "type"
+            ],
             "properties": {
-              "name": { "type": "string" },
-              "type": { "type": "string" },
+              "name": {
+                "type": "string"
+              },
+              "type": {
+                "type": "string"
+              },
               "value": {},
-              "total_items": { "type": "integer" },
-              "graph_ids": { "type": "array", "items": { "type": "string" } }
+              "total_items": {
+                "type": "integer"
+              },
+              "graph_ids": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                }
+              }
             }
           }
         },
-        "support_level": { "enum": ["full", "partial", "unknown"] }
+        "support_level": {
+          "enum": [
+            "full",
+            "partial",
+            "unknown"
+          ]
+        },
+        "doc_string": {
+          "type": "string"
+        }
+      }
+    },
+    "operator": {
+      "type": "object",
+      "required": [
+        "since_version",
+        "doc",
+        "inputs",
+        "outputs"
+      ],
+      "properties": {
+        "since_version": {
+          "type": "integer"
+        },
+        "doc": {
+          "type": "string"
+        },
+        "deprecated": {
+          "type": "boolean"
+        },
+        "inputs": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": [
+              "name",
+              "option"
+            ],
+            "properties": {
+              "name": {
+                "type": "string"
+              },
+              "option": {
+                "enum": [
+                  "single",
+                  "optional",
+                  "variadic"
+                ]
+              },
+              "description": {
+                "type": "string"
+              }
+            }
+          }
+        },
+        "outputs": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": [
+              "name",
+              "option"
+            ],
+            "properties": {
+              "name": {
+                "type": "string"
+              },
+              "option": {
+                "enum": [
+                  "single",
+                  "optional",
+                  "variadic"
+                ]
+              },
+              "description": {
+                "type": "string"
+              }
+            }
+          }
+        },
+        "attributes": {
+          "type": "object",
+          "additionalProperties": {
+            "type": "object",
+            "properties": {
+              "required": {
+                "type": "boolean"
+              },
+              "description": {
+                "type": "string"
+              }
+            }
+          }
+        }
+      }
+    },
+    "stats": {
+      "type": "object",
+      "description": "Computed in the worker. 'exact' covers every element, 'partial' only the analysed prefix.",
+      "required": [
+        "status",
+        "element_count"
+      ],
+      "properties": {
+        "status": {
+          "enum": [
+            "exact",
+            "partial",
+            "unavailable"
+          ]
+        },
+        "reason": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "element_count": {
+          "type": "integer"
+        },
+        "analyzed_count": {
+          "type": "integer"
+        },
+        "min": {
+          "type": [
+            "number",
+            "string",
+            "null"
+          ]
+        },
+        "max": {
+          "type": [
+            "number",
+            "string",
+            "null"
+          ]
+        },
+        "mean": {
+          "type": [
+            "number",
+            "string",
+            "null"
+          ]
+        },
+        "std": {
+          "type": [
+            "number",
+            "string",
+            "null"
+          ]
+        },
+        "nonfinite_count": {
+          "type": "integer"
+        },
+        "first_values": {
+          "type": "array",
+          "items": {
+            "type": [
+              "number",
+              "string"
+            ]
+          }
+        }
       }
     }
   }

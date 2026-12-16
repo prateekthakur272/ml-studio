@@ -87,10 +87,8 @@ void main() {
     expect(find.byTooltip('Settings'), findsNothing);
     expect(find.text('Recent Projects'), findsNothing);
     expect(find.text('Worker stopped'), findsNothing);
-    expect(find.widgetWithText(StatusChip, 'worker stopped'), findsOneWidget);
-    // Worker status chip sits flush at the right end of the status bar (x + w == 1280 - 10).
-    final chipRect = tester.getRect(find.byType(StatusChip));
-    expect(chipRect.right, closeTo(1270, 1));
+    // The status bar no longer carries a worker chip; status is in Settings.
+    expect(find.widgetWithText(StatusChip, 'worker stopped'), findsNothing);
     expect(find.byTooltip('Close tab'), findsOneWidget);
 
     await tester.tap(find.byTooltip('Close tab'));
@@ -181,7 +179,7 @@ void main() {
     await tester.tap(find.byTooltip('Open Settings'));
     await tester.pumpAndSettle();
     expect(find.textContaining('No Python worker environment'), findsOneWidget);
-    expect(find.widgetWithText(StatusChip, 'worker failed'), findsOneWidget);
+    expect(find.widgetWithText(StatusChip, 'worker failed'), findsNothing);
     expect(
       find.descendant(
         of: find.byTooltip('Toggle warnings pane'),

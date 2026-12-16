@@ -50,6 +50,10 @@ class T extends StatelessWidget {
   }
 }
 
+/// The font stack for code, paths and identifiers.
+const kMonoFontFamily =
+    'SFMono-Regular, Menlo, Monaco, Consolas, "Liberation Mono", monospace';
+
 /// Monospaced text helper for paths, tensor shapes, node IDs, and logs.
 class MonoText extends StatelessWidget {
   const MonoText(
@@ -77,7 +81,7 @@ class MonoText extends StatelessWidget {
   Widget build(BuildContext context) {
     final p = context.pal;
     final style = TextStyle(
-      fontFamily: 'SFMono-Regular, Menlo, Monaco, Consolas, "Liberation Mono", monospace',
+      fontFamily: kMonoFontFamily,
       fontSize: size,
       fontWeight: weight ?? FontWeight.w400,
       color: color ?? p.text,

@@ -6,14 +6,18 @@ import 'package:ml_studio_domain/ml_studio_domain.dart';
 import 'package:ml_studio_ipc/ml_studio_ipc.dart';
 import 'package:path/path.dart' as p;
 
+import '../../app/app_services.dart';
+import '../../app/commands/app_command.dart';
 import '../../app/window_manager.dart';
 import '../../components/buttons.dart';
 import '../../components/dot_pattern.dart';
+import '../../components/illustrations.dart';
 import '../../components/layout.dart';
 import '../../components/modifiers.dart';
 import '../../components/text.dart';
 import '../../core/persistence/project_folder.dart';
 import '../../theme/theme.dart';
+import '../updates/status_bar_extras.dart';
 import '../models/models_controller.dart';
 import '../settings/runtime_view.dart';
 import '../tasks/tasks_controller.dart';
@@ -53,10 +57,17 @@ class _LauncherWindowState extends State<LauncherWindow> {
 
   bool get _isMacDesktop => !kIsWeb && Platform.isMacOS;
 
+  VoidCallback? _removeCommands;
+
   @override
   void initState() {
     super.initState();
     _showSettings = widget.initialSettings;
+    _removeCommands = AppServices.of(context).commands.registerAll({
+      Cmd.projectNew: _openNewProjectDialog,
+      Cmd.projectOpenFolder: _openExistingProject,
+      Cmd.settings: () => setState(() => _showSettings = true),
+    });
   }
 
   @override
@@ -69,6 +80,7 @@ class _LauncherWindowState extends State<LauncherWindow> {
 
   @override
   void dispose() {
+    _removeCommands?.call();
     _searchController.dispose();
     super.dispose();
   }
@@ -137,12 +149,21 @@ class _LauncherWindowState extends State<LauncherWindow> {
             onClick: () => Navigator.pop(context, true),
           ),
         ],
-        child: T(
-          'The project and its task history are removed from ML Studio. '
-          'Files in the project folder are not deleted.',
-          size: 12.5,
-          color: p.muted,
-          maxLines: 4,
+        child: Row(
+          crossAxisAlignment: CrossAxisAlignment.center,
+          children: [
+            const Illustration(IllustrationKind.warning, size: 72),
+            const SizedBox(width: 14),
+            Expanded(
+              child: T(
+                'The project and its task history are removed from ML Studio. '
+                'Files in the project folder are not deleted.',
+                size: 12.5,
+                color: p.muted,
+                maxLines: 4,
+              ),
+            ),
+          ],
         ),
       ),
     );
@@ -157,13 +178,6 @@ class _LauncherWindowState extends State<LauncherWindow> {
       }
     }
   }
-
-  Color _workerColor(Pal p, WorkerState state) => switch (state) {
-    WorkerState.ready => p.ok,
-    WorkerState.failed => p.err,
-    WorkerState.stopped => p.muted,
-    WorkerState.starting || WorkerState.stopping => p.warn,
-  };
 
   @override
   Widget build(BuildContext context) {
@@ -262,31 +276,16 @@ class _LauncherWindowState extends State<LauncherWindow> {
                                   children: [
                                     Row(
                                       children: [
-                                        Container(
-                                          width: 44,
-                                          height: 44,
-                                          decoration: BoxDecoration(
-                                            color: pal.accent.withValues(
-                                              alpha: 0.14,
-                                            ),
-                                            borderRadius: BorderRadius.circular(
-                                              11,
-                                            ),
-                                            border: Border.all(
-                                              color: pal.accent.withValues(
-                                                alpha: 0.45,
-                                              ),
-                                            ),
-                                          ),
-                                          child: Center(
-                                            child: Icon(
-                                              Icons.hub_rounded,
-                                              size: 24,
-                                              color: pal.accent,
-                                            ),
+                                        // The app icon, decoratively; the name follows.
+                                        ExcludeSemantics(
+                                          child: Image.asset(
+                                            'assets/icon/app_icon.png',
+                                            width: 60,
+                                            height: 60,
+                                            filterQuality: FilterQuality.medium,
                                           ),
                                         ),
-                                        const SizedBox(width: 14),
+                                        const SizedBox(width: 10),
                                         Expanded(
                                           child: Column(
                                             crossAxisAlignment:
@@ -560,6 +559,13 @@ class _LauncherWindowState extends State<LauncherWindow> {
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
+                Illustration(
+                  totalCount == 0
+                      ? IllustrationKind.empty
+                      : IllustrationKind.noResults,
+                  size: 72,
+                ),
+                const SizedBox(height: 8),
                 T(
                   totalCount == 0
                       ? 'No projects yet.'
@@ -608,8 +614,6 @@ class _LauncherWindowState extends State<LauncherWindow> {
 
   Widget _statusBar(BuildContext context, int projectCount) {
     final pal = context.pal;
-    final state = widget.tasks.worker.state;
-    final isDark = Theme.of(context).brightness == Brightness.dark;
     return DrawTopBorder(
       color: pal.border,
       child: Container(
@@ -626,20 +630,7 @@ class _LauncherWindowState extends State<LauncherWindow> {
               active: _showSettings,
               onClick: () => setState(() => _showSettings = !_showSettings),
             ),
-            const SizedBox(width: 4),
-            IconBtn(
-              tooltip: isDark
-                  ? 'Switch to light theme'
-                  : 'Switch to dark theme',
-              icon: isDark
-                  ? Icons.light_mode_outlined
-                  : Icons.dark_mode_outlined,
-              size: 20,
-              iconSize: 12.5,
-              onClick: () => widget.themeController.mode = isDark
-                  ? ThemeMode.light
-                  : ThemeMode.dark,
-            ),
+            const StatusBarExtras(),
             const SizedBox(width: 12),
             Expanded(
               child: T(
@@ -648,13 +639,6 @@ class _LauncherWindowState extends State<LauncherWindow> {
                 color: pal.muted,
                 maxLines: 1,
               ),
-            ),
-            const SizedBox(width: 10),
-            StatusChip(
-              label: 'worker ${state.name}',
-              color: _workerColor(pal, state),
-              tooltip: 'Open runtime settings',
-              onTap: () => setState(() => _showSettings = !_showSettings),
             ),
           ],
         ),

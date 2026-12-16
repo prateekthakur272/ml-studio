@@ -7,7 +7,9 @@ import '../../components/layout.dart';
 import '../../components/modifiers.dart';
 import '../../components/text.dart';
 import '../../theme/theme.dart';
+import 'graph_controls.dart';
 import 'model_view_controller.dart';
+import 'node_filters.dart';
 
 /// Search and node list beside the graph canvas, styled in DevSpace's language.
 class ModelView extends StatefulWidget {
@@ -240,10 +242,11 @@ class _ModelViewState extends State<ModelView> {
               fieldKey: const ValueKey('node-search'),
               initialValue: controller.query,
               prefixIcon: Icons.search_rounded,
-              hintText: 'Name or operator',
+              hintText: 'Name, operator or tensor',
               onChanged: controller.search,
             ),
           ),
+          CategoryFilter(controller: controller),
           Padding(
             padding: const EdgeInsets.fromLTRB(12, 0, 12, 6),
             child: Row(
@@ -260,6 +263,16 @@ class _ModelViewState extends State<ModelView> {
               ],
             ),
           ),
+          if (matches.isEmpty)
+            Padding(
+              padding: const EdgeInsets.all(16),
+              child: T(
+                'No nodes match the current search and filters.',
+                size: 12,
+                color: p.muted,
+                maxLines: 3,
+              ),
+            ),
           Expanded(
             child: ListView.builder(
               padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
@@ -283,23 +296,45 @@ class _ModelViewState extends State<ModelView> {
                           : (hovered ? p.hover : Colors.transparent),
                       borderRadius: BorderRadius.circular(6),
                     ),
-                    child: Column(
-                      mainAxisAlignment: MainAxisAlignment.center,
-                      crossAxisAlignment: CrossAxisAlignment.start,
+                    child: Row(
                       children: [
-                        T(
-                          node.title,
-                          size: 12.5,
-                          weight: selected ? FontWeight.w600 : FontWeight.w500,
-                          color: selected ? p.accent : p.text,
-                          maxLines: 1,
+                        Container(
+                          width: 4,
+                          height: 28,
+                          margin: const EdgeInsets.only(right: 8),
+                          decoration: BoxDecoration(
+                            color: switch (node.kind) {
+                              SceneNodeKind.input => p.ok,
+                              SceneNodeKind.output => p.accent,
+                              SceneNodeKind.operator =>
+                                defaultCategoryColors[node.category],
+                            },
+                            borderRadius: BorderRadius.circular(2),
+                          ),
                         ),
-                        const SizedBox(height: 1),
-                        MonoText(
-                          node.subtitle,
-                          size: 10.5,
-                          color: p.muted,
-                          maxLines: 1,
+                        Expanded(
+                          child: Column(
+                            mainAxisAlignment: MainAxisAlignment.center,
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              T(
+                                node.title,
+                                size: 12.5,
+                                weight: selected
+                                    ? FontWeight.w600
+                                    : FontWeight.w500,
+                                color: selected ? p.accent : p.text,
+                                maxLines: 1,
+                              ),
+                              const SizedBox(height: 1),
+                              MonoText(
+                                node.subtitle,
+                                size: 10.5,
+                                color: p.muted,
+                                maxLines: 1,
+                              ),
+                            ],
+                          ),
                         ),
                       ],
                     ),
@@ -329,6 +364,11 @@ class _ModelViewState extends State<ModelView> {
       edgeColor: p.muted.withValues(alpha: 0.65),
       titleColor: p.text,
       subtitleColor: p.muted,
+      inputColor: p.ok,
+      outputColor: p.accent,
+      labelFill: p.panel,
+      lineageColor: p.accent,
+      fontFamily: Theme.of(context).textTheme.bodyMedium?.fontFamily,
     );
 
     return Container(
@@ -345,54 +385,25 @@ class _ModelViewState extends State<ModelView> {
               selectedId: controller.selectedId,
               onSelect: controller.select,
               theme: graphTheme,
+              focus: controller.focus,
+              showEdgeLabels: controller.showEdgeLabels,
+              onNavigate: controller.navigate,
             ),
+          ),
+          Positioned(
+            left: 12,
+            top: 12,
+            child: LineageBadge(controller: controller),
+          ),
+          Positioned(
+            right: 12,
+            top: 12,
+            child: GraphOptionsBar(controller: controller),
           ),
           Positioned(
             right: 12,
             bottom: 12,
-            child: Container(
-              padding: const EdgeInsets.all(4),
-              decoration: BoxDecoration(
-                color: p.panel,
-                borderRadius: BorderRadius.circular(8),
-                border: Border.all(color: p.border, width: 1),
-                boxShadow: [
-                  BoxShadow(
-                    color: Colors.black.withValues(alpha: 0.2),
-                    blurRadius: 10,
-                    offset: const Offset(0, 3),
-                  ),
-                ],
-              ),
-              child: Row(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  IconBtn(
-                    tooltip: 'Zoom out',
-                    icon: Icons.remove_rounded,
-                    size: 28,
-                    iconSize: 15,
-                    onClick: () => viewport.zoom(1 / 1.25),
-                  ),
-                  const SizedBox(width: 2),
-                  IconBtn(
-                    tooltip: 'Zoom in',
-                    icon: Icons.add_rounded,
-                    size: 28,
-                    iconSize: 15,
-                    onClick: () => viewport.zoom(1.25),
-                  ),
-                  const SizedBox(width: 2),
-                  IconBtn(
-                    tooltip: 'Fit graph',
-                    icon: Icons.fit_screen_rounded,
-                    size: 28,
-                    iconSize: 15,
-                    onClick: () => viewport.fit(scene),
-                  ),
-                ],
-              ),
-            ),
+            child: ZoomControls(controller: controller, scene: scene),
           ),
         ],
       ),

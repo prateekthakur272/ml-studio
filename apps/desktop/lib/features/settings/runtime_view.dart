@@ -6,6 +6,7 @@ import '../../components/layout.dart';
 import '../../components/modifiers.dart';
 import '../../components/text.dart';
 import '../../theme/theme.dart';
+import 'preferences_sections.dart';
 
 /// Python worker status, controls, and appearance preferences styled after DevSpace.
 class RuntimeView extends StatelessWidget {
@@ -227,6 +228,8 @@ class RuntimeView extends StatelessWidget {
                     ],
                   ),
                 ),
+                const SizedBox(height: 16),
+                const PreferencesSections(),
               ],
             ),
           ),
