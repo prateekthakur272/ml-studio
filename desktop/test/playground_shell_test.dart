@@ -159,7 +159,11 @@ void main() {
     // Open from the model card on the overview.
     await tester.tap(find.byKey(const ValueKey('tab-overview')));
     await tester.pumpAndSettle();
-    await tester.tap(find.byTooltip('Open in Playground'));
+    await tester.ensureVisible(
+      find.byTooltip('Try the model on your own input'),
+    );
+    await tester.pump();
+    await tester.tap(find.byTooltip('Try the model on your own input'));
     await tester.pumpAndSettle();
     expect(find.byKey(const ValueKey('tab-play:a1')), findsOneWidget);
 

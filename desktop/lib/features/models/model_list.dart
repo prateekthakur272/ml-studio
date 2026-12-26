@@ -1,5 +1,6 @@
 import 'package:material_ui/material_ui.dart';
 import 'package:ml_studio_domain/ml_studio_domain.dart';
+import 'package:ml_studio_ipc/ml_studio_ipc.dart' show WorkerState;
 
 import '../../components/buttons.dart';
 import '../../components/layout.dart';
@@ -24,6 +25,7 @@ class ModelList extends StatefulWidget {
     required this.onOpen,
     required this.onRemoved,
     this.onPlayground,
+    this.onEvaluate,
   });
 
   final Project project;
@@ -34,6 +36,9 @@ class ModelList extends StatefulWidget {
 
   /// Opens the model in the playground; the button is hidden when null.
   final ValueChanged<Artifact>? onPlayground;
+
+  /// Starts an evaluation of the model; the button is hidden when null.
+  final ValueChanged<Artifact>? onEvaluate;
 
   @override
   State<ModelList> createState() => _ModelListState();
@@ -93,10 +98,35 @@ class _ModelListState extends State<ModelList> {
         if (!_models.canImport)
           Padding(
             padding: const EdgeInsets.only(top: 8),
-            child: T(
-              'Importing needs a running Python worker.',
-              size: 12,
-              color: pal.muted,
+            child: StreamBuilder<WorkerState>(
+              stream: _models.worker.changes,
+              initialData: _models.worker.state,
+              builder: (context, snapshot) {
+                final starting = snapshot.data == WorkerState.starting;
+                return Row(
+                  children: [
+                    Flexible(
+                      child: T(
+                        starting ? 'Starting the Python worker…' : 'Importing needs the Python worker, which is not running.',
+                        size: 12,
+                        color: pal.muted,
+                        maxLines: 2,
+                      ),
+                    ),
+                    if (!starting) ...[
+                      const SizedBox(width: 10),
+                      Btn(
+                        key: const ValueKey('start-worker'),
+                        label: 'Start worker',
+                        icon: Icons.play_arrow_rounded,
+                        height: 26,
+                        outlined: true,
+                        onClick: () => _models.worker.start(),
+                      ),
+                    ],
+                  ],
+                );
+              },
             ),
           ),
         if (importing)
@@ -174,6 +204,9 @@ class _ModelListState extends State<ModelList> {
             onPlayground: widget.onPlayground == null
                 ? null
                 : () => widget.onPlayground!(artifact),
+            onEvaluate: widget.onEvaluate == null
+                ? null
+                : () => widget.onEvaluate!(artifact),
             onRemove: () => _confirmRemove(artifact),
           ),
       ],
@@ -220,6 +253,7 @@ class _ModelCard extends StatelessWidget {
     required this.onOpen,
     required this.onRemove,
     this.onPlayground,
+    this.onEvaluate,
     this.playgroundReason,
   });
 
@@ -227,6 +261,7 @@ class _ModelCard extends StatelessWidget {
   final ModelRecord model;
   final VoidCallback onOpen;
   final VoidCallback? onPlayground;
+  final VoidCallback? onEvaluate;
   final VoidCallback onRemove;
   final String? playgroundReason;
 
@@ -240,126 +275,152 @@ class _ModelCard extends StatelessWidget {
       _ => pal.err,
     };
 
-    return Padding(
-      padding: const EdgeInsets.only(bottom: 10),
-      child: HoverBuilder(
-        cursor: missing ? SystemMouseCursors.basic : SystemMouseCursors.click,
-        onTap: missing ? null : onOpen,
-        builder: (context, hovered) => Container(
-          padding: const EdgeInsets.all(14),
-          decoration: BoxDecoration(
-            color: pal.panel,
-            borderRadius: BorderRadius.circular(8),
-            border: Border.all(
-              color: hovered && !missing
-                  ? pal.accent.withValues(alpha: 0.6)
-                  : pal.border,
-              width: 1,
+    final actions = <Widget>[
+      if (!missing) ...[
+        if (onPlayground != null)
+          Tooltip(
+            message: playgroundReason ?? 'Try the model on your own input',
+            child: Btn(
+              key: playgroundReason == null
+                  ? const ValueKey('model-playground')
+                  : const ValueKey('playground-blocked'),
+              label: 'Playground',
+              icon: Icons.play_arrow_rounded,
+              height: 26,
+              outlined: true,
+              onClick: playgroundReason == null ? onPlayground : null,
             ),
           ),
-          child: Row(
-            children: [
-              Container(
-                width: 34,
-                height: 34,
-                decoration: BoxDecoration(
-                  color: (missing ? pal.err : pal.accent).withValues(
-                    alpha: 0.14,
-                  ),
-                  borderRadius: BorderRadius.circular(7),
-                ),
-                child: Icon(
-                  missing
-                      ? Icons.link_off_rounded
-                      : artifact.artifactKind == 'weights_only'
-                      ? Icons.data_array_rounded
-                      : Icons.account_tree_rounded,
-                  size: 17,
-                  color: missing ? pal.err : pal.accent,
+        if (onEvaluate != null) ...[
+          const SizedBox(width: 6),
+          Tooltip(
+            message: playgroundReason ?? 'Score the model on a dataset',
+            child: Btn(
+              key: const ValueKey('model-evaluate'),
+              label: 'Evaluate',
+              icon: Icons.bar_chart_rounded,
+              height: 26,
+              outlined: true,
+              onClick: playgroundReason == null ? onEvaluate : null,
+            ),
+          ),
+        ],
+      ],
+    ];
+    return Padding(
+      padding: const EdgeInsets.only(bottom: 10),
+      child: LayoutBuilder(
+        builder: (context, size) {
+          // Under the words when the card is too narrow to hold them beside.
+          final narrow = size.maxWidth < 700;
+          return HoverBuilder(
+            cursor: missing
+                ? SystemMouseCursors.basic
+                : SystemMouseCursors.click,
+            onTap: missing ? null : onOpen,
+            builder: (context, hovered) => Container(
+              padding: const EdgeInsets.all(14),
+              decoration: BoxDecoration(
+                color: pal.panel,
+                borderRadius: BorderRadius.circular(8),
+                border: Border.all(
+                  color: hovered && !missing
+                      ? pal.accent.withValues(alpha: 0.6)
+                      : pal.border,
+                  width: 1,
                 ),
               ),
-              const SizedBox(width: 12),
-              Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    T(
-                      artifact.displayName,
-                      size: 13.5,
-                      weight: FontWeight.w600,
-                      color: pal.text,
+              child: Row(
+                children: [
+                  Container(
+                    width: 34,
+                    height: 34,
+                    decoration: BoxDecoration(
+                      color: (missing ? pal.err : pal.accent).withValues(
+                        alpha: 0.14,
+                      ),
+                      borderRadius: BorderRadius.circular(7),
                     ),
-                    const SizedBox(height: 6),
-                    Wrap(
-                      spacing: 6,
-                      runSpacing: 6,
+                    child: Icon(
+                      missing
+                          ? Icons.link_off_rounded
+                          : artifact.artifactKind == 'weights_only'
+                          ? Icons.data_array_rounded
+                          : Icons.account_tree_rounded,
+                      size: 17,
+                      color: missing ? pal.err : pal.accent,
+                    ),
+                  ),
+                  const SizedBox(width: 12),
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
-                        if (missing)
-                          StatusPill(label: 'File not found', color: pal.err),
-                        StatusPill(
-                          label: formatName(artifact.format),
-                          color: pal.accent,
+                        T(
+                          artifact.displayName,
+                          size: 13.5,
+                          weight: FontWeight.w600,
+                          color: pal.text,
                         ),
-                        StatusPill(
-                          label: kindLabel(artifact.artifactKind),
-                          color: artifact.artifactKind == 'weights_only'
-                              ? pal.warn
-                              : pal.accent,
+                        const SizedBox(height: 6),
+                        Wrap(
+                          spacing: 6,
+                          runSpacing: 6,
+                          children: [
+                            if (missing)
+                              StatusPill(
+                                label: 'File not found',
+                                color: pal.err,
+                              ),
+                            StatusPill(
+                              label: formatName(artifact.format),
+                              color: pal.accent,
+                            ),
+                            StatusPill(
+                              label: kindLabel(artifact.artifactKind),
+                              color: artifact.artifactKind == 'weights_only'
+                                  ? pal.warn
+                                  : pal.accent,
+                            ),
+                            if (artifact.artifactKind != 'weights_only')
+                              StatusPill(
+                                label: '${model.nodeCount} nodes',
+                                color: pal.muted,
+                              ),
+                            StatusPill(
+                              label: formatBytes(artifact.sizeBytes),
+                              color: pal.muted,
+                            ),
+                            StatusPill(
+                              label: '${model.supportLevel} support',
+                              color: supportColor,
+                            ),
+                          ],
                         ),
-                        if (artifact.artifactKind != 'weights_only')
-                          StatusPill(
-                            label: '${model.nodeCount} nodes',
-                            color: pal.muted,
-                          ),
-                        StatusPill(
-                          label: formatBytes(artifact.sizeBytes),
-                          color: pal.muted,
-                        ),
-                        StatusPill(
-                          label: '${model.supportLevel} support',
-                          color: supportColor,
-                        ),
+                        if (narrow && actions.isNotEmpty) ...[
+                          const SizedBox(height: 8),
+                          Wrap(runSpacing: 6, children: actions),
+                        ],
                       ],
                     ),
-                  ],
-                ),
-              ),
-              const SizedBox(width: 8),
-              if (onPlayground != null && !missing) ...[
-                if (playgroundReason case final reason?)
-                  // Swallows the tap so a disabled button does not open the
-                  // model behind it.
-                  GestureDetector(
-                    onTap: () {},
-                    child: IconBtn(
-                      key: const ValueKey('playground-blocked'),
-                      tooltip: reason,
-                      icon: Icons.play_disabled_rounded,
-                      size: 28,
-                      iconSize: 16,
-                      color: pal.muted.withValues(alpha: 0.6),
-                    ),
-                  )
-                else
-                  IconBtn(
-                    tooltip: 'Open in Playground',
-                    icon: Icons.play_circle_outline_rounded,
-                    size: 28,
-                    iconSize: 16,
-                    onClick: onPlayground,
                   ),
-                const SizedBox(width: 2),
-              ],
-              IconBtn(
-                tooltip: 'Remove from project',
-                icon: Icons.close_rounded,
-                size: 28,
-                iconSize: 14,
-                onClick: onRemove,
+                  const SizedBox(width: 8),
+                  if (!narrow && actions.isNotEmpty) ...[
+                    ...actions,
+                    const SizedBox(width: 6),
+                  ],
+                  IconBtn(
+                    tooltip: 'Remove from project',
+                    icon: Icons.close_rounded,
+                    size: 28,
+                    iconSize: 14,
+                    onClick: onRemove,
+                  ),
+                ],
               ),
-            ],
-          ),
-        ),
+            ),
+          );
+        },
       ),
     );
   }

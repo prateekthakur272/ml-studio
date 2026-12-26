@@ -51,6 +51,11 @@ class InferenceServiceStub:
                 request_serializer=mlstudio_dot_runtime_dot_v1_dot_inference__pb2.StreamCameraRequest.SerializeToString,
                 response_deserializer=mlstudio_dot_runtime_dot_v1_dot_inference__pb2.CameraFrame.FromString,
                 _registered_method=True)
+        self.Generate = channel.unary_stream(
+                '/mlstudio.runtime.v1.InferenceService/Generate',
+                request_serializer=mlstudio_dot_runtime_dot_v1_dot_inference__pb2.GenerateRequest.SerializeToString,
+                response_deserializer=mlstudio_dot_runtime_dot_v1_dot_inference__pb2.GenerateEvent.FromString,
+                _registered_method=True)
 
 
 class InferenceServiceServicer:
@@ -77,6 +82,14 @@ class InferenceServiceServicer:
         context.set_details('Method not implemented!')
         raise NotImplementedError('Method not implemented!')
 
+    def Generate(self, request, context):
+        """A language model's answer, token by token, until it ends or the client
+        cancels (docs/architecture/playground.md, "Chat").
+        """
+        context.set_code(grpc.StatusCode.UNIMPLEMENTED)
+        context.set_details('Method not implemented!')
+        raise NotImplementedError('Method not implemented!')
+
 
 def add_InferenceServiceServicer_to_server(servicer, server):
     rpc_method_handlers = {
@@ -94,6 +107,11 @@ def add_InferenceServiceServicer_to_server(servicer, server):
                     servicer.StreamCamera,
                     request_deserializer=mlstudio_dot_runtime_dot_v1_dot_inference__pb2.StreamCameraRequest.FromString,
                     response_serializer=mlstudio_dot_runtime_dot_v1_dot_inference__pb2.CameraFrame.SerializeToString,
+            ),
+            'Generate': grpc.unary_stream_rpc_method_handler(
+                    servicer.Generate,
+                    request_deserializer=mlstudio_dot_runtime_dot_v1_dot_inference__pb2.GenerateRequest.FromString,
+                    response_serializer=mlstudio_dot_runtime_dot_v1_dot_inference__pb2.GenerateEvent.SerializeToString,
             ),
     }
     generic_handler = grpc.method_handlers_generic_handler(
@@ -179,6 +197,33 @@ class InferenceService:
             '/mlstudio.runtime.v1.InferenceService/StreamCamera',
             mlstudio_dot_runtime_dot_v1_dot_inference__pb2.StreamCameraRequest.SerializeToString,
             mlstudio_dot_runtime_dot_v1_dot_inference__pb2.CameraFrame.FromString,
+            options,
+            channel_credentials,
+            insecure,
+            call_credentials,
+            compression,
+            wait_for_ready,
+            timeout,
+            metadata,
+            _registered_method=True)
+
+    @staticmethod
+    def Generate(request,
+            target,
+            options=(),
+            channel_credentials=None,
+            call_credentials=None,
+            insecure=False,
+            compression=None,
+            wait_for_ready=None,
+            timeout=None,
+            metadata=None):
+        return grpc.experimental.unary_stream(
+            request,
+            target,
+            '/mlstudio.runtime.v1.InferenceService/Generate',
+            mlstudio_dot_runtime_dot_v1_dot_inference__pb2.GenerateRequest.SerializeToString,
+            mlstudio_dot_runtime_dot_v1_dot_inference__pb2.GenerateEvent.FromString,
             options,
             channel_credentials,
             insecure,

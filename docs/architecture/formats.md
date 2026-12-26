@@ -19,7 +19,7 @@ calls those that can run models.
 | SafeTensors | `.safetensors` | weights only | tensor catalog, `__metadata__` | yes, lazy | no | JSON header + offsets |
 | PyTorch checkpoint | `.pt` `.pth` `.bin` (zip) | weights only | tensor catalog, key structure | yes, lazy | no | static pickle reader, no code runs |
 | TensorFlow Lite | `.tflite` | complete | operator graph, tensors, quantization | constant tensors | yes, LiteRT | LiteRT interpreter (flatbuffer) |
-| GGUF | `.gguf` | weights only | metadata, tensor catalog, quantization | yes, lazy (dequantised on request for common types) | no | header parser |
+| GGUF | `.gguf` | weights only | metadata, tensor catalog, quantization | yes, lazy (dequantised on request for common types) | chat, by llama.cpp in a sandboxed process | header parser; llama.cpp only to chat |
 | NumPy | `.npy` `.npz` | weights only | arrays | yes, lazy | no | header parser, pickle never allowed |
 
 Not supported, with the reason shown to the user:
@@ -235,3 +235,26 @@ options are identical, and `signature.capabilities` says what works. TFLite
 reuses the image, text and tensor helpers of `adapters/onnx_runtime/`.
 Formats without inference return `UNSUPPORTED_FORMAT` ("<format> files cannot
 be run here yet; open the Tensors tab to inspect the weights").
+
+## Converting pickled models
+
+A full pickled model is still refused. For a whole model the import dialog offers **Convert to ONNX**, and nothing
+runs until the user confirms. A file that asks for anything else (`os.system`,
+for instance) is not offered. The runtime runs the task
+`convert.pytorch_to_onnx` with `{source, output_dir, input_shape?,
+allow_code_execution: true}`; the completed event carries `output`.
+The converter takes the module itself or the one inside a training checkpoint.
+Libraries in `EXPORTERS` (`converter/export.py`, Ultralytics today) export their
+own models; everything else uses `torch.onnx` and needs `input_shape`. The
+model's class definitions must be importable by the converter.
+
+The exporter (`runtime/converter/`) is its own environment with PyTorch and
+Ultralytics (AGPL-3.0). A release carries it as an executable unless built with
+`--without-converter`; a source run installs it with `uv` before any model code
+runs.
+
+It runs on a copy of the file, confined by `runtime/services/sandbox.py`: no
+network, writes only in its work folder, no reading under the home folder
+except what it needs to start. macOS uses `sandbox-exec`, Linux `bwrap` when
+present; **Windows runs it unconfined**. A sandbox reduces what a hostile file
+can do and is not a guarantee.

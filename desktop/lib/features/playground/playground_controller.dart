@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:convert';
 
 import 'package:flutter/foundation.dart';
 import 'package:ml_studio_domain/ml_studio_domain.dart';
@@ -6,7 +7,9 @@ import 'package:ml_studio_ipc/ml_studio_ipc.dart';
 
 import '../../core/log.dart';
 import 'playground_backend.dart';
+import 'detection_settings.dart';
 import 'playground_files.dart';
+import 'settings_store.dart';
 import 'playground_options.dart';
 
 /// Tab ids of playgrounds are this prefix plus the artifact id.
@@ -52,6 +55,7 @@ class CameraLive {
     this.jpeg,
     this.predictions = const [],
     this.latencyMs,
+    this.timings,
     this.fps,
     this.frameError,
     this.frames = 0,
@@ -60,6 +64,9 @@ class CameraLive {
   final Uint8List? jpeg;
   final List<Prediction> predictions;
   final double? latencyMs;
+
+  /// Where the latest frame's time went.
+  final Timings? timings;
   final double? fps;
 
   /// The worker's reason the latest frame failed; the stream continues.
@@ -74,6 +81,8 @@ class PlaygroundController extends ChangeNotifier {
     required this.modelPath,
     required this.modelName,
     this.log,
+    this.settings,
+    this.settingsKey = '',
     this.maxHistory = 20,
     this.readBytes = readBoundedInBackground,
     this.readLabels = readLabelsInBackground,
@@ -83,6 +92,11 @@ class PlaygroundController extends ChangeNotifier {
   final String modelPath;
   final String modelName;
   final LogStore? log;
+
+  /// Where the detection settings are kept between sessions, and under which
+  /// name; null keeps them only while the tab is open.
+  final PlaygroundSettingsStore? settings;
+  final String settingsKey;
   final int maxHistory;
   final BoundedReader readBytes;
   final LabelsReader readLabels;
@@ -99,12 +113,19 @@ class PlaygroundController extends ChangeNotifier {
   String provider = '';
   int topK = 5;
   final ImageOptions imageOptions = ImageOptions();
+
+  /// How boxes are chosen and drawn; applied here, so changes show at once.
+  final DetectionSettings detection = DetectionSettings();
   final TextOptions textOptions = TextOptions();
   TensorOptions? tensorOptions;
 
   // The chosen picture.
   String? imageName;
   Uint8List? imageBytes;
+
+  /// The image each result came from, so boxes stay on the right picture.
+  final _resultImages = Expando<Uint8List>();
+  Uint8List? imageFor(InferenceResult result) => _resultImages[result];
   String? imageProblem;
   bool imageLoading = false;
   int _imageToken = 0;
@@ -145,6 +166,11 @@ class PlaygroundController extends ChangeNotifier {
     try {
       final loaded = await backend.describe(modelPath);
       if (_disposed) return;
+      final kept = settings?.load(settingsKey);
+      if (kept != null) {
+        detection.apply(kept);
+        _savedDetection = jsonEncode(detection.toJson());
+      }
       signature = loaded;
       tensorOptions = TensorOptions(loaded.inputs);
       provider = loaded.providers.contains('CPUExecutionProvider')
@@ -233,9 +259,22 @@ class PlaygroundController extends ChangeNotifier {
     }
   }
 
+  String? _savedDetection;
+
+  void _keepSettings() {
+    final store = settings;
+    if (store == null || settingsKey.isEmpty) return;
+    final json = detection.toJson();
+    final text = jsonEncode(json);
+    if (text == _savedDetection) return;
+    _savedDetection = text;
+    store.save(settingsKey, json);
+  }
+
   /// Applies an edit to an option and rebuilds listeners.
   void edit(VoidCallback change) {
     change();
+    _keepSettings();
     _notify();
   }
 
@@ -340,11 +379,41 @@ class PlaygroundController extends ChangeNotifier {
 
   Map<String, Object?> _imageJson() {
     final spec = signature!.image!;
-    return imageOptions.toJson(
+    final json = imageOptions.toJson(
       spec,
       topK: topK,
       otherInputs: _otherInputs({spec.input}),
     );
+    // Ask for every candidate; the threshold and overlap limit are applied
+    // in the app (see [detection]).
+    json['detection'] = {
+      ...?(json['detection'] as Map<String, Object?>?),
+      'raw': true,
+      'confidence': DetectionSettings.floor,
+    };
+    return json;
+  }
+
+  /// Whether detection settings mean something now: a detector has answered,
+  /// or the user chose to read the outputs as detection.
+  bool get hasDetections =>
+      imageOptions.output == OutputKind.detection ||
+      (signature?.detector ?? false) ||
+      (result?.predictions.any((p) => p.isDetection) ?? false) ||
+      live.value.predictions.any((p) => p.isDetection);
+
+  /// The classes that can be chosen: the model's own names, or the ones seen.
+  List<(int, String)> get classChoices {
+    final names = signature?.classNames ?? const <String>[];
+    if (names.isNotEmpty) return [for (final (i, n) in names.indexed) (i, n)];
+    final seen = <int, String>{};
+    for (final p in [...?result?.predictions, ...live.value.predictions]) {
+      for (final box in p.boxes) {
+        seen[box.index] = box.label;
+      }
+    }
+    return [for (final e in seen.entries) (e.key, e.value)]
+      ..sort((a, b) => a.$1.compareTo(b.$1));
   }
 
   Map<String, Object?> _textJson() {
@@ -372,6 +441,7 @@ class PlaygroundController extends ChangeNotifier {
     final generation = ++_generation;
     final cancel = _cancel = Completer<void>();
     final started = mode;
+    final fed = started == PlaygroundMode.image ? imageBytes : null;
     running = true;
     error = null;
     notice = null;
@@ -382,11 +452,12 @@ class PlaygroundController extends ChangeNotifier {
         modelPath,
         started.wire,
         options,
-        image: started == PlaygroundMode.image ? imageBytes : null,
+        image: fed,
         provider: provider,
         cancelWhen: cancel.future,
       );
       if (_disposed || generation != _generation) return;
+      if (fed != null) _resultImages[outcome] = fed;
       result = outcome;
       resultMode = started;
       final record = _addRecord(started, result: outcome);
@@ -543,6 +614,7 @@ class PlaygroundController extends ChangeNotifier {
         jpeg: before.jpeg,
         predictions: before.predictions,
         latencyMs: before.latencyMs,
+        timings: before.timings,
         fps: before.fps,
         frameError: frame.error,
         frames: before.frames,
@@ -560,6 +632,7 @@ class PlaygroundController extends ChangeNotifier {
       jpeg: frame.hasImage ? frame.jpeg : before.jpeg,
       predictions: frame.predictions,
       latencyMs: frame.timings.total,
+      timings: frame.timings,
       fps: fps,
       frames: before.frames + 1,
     );

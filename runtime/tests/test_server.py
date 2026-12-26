@@ -8,6 +8,7 @@ import grpc
 import pytest
 from rpc import pb, pb_grpc
 
+from adapters import llm
 from adapters.base.format import FORMAT_IDS
 from services.common import TOKEN_HEADER
 from services.server import create_server
@@ -51,7 +52,9 @@ def test_health_and_capabilities(stub):
     described = {f.id: f for f in capabilities.formats}
     assert set(described) == set(formats)
     assert described["onnx"].can_run and described["onnx"].artifact_kind == "complete"
-    assert described["gguf"].artifact_kind == "weights_only" and not described["gguf"].can_run
+    # Weights only as a file, but a language model can be chatted with.
+    assert described["gguf"].artifact_kind == "weights_only"
+    assert described["gguf"].can_run == llm.available()
     assert list(described["pytorch"].extensions) == [".pt", ".pth", ".bin"]
     operations = list(capabilities.supported_operations)
     assert operations[0] == "diagnostics.self_test"
@@ -61,6 +64,7 @@ def test_health_and_capabilities(stub):
         "inference.image",
         "inference.text",
         "inference.camera",
+        "inference.llm",
     }
 
 
@@ -116,3 +120,38 @@ def test_worker_exits_when_stdin_closes():
         assert TOKEN.encode() not in errors
     finally:
         process.kill()
+
+
+def test_a_role_hosts_only_its_own_services():
+    from mlstudio.runtime.v1 import tasks_pb2, tasks_pb2_grpc
+
+    server, tasks, port = create_server("127.0.0.1:0", TOKEN, role="manager")
+    server.start()
+    try:
+        with grpc.insecure_channel(f"127.0.0.1:{port}") as channel:
+            health = pb_grpc.RuntimeServiceStub(channel).GetHealth(
+                pb.HealthRequest(), metadata=AUTH, timeout=5
+            )
+            assert health.ready
+            with pytest.raises(grpc.RpcError) as refused:
+                tasks_pb2_grpc.TaskServiceStub(channel).CancelTask(
+                    tasks_pb2.CancelTaskRequest(task_id="x"), metadata=AUTH, timeout=5
+                )
+            assert refused.value.code() == grpc.StatusCode.UNIMPLEMENTED
+    finally:
+        server.stop(grace=None)
+
+
+def test_every_service_belongs_to_a_role_and_the_manifest_lists_each_role():
+    import tomllib
+
+    from services.server import ROLES
+
+    manifest = tomllib.loads((Path(__file__).parents[1] / "services.toml").read_text())
+    roles = {
+        service["command"][service["command"].index("--role") + 1]
+        for service in manifest["services"].values()
+    }
+    assert roles == set(ROLES) - {"all"}
+    interfaces = [i for service in manifest["services"].values() for i in service["interfaces"]]
+    assert len(interfaces) == len(set(interfaces)) == 6

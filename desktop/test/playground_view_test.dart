@@ -1,4 +1,5 @@
 import 'dart:convert';
+import 'dart:io';
 
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -7,6 +8,9 @@ import 'package:ml_studio_desktop/components/buttons.dart';
 
 import 'fake_playground_backend.dart';
 
+import 'package:ml_studio_desktop/features/playground/detection_settings.dart';
+import 'package:ml_studio_desktop/features/playground/detection_view.dart';
+import 'package:ml_studio_desktop/features/playground/settings_store.dart';
 import 'package:ml_studio_desktop/features/playground/playground_controller.dart';
 import 'package:ml_studio_desktop/features/playground/playground_files.dart';
 import 'package:ml_studio_desktop/features/playground/playground_options.dart';
@@ -63,10 +67,11 @@ void main() {
   }
 
   Btn button(WidgetTester tester, String label) =>
-      tester.widget<Btn>(find.widgetWithText(Btn, label));
+      tester.widget<Btn>(find.widgetWithText(Btn, label).first);
 
   Future<void> tapButton(WidgetTester tester, String label) async {
-    final finder = find.widgetWithText(Btn, label);
+    // The empty state repeats Start camera beside the panel's own button.
+    final finder = find.widgetWithText(Btn, label).first;
     await tester.ensureVisible(finder);
     await tester.pumpAndSettle();
     await tester.tap(finder);
@@ -82,7 +87,7 @@ void main() {
       expect(find.text('Choose image…'), findsOneWidget);
       expect(find.text('Choose an image first.'), findsOneWidget);
       expect(button(tester, 'Run').onClick, isNull);
-      expect(find.text('Layout NCHW'), findsOneWidget);
+      expect(find.textContaining('NCHW'), findsOneWidget);
       expect(find.text('No results yet'), findsOneWidget);
     });
 
@@ -104,7 +109,11 @@ void main() {
       expect(find.text('82.0%'), findsOneWidget);
       expect(find.text('softmax applied'), findsOneWidget);
       expect(find.text('7.0 ms'), findsWidgets);
-      expect(find.text('Preprocess'), findsOneWidget);
+      expect(find.textContaining('preprocess 1.2 ms'), findsOneWidget);
+      // The tensors are details, folded away until asked for.
+      expect(find.text('EXACT'), findsNothing);
+      await tester.tap(find.byKey(const ValueKey('fold-DETAILS')));
+      await tester.pumpAndSettle();
       expect(find.text('EXACT'), findsOneWidget);
       expect(find.text('logits'), findsWidgets);
       expect(find.text('Copy values'), findsOneWidget);
@@ -113,6 +122,227 @@ void main() {
       expect(find.text('Inputs fed'), findsOneWidget);
       // History strip.
       expect(find.text('#1'), findsOneWidget);
+    });
+
+    testWidgets('a detector\'s boxes are drawn over the picture', (
+      tester,
+    ) async {
+      final base = sampleResult();
+      await pump(
+        tester,
+        size: const Size(1280, 2400),
+        result: InferenceResult(
+          provider: base.provider,
+          timings: base.timings,
+          inputs: base.inputs,
+          outputs: base.outputs,
+          notes: const [],
+          tokens: null,
+          predictions: [
+            Prediction.fromJson({
+              'output': 'output0',
+              'kind': 'detection',
+              'image_size': [1, 1],
+              'boxes': [
+                {
+                  'index': 16,
+                  'label': 'dog',
+                  'score': 0.91,
+                  'box': [0.1, 0.2, 0.6, 0.9],
+                },
+                {
+                  'index': 0,
+                  'label': 'person',
+                  'score': 0.55,
+                  'box': [0.5, 0.1, 0.9, 0.5],
+                },
+              ],
+            }),
+          ],
+        ),
+      );
+      await tapButton(tester, 'Choose image…');
+      await tapButton(tester, 'Run');
+
+      expect(find.byType(DetectionView), findsOneWidget);
+      final painter =
+          tester
+                  .widget<CustomPaint>(
+                    find.descendant(
+                      of: find.byType(DetectionView),
+                      matching: find.byType(CustomPaint),
+                    ),
+                  )
+                  .painter!
+              as DetectionBoxPainter;
+      expect(painter.boxes.map((b) => b.label), ['dog', 'person']);
+      expect(find.text('Detections'), findsOneWidget);
+      expect(find.text('91%'), findsOneWidget);
+    });
+
+    testWidgets('detection settings change the boxes at once', (tester) async {
+      final base = sampleResult();
+      await pump(
+        tester,
+        size: const Size(1280, 2400),
+        result: InferenceResult(
+          provider: base.provider,
+          timings: base.timings,
+          inputs: base.inputs,
+          outputs: base.outputs,
+          notes: const [],
+          tokens: null,
+          predictions: [
+            Prediction.fromJson({
+              'output': 'output0',
+              'kind': 'detection',
+              'raw': true,
+              'image_size': [1, 1],
+              'boxes': [
+                {
+                  'index': 1,
+                  'label': 'dog',
+                  'score': 0.9,
+                  'box': [0.1, 0.1, 0.5, 0.5],
+                },
+                {
+                  'index': 1,
+                  'label': 'dog',
+                  'score': 0.8,
+                  'box': [0.12, 0.12, 0.52, 0.52],
+                },
+                {
+                  'index': 0,
+                  'label': 'person',
+                  'score': 0.4,
+                  'box': [0.6, 0.6, 0.9, 0.9],
+                },
+                {
+                  'index': 2,
+                  'label': 'cup',
+                  'score': 0.1,
+                  'box': [0.0, 0.8, 0.1, 0.9],
+                },
+              ],
+            }),
+          ],
+        ),
+      );
+      expect(find.byKey(const ValueKey('box-confidence')), findsNothing);
+      await tapButton(tester, 'Choose image…');
+      await tapButton(tester, 'Run');
+
+      List<String> drawn() =>
+          (tester
+                      .widget<CustomPaint>(
+                        find.descendant(
+                          of: find.byType(DetectionView),
+                          matching: find.byType(CustomPaint),
+                        ),
+                      )
+                      .painter!
+                  as DetectionBoxPainter)
+              .boxes
+              .map((b) => b.label)
+              .toList();
+
+      // The settings appear once a detector has answered. The second dog is
+      // an overlap of the first; the cup is under the threshold.
+      expect(find.byKey(const ValueKey('box-confidence')), findsOneWidget);
+      expect(drawn(), ['dog', 'person']);
+      controller.edit(() => controller.detection.confidence = 0.05);
+      await tester.pumpAndSettle();
+      expect(drawn(), ['dog', 'person', 'cup']);
+      controller.edit(() => controller.detection.overlap = 1);
+      await tester.pumpAndSettle();
+      expect(drawn().length, 4);
+      controller.edit(() => controller.detection.classes = {1});
+      await tester.pumpAndSettle();
+      expect(drawn(), ['dog', 'dog']);
+      // Settings are applied here, not by asking the worker again.
+      expect(backend.runs.length, 1);
+      expect(
+        backend.runs.single.options['detection'],
+        containsPair('raw', true),
+      );
+    });
+
+    testWidgets(
+      'a detector shows its settings from the start, and they can be typed',
+      (tester) async {
+        await pump(tester, signature: sampleSignature(detector: true));
+        // No run yet: the settings are there to be set before it.
+        expect(find.byKey(const ValueKey('box-confidence')), findsOneWidget);
+
+        final field = find.descendant(
+          of: find.byKey(const ValueKey('Confidence threshold-field')),
+          matching: find.byType(TextField),
+        );
+        await tester.enterText(field, '37');
+        await tester.pump();
+        expect(controller.detection.confidence, closeTo(0.37, 1e-9));
+        await tester.enterText(field, '250');
+        await tester.pump();
+        expect(controller.detection.confidence, 1.0);
+        await tester.enterText(field, '0');
+        await tester.pump();
+        expect(controller.detection.confidence, DetectionSettings.floor);
+
+        // Typing a half-finished number does not fight the typist.
+        await tester.enterText(field, '12.');
+        await tester.pump();
+        expect(tester.widget<TextField>(field).controller!.text, '12.');
+        expect(controller.detection.confidence, closeTo(0.12, 1e-9));
+
+        // The slider moves the box.
+        controller.edit(() => controller.detection.overlap = 0.8);
+        await tester.pumpAndSettle();
+        expect(
+          tester
+              .widget<TextField>(
+                find.descendant(
+                  of: find.byKey(const ValueKey('NMS overlap limit-field')),
+                  matching: find.byType(TextField),
+                ),
+              )
+              .controller!
+              .text,
+          '80',
+        );
+      },
+    );
+
+    testWidgets('what was set for a model is there next time', (tester) async {
+      final folder = Directory.systemTemp.createTempSync('mls-pg');
+      addTearDown(() => folder.deleteSync(recursive: true));
+      final store = FileSettingsStore('${folder.path}/playground.json');
+      PlaygroundController open() => PlaygroundController(
+        backend: FakePlaygroundBackend(
+          signature: sampleSignature(detector: true),
+        ),
+        modelPath: '/models/yolo.onnx',
+        modelName: 'yolo.onnx',
+        settings: store,
+        settingsKey: 'artifact-1',
+        readBytes: (path, max) async => kTinyPng,
+        readLabels: (path) async => const [],
+      );
+
+      final first = open();
+      await first.load();
+      first.edit(() {
+        first.detection.confidence = 0.55;
+        first.detection.agnostic = true;
+        first.detection.classes = {2};
+      });
+      first.dispose();
+
+      final second = open();
+      await second.load();
+      expect(second.detection.confidence, 0.55);
+      expect(second.detection.agnostic, isTrue);
+      expect(second.detection.classes, {2});
+      second.dispose();
     });
 
     testWidgets('dynamic sizes need height and width', (tester) async {
@@ -137,6 +367,8 @@ void main() {
 
     testWidgets('custom normalisation shows its fields', (tester) async {
       await pump(tester);
+      await tester.tap(find.byKey(const ValueKey('fold-PREPROCESSING')));
+      await tester.pumpAndSettle();
       expect(find.byKey(const ValueKey('norm-mean')), findsNothing);
       controller.edit(() => controller.imageOptions.norm = NormPreset.custom);
       await tester.pumpAndSettle();
@@ -352,6 +584,8 @@ void main() {
     ) async {
       await pump(tester, signature: sampleSignature(suggested: 'tensors'));
       await tapButton(tester, 'Run');
+      await tester.tap(find.byKey(const ValueKey('fold-DETAILS')));
+      await tester.pumpAndSettle();
       await tapButton(tester, 'Copy values');
       final copied = jsonDecode(services.copied.single) as List<Object?>;
       expect(copied.first, 0.1);

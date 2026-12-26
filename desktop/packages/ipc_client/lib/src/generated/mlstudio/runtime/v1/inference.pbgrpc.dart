@@ -58,6 +58,17 @@ class InferenceServiceClient extends $grpc.Client {
         options: options);
   }
 
+  /// A language model's answer, token by token, until it ends or the client
+  /// cancels (docs/architecture/playground.md, "Chat").
+  $grpc.ResponseStream<$0.GenerateEvent> generate(
+    $0.GenerateRequest request, {
+    $grpc.CallOptions? options,
+  }) {
+    return $createStreamingCall(
+        _$generate, $async.Stream.fromIterable([request]),
+        options: options);
+  }
+
   // method descriptors
 
   static final _$describeModel =
@@ -75,6 +86,11 @@ class InferenceServiceClient extends $grpc.Client {
           '/mlstudio.runtime.v1.InferenceService/StreamCamera',
           ($0.StreamCameraRequest value) => value.writeToBuffer(),
           $0.CameraFrame.fromBuffer);
+  static final _$generate =
+      $grpc.ClientMethod<$0.GenerateRequest, $0.GenerateEvent>(
+          '/mlstudio.runtime.v1.InferenceService/Generate',
+          ($0.GenerateRequest value) => value.writeToBuffer(),
+          $0.GenerateEvent.fromBuffer);
 }
 
 @$pb.GrpcServiceName('mlstudio.runtime.v1.InferenceService')
@@ -108,6 +124,13 @@ abstract class InferenceServiceBase extends $grpc.Service {
         ($core.List<$core.int> value) =>
             $0.StreamCameraRequest.fromBuffer(value),
         ($0.CameraFrame value) => value.writeToBuffer()));
+    $addMethod($grpc.ServiceMethod<$0.GenerateRequest, $0.GenerateEvent>(
+        'Generate',
+        generate_Pre,
+        false,
+        true,
+        ($core.List<$core.int> value) => $0.GenerateRequest.fromBuffer(value),
+        ($0.GenerateEvent value) => value.writeToBuffer()));
   }
 
   $async.Future<$0.DescribeModelResponse> describeModel_Pre(
@@ -135,4 +158,12 @@ abstract class InferenceServiceBase extends $grpc.Service {
 
   $async.Stream<$0.CameraFrame> streamCamera(
       $grpc.ServiceCall call, $0.StreamCameraRequest request);
+
+  $async.Stream<$0.GenerateEvent> generate_Pre($grpc.ServiceCall $call,
+      $async.Future<$0.GenerateRequest> $request) async* {
+    yield* generate($call, await $request);
+  }
+
+  $async.Stream<$0.GenerateEvent> generate(
+      $grpc.ServiceCall call, $0.GenerateRequest request);
 }

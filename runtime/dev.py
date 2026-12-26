@@ -1,7 +1,8 @@
 #!/usr/bin/env python3
 """Runtime developer tasks: setup | gen | format | lint | test | build.
 
-`build` writes build/dist/: the manifest and one executable, with its
+`build` writes build/dist/: the manifest, the converter (leave it out with
+`build --without-converter`) and one executable, with its
 libraries beside it, that needs no installed Python.
 
 This component needs only this folder and ../contracts. It never reads the UI.
@@ -23,12 +24,15 @@ DIST = RUNTIME / "build" / "dist"
 METADATA = (
     "ai-edge-litert",
     "grpcio",
+    "llama-cpp-python",
     "numpy",
     "onnx",
     "onnxruntime",
     "opencv-python-headless",
     "pillow",
     "protobuf",
+    "pycocotools",
+    "pyyaml",
     "tokenizers",
 )
 
@@ -83,7 +87,7 @@ def test():
     run(tool("python"), "-m", "pytest", "-q")
 
 
-def build():
+def build(with_converter=True):
     """Freezes the runtime. Build on each operating system for that system."""
     shutil.rmtree(DIST, ignore_errors=True)
     work = RUNTIME / "build" / "pyinstaller"
@@ -91,6 +95,7 @@ def build():
     options = ["--paths", RUNTIME, "--paths", RUNTIME / "generated"]
     for package in ("adapters", "services", "mlstudio", "ai_edge_litert"):
         options += ["--collect-submodules", package]
+    options += ["--collect-all", "llama_cpp"]  # its native libraries
     for distribution in METADATA:
         options += ["--copy-metadata", distribution]
     run(
@@ -104,6 +109,29 @@ def build():
     shutil.move(work / "dist" / "mlstudio-service", DIST / "bin")
     # The same manifest serves both: here bin/mlstudio-service is the executable.
     shutil.copy2(RUNTIME / "services.toml", DIST / "services.toml")
+    if with_converter:
+        build_converter()
+
+
+def build_converter():
+    """PyTorch and Ultralytics (AGPL-3.0) as their own executable, in dist/converter/."""
+    project = RUNTIME / "converter"
+    work = RUNTIME / "build" / "pyinstaller-converter"
+    run("uv", "sync", "--locked", "--project", project, "--python", "3.12")
+    options = []
+    for package in ("ultralytics", "onnxslim", "torchvision"):
+        options += ["--collect-all", package]
+    for distribution in ("torch", "torchvision", "ultralytics", "onnx", "onnxslim", "numpy"):
+        options += ["--copy-metadata", distribution]
+    run(
+        "uv", "run", "--project", project, "--locked", "python", "-m", "PyInstaller",
+        "--noconfirm", "--clean", "--onedir", "--name", "mlstudio-converter",
+        "--distpath", work / "dist", "--workpath", work, "--specpath", work,
+        *options, project / "export.py",
+    )  # fmt: skip
+    shutil.move(work / "dist" / "mlstudio-converter", DIST / "converter")
+    program = DIST / "converter" / ("mlstudio-converter" + (".exe" if WINDOWS else ""))
+    run(program, "--self-check")
 
 
 COMMANDS = {
@@ -116,6 +144,9 @@ COMMANDS = {
 }
 
 if __name__ == "__main__":
+    if sys.argv[1:] == ["build", "--without-converter"]:
+        build(with_converter=False)
+        sys.exit()
     if len(sys.argv) != 2 or sys.argv[1] not in COMMANDS:
         sys.exit(__doc__)
     try:

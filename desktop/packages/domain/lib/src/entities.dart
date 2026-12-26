@@ -70,3 +70,101 @@ class ModelRecord {
   final int nodeCount;
   final DateTime createdAt;
 }
+
+/// A dataset a project refers to. The files are never copied or changed.
+class Dataset {
+  const Dataset({
+    required this.id,
+    required this.projectId,
+    required this.name,
+    required this.path,
+    required this.format,
+    required this.task,
+    required this.sampleCount,
+    required this.classCount,
+    required this.fingerprint,
+    required this.createdAt,
+    this.splitJson,
+  });
+
+  final String id;
+  final String projectId;
+  final String name;
+  final String path;
+  final String format;
+  final String task;
+  final int sampleCount;
+  final int classCount;
+
+  /// Of the annotations when it was added or last changed here.
+  final String fingerprint;
+
+  /// The project's own train/validation/test split, when one was chosen.
+  final String? splitJson;
+  final DateTime createdAt;
+
+  Dataset copyWith({String? splitJson, bool clearSplit = false}) => Dataset(
+    id: id,
+    projectId: projectId,
+    name: name,
+    path: path,
+    format: format,
+    task: task,
+    sampleCount: sampleCount,
+    classCount: classCount,
+    fingerprint: fingerprint,
+    createdAt: createdAt,
+    splitJson: clearSplit ? null : splitJson ?? this.splitJson,
+  );
+}
+
+/// One evaluation of a model on a dataset. The full result is a file.
+class EvaluationRun {
+  const EvaluationRun({
+    required this.id,
+    required this.projectId,
+    required this.modelName,
+    required this.datasetId,
+    required this.datasetName,
+    required this.task,
+    required this.split,
+    required this.status,
+    required this.resultPath,
+    required this.createdAt,
+    this.metricsJson,
+    this.error,
+  });
+
+  final String id;
+  final String projectId;
+
+  /// Names are kept, so a run still reads after its model or dataset is removed.
+  final String modelName;
+  final String datasetId;
+  final String datasetName;
+  final String task;
+  final String split;
+
+  /// `running`, `completed`, `failed`, `cancelled` or `interrupted`.
+  final String status;
+  final String resultPath;
+  final String? metricsJson;
+  final String? error;
+  final DateTime createdAt;
+
+  EvaluationRun finished(String status, {String? metricsJson, String? error}) =>
+      EvaluationRun(
+        id: id,
+        projectId: projectId,
+        modelName: modelName,
+        datasetId: datasetId,
+        datasetName: datasetName,
+        task: task,
+        split: split,
+        status: status,
+        resultPath: resultPath,
+        createdAt: createdAt,
+        metricsJson: metricsJson ?? this.metricsJson,
+        error: error ?? this.error,
+      );
+}

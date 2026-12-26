@@ -17,6 +17,149 @@ import 'package:protobuf/protobuf.dart' as $pb;
 
 export 'package:protobuf/protobuf.dart' show GeneratedMessageGenericExtensions;
 
+class GenerateRequest extends $pb.GeneratedMessage {
+  factory GenerateRequest({
+    $core.String? requestId,
+    $core.String? path,
+    $core.String? requestJson,
+  }) {
+    final result = GenerateRequest._();
+    if (requestId != null) result.requestId = requestId;
+    if (path != null) result.path = path;
+    if (requestJson != null) result.requestJson = requestJson;
+    return result;
+  }
+
+  GenerateRequest._();
+
+  factory GenerateRequest.fromBuffer($core.List<$core.int> data,
+          [$pb.ExtensionRegistry registry = $pb.ExtensionRegistry.EMPTY]) =>
+      GenerateRequest()..mergeFromBuffer(data, registry);
+  factory GenerateRequest.fromJson($core.String json,
+          [$pb.ExtensionRegistry registry = $pb.ExtensionRegistry.EMPTY]) =>
+      GenerateRequest()..mergeFromJson(json, registry);
+
+  static final $pb.BuilderInfo _i = $pb.BuilderInfo(
+      _omitMessageNames ? '' : 'GenerateRequest',
+      package:
+          const $pb.PackageName(_omitMessageNames ? '' : 'mlstudio.runtime.v1'),
+      createEmptyInstance: GenerateRequest.$_createMessage)
+    ..aOS(1, _omitFieldNames ? '' : 'requestId')
+    ..aOS(2, _omitFieldNames ? '' : 'path')
+    ..aOS(3, _omitFieldNames ? '' : 'requestJson')
+    ..hasRequiredFields = false;
+
+  @$core.Deprecated('See https://github.com/google/protobuf.dart/issues/998.')
+  GenerateRequest clone() => deepCopy();
+  @$core.Deprecated('See https://github.com/google/protobuf.dart/issues/998.')
+  GenerateRequest copyWith(void Function(GenerateRequest) updates) =>
+      super.copyWith((message) => updates(message as GenerateRequest))
+          as GenerateRequest;
+
+  @$core.override
+  $pb.BuilderInfo get info_ => _i;
+
+  @$core.pragma('dart2js:noInline')
+  @$core.Deprecated('Use GenerateRequest() / GenerateRequest.new instead')
+  static GenerateRequest create() => GenerateRequest._();
+  static $pb.GeneratedMessage $_createMessage() => GenerateRequest._();
+  @$core.override
+  GenerateRequest createEmptyInstance() => GenerateRequest._();
+  @$core.pragma('dart2js:noInline')
+  static GenerateRequest getDefault() =>
+      _defaultInstance ??= $pb.GeneratedMessage.$_defaultFor<GenerateRequest>(
+          GenerateRequest.$_createMessage);
+  static GenerateRequest? _defaultInstance;
+
+  @$pb.TagNumber(1)
+  $core.String get requestId => $_getSZ(0);
+  @$pb.TagNumber(1)
+  set requestId($core.String value) => $_setString(0, value);
+  @$pb.TagNumber(1)
+  $core.bool hasRequestId() => $_has(0);
+  @$pb.TagNumber(1)
+  void clearRequestId() => $_clearField(1);
+
+  @$pb.TagNumber(2)
+  $core.String get path => $_getSZ(1);
+  @$pb.TagNumber(2)
+  set path($core.String value) => $_setString(1, value);
+  @$pb.TagNumber(2)
+  $core.bool hasPath() => $_has(1);
+  @$pb.TagNumber(2)
+  void clearPath() => $_clearField(2);
+
+  /// {"mode": "chat" | "completion", "messages": [...], "prompt": "...",
+  ///  "max_tokens", "temperature", "top_p", "top_k", "seed", "stop", "n_ctx", "gpu"}
+  @$pb.TagNumber(3)
+  $core.String get requestJson => $_getSZ(2);
+  @$pb.TagNumber(3)
+  set requestJson($core.String value) => $_setString(2, value);
+  @$pb.TagNumber(3)
+  $core.bool hasRequestJson() => $_has(2);
+  @$pb.TagNumber(3)
+  void clearRequestJson() => $_clearField(3);
+}
+
+class GenerateEvent extends $pb.GeneratedMessage {
+  factory GenerateEvent({
+    $core.String? eventJson,
+  }) {
+    final result = GenerateEvent._();
+    if (eventJson != null) result.eventJson = eventJson;
+    return result;
+  }
+
+  GenerateEvent._();
+
+  factory GenerateEvent.fromBuffer($core.List<$core.int> data,
+          [$pb.ExtensionRegistry registry = $pb.ExtensionRegistry.EMPTY]) =>
+      GenerateEvent()..mergeFromBuffer(data, registry);
+  factory GenerateEvent.fromJson($core.String json,
+          [$pb.ExtensionRegistry registry = $pb.ExtensionRegistry.EMPTY]) =>
+      GenerateEvent()..mergeFromJson(json, registry);
+
+  static final $pb.BuilderInfo _i = $pb.BuilderInfo(
+      _omitMessageNames ? '' : 'GenerateEvent',
+      package:
+          const $pb.PackageName(_omitMessageNames ? '' : 'mlstudio.runtime.v1'),
+      createEmptyInstance: GenerateEvent.$_createMessage)
+    ..aOS(1, _omitFieldNames ? '' : 'eventJson')
+    ..hasRequiredFields = false;
+
+  @$core.Deprecated('See https://github.com/google/protobuf.dart/issues/998.')
+  GenerateEvent clone() => deepCopy();
+  @$core.Deprecated('See https://github.com/google/protobuf.dart/issues/998.')
+  GenerateEvent copyWith(void Function(GenerateEvent) updates) =>
+      super.copyWith((message) => updates(message as GenerateEvent))
+          as GenerateEvent;
+
+  @$core.override
+  $pb.BuilderInfo get info_ => _i;
+
+  @$core.pragma('dart2js:noInline')
+  @$core.Deprecated('Use GenerateEvent() / GenerateEvent.new instead')
+  static GenerateEvent create() => GenerateEvent._();
+  static $pb.GeneratedMessage $_createMessage() => GenerateEvent._();
+  @$core.override
+  GenerateEvent createEmptyInstance() => GenerateEvent._();
+  @$core.pragma('dart2js:noInline')
+  static GenerateEvent getDefault() =>
+      _defaultInstance ??= $pb.GeneratedMessage.$_defaultFor<GenerateEvent>(
+          GenerateEvent.$_createMessage);
+  static GenerateEvent? _defaultInstance;
+
+  /// {"event": "token", "text"} ... {"event": "done", "stats": {...}}
+  @$pb.TagNumber(1)
+  $core.String get eventJson => $_getSZ(0);
+  @$pb.TagNumber(1)
+  set eventJson($core.String value) => $_setString(0, value);
+  @$pb.TagNumber(1)
+  $core.bool hasEventJson() => $_has(0);
+  @$pb.TagNumber(1)
+  void clearEventJson() => $_clearField(1);
+}
+
 class DescribeModelRequest extends $pb.GeneratedMessage {
   factory DescribeModelRequest({
     $core.String? requestId,

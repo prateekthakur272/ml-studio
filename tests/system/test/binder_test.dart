@@ -24,25 +24,50 @@ void main() {
       (await Process.run('ps', ['-p', '$pid'])).exitCode == 0;
 
   test(
-    'a runtime crash fails that call, then the binder restarts it',
+    'each service and each model has its own process; one crash stays alone',
     () async {
       final manager = WorkerManager(systemRuntime());
       addTearDown(manager.dispose);
       await manager.start();
       expect(manager.state, WorkerState.ready, reason: manager.error?.details);
       final binder = manager.processId!;
-      final runtime = (await children(binder)).single;
+      final client = manager.client!;
+      final onnx = File(fixture('onnx/tiny_cnn.onnx'))
+          .resolveSymbolicLinksSync();
+      final other = File(fixture('playground/image_nchw/classifier.onnx'))
+          .resolveSymbolicLinksSync();
 
-      Process.killPid(runtime, ProcessSignal.sigkill);
+      // Services start on their first call, each in a process of its own.
+      var known = await children(binder);
+      expect(known, hasLength(1), reason: 'only the manager so far');
+      await client.inspectArtifact(onnx);
+      final inspector = (await children(binder)).toSet().difference({...known});
+      expect(inspector, hasLength(1));
+      known = await children(binder);
+
+      await client.describeModel(onnx);
+      final first = (await children(binder)).toSet().difference({...known});
+      expect(first, hasLength(1), reason: 'a process for the first model');
+      known = await children(binder);
+      await client.describeModel(other);
+      final second = (await children(binder)).toSet().difference({...known});
+      expect(second, hasLength(1), reason: 'and one for the second');
+
+      // Killing the first model's process fails only the next call for it.
+      Process.killPid(first.single, ProcessSignal.sigkill);
       await Future<void>.delayed(const Duration(milliseconds: 500));
-
-      // The binder is still there and serves the next call with a new process.
-      await manager.client!.inspectArtifact(
-        File(fixture('onnx/tiny_cnn.onnx')).resolveSymbolicLinksSync(),
-      );
+      await client.describeModel(other);
+      await client.inspectArtifact(onnx);
+      expect(await alive(second.single), isTrue);
+      expect(await alive(inspector.single), isTrue);
       expect(manager.state, WorkerState.ready);
       expect(manager.processId, binder);
-      expect((await children(binder)).single, isNot(runtime));
+
+      // The crashed model starts again on its next call.
+      await client.describeModel(onnx);
+      final now = (await children(binder)).toSet();
+      expect(now.contains(first.single), isFalse);
+      expect(now, hasLength(4));
     },
     skip: Platform.isWindows ? 'needs pgrep' : null,
   );
@@ -51,15 +76,22 @@ void main() {
     for (final kill in [false, true]) {
       final manager = WorkerManager(systemRuntime());
       await manager.start();
-      final runtime = (await children(manager.processId!)).single;
+      final onnx = File(fixture('onnx/tiny_cnn.onnx'))
+          .resolveSymbolicLinksSync();
+      await manager.client!.inspectArtifact(onnx);
+      await manager.client!.describeModel(onnx);
+      final runtimes = await children(manager.processId!);
+      expect(runtimes.length, greaterThan(2));
       if (kill) {
         Process.killPid(manager.processId!, ProcessSignal.sigkill);
       }
       await manager.dispose();
-      for (var i = 0; i < 100 && await alive(runtime); i++) {
-        await Future<void>.delayed(const Duration(milliseconds: 50));
+      for (final runtime in runtimes) {
+        for (var i = 0; i < 100 && await alive(runtime); i++) {
+          await Future<void>.delayed(const Duration(milliseconds: 50));
+        }
+        expect(await alive(runtime), isFalse, reason: 'kill: $kill');
       }
-      expect(await alive(runtime), isFalse, reason: 'kill: $kill');
     }
   }, skip: Platform.isWindows ? 'needs pgrep' : null);
 

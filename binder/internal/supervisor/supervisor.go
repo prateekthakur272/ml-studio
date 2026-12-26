@@ -60,6 +60,8 @@ var DefaultPolicy = Policy{
 
 // Instance is one running service process.
 type Instance struct {
+	// Name is the service (and for per-key services, the key) it runs.
+	Name  string
 	Conn  *grpc.ClientConn
 	Token string
 	// Done is closed when the process has exited.
@@ -186,7 +188,7 @@ func (s *Supervisor) start() (*Instance, error) {
 	if err != nil {
 		return nil, err
 	}
-	instance := &Instance{Token: token, Done: make(chan struct{})}
+	instance := &Instance{Name: s.spec.Name, Token: token, Done: make(chan struct{})}
 	args := append([]string(nil), s.spec.Command[1:]...)
 	if runtime.GOOS == "windows" {
 		args = append(args, "--tcp")

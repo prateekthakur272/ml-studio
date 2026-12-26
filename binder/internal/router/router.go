@@ -11,6 +11,7 @@ import (
 	"fmt"
 	"io"
 	"strings"
+	"sync"
 	"time"
 
 	"google.golang.org/grpc"
@@ -62,6 +63,7 @@ type Router struct {
 	token       string
 	manifest    *config.Manifest
 	supervisors map[*config.Service]*supervisor.Supervisor
+	pools       map[*config.Service]*pool
 }
 
 // New returns a router with one supervisor per service in the manifest.
@@ -71,9 +73,14 @@ func New(token string, manifest *config.Manifest, policy supervisor.Policy,
 		token:       token,
 		manifest:    manifest,
 		supervisors: map[*config.Service]*supervisor.Supervisor{},
+		pools:       map[*config.Service]*pool{},
 	}
 	for _, service := range manifest.Services {
-		router.supervisors[service] = supervisor.New(service, manifest.Dir, policy, logf)
+		if service.PerKey {
+			router.pools[service] = newPool(service, manifest.Dir, policy, logf)
+		} else {
+			router.supervisors[service] = supervisor.New(service, manifest.Dir, policy, logf)
+		}
 	}
 	return router
 }
@@ -90,9 +97,18 @@ func (r *Router) Server() *grpc.Server {
 
 // Close stops every service.
 func (r *Router) Close() {
-	for _, s := range r.supervisors {
-		s.Close()
+	var wg sync.WaitGroup
+	stop := func(close func()) {
+		wg.Add(1)
+		go func() { defer wg.Done(); close() }()
 	}
+	for _, s := range r.supervisors {
+		stop(s.Close)
+	}
+	for _, p := range r.pools {
+		stop(p.close)
+	}
+	wg.Wait()
 }
 
 func (r *Router) handle(_ any, caller grpc.ServerStream) error {
@@ -113,18 +129,36 @@ func (r *Router) handle(_ any, caller grpc.ServerStream) error {
 		return status.Errorf(codes.Unimplemented, "no service implements %s", iface)
 	}
 
-	instance, err := r.supervisors[service].Get(ctx)
+	var first *Frame
+	owner := r.supervisors[service]
+	if service.PerKey {
+		// The first message names the model, and so which process serves it.
+		first = &Frame{}
+		if err := caller.RecvMsg(first); err != nil {
+			return status.Error(codes.InvalidArgument, "the call sent no request")
+		}
+		key, err := keyOf(first.Data, service.KeyField)
+		if err != nil {
+			return err
+		}
+		var release func()
+		if owner, release, err = r.pools[service].acquire(key); err != nil {
+			return err
+		}
+		defer release()
+	}
+	instance, err := owner.Get(ctx)
 	if err != nil {
 		if ctx.Err() != nil {
 			return status.FromContextError(ctx.Err()).Err()
 		}
 		return unavailable(caller, err.Error())
 	}
-	return proxy(caller, instance, method, incoming)
+	return proxy(caller, instance, method, incoming, first)
 }
 
 func proxy(caller grpc.ServerStream, instance *supervisor.Instance, method string,
-	incoming metadata.MD) error {
+	incoming metadata.MD, first *Frame) error {
 	// The deadline and cancellation of the caller travel with this context.
 	ctx, cancel := context.WithCancel(caller.Context())
 	defer cancel()
@@ -148,6 +182,12 @@ func proxy(caller grpc.ServerStream, instance *supervisor.Instance, method strin
 	}
 
 	go func() {
+		if first != nil {
+			// Already read to choose the process; a failure shows in the status.
+			if err := callee.SendMsg(first); err != nil {
+				return
+			}
+		}
 		for {
 			var frame Frame
 			if err := caller.RecvMsg(&frame); err != nil {
@@ -204,7 +244,7 @@ func failure(caller grpc.ServerStream, instance *supervisor.Instance, err error)
 		// The exit is noticed a moment after the connection breaks.
 		select {
 		case <-instance.Done:
-			return unavailable(caller, "The runtime stopped unexpectedly.")
+			return unavailable(caller, "The "+instance.Name+" service stopped unexpectedly.")
 		case <-time.After(300 * time.Millisecond):
 		}
 	}

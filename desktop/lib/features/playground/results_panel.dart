@@ -1,3 +1,5 @@
+import 'dart:typed_data';
+
 import 'dart:convert';
 
 import 'package:material_ui/material_ui.dart';
@@ -10,6 +12,9 @@ import '../../components/illustrations.dart';
 import '../../components/layout.dart';
 import '../../components/text.dart';
 import '../../theme/theme.dart';
+import 'detection_settings.dart';
+import 'detection_view.dart';
+import 'frame_size.dart';
 import 'playground_controller.dart';
 import 'playground_widgets.dart';
 
@@ -88,7 +93,6 @@ class ResultsPanel extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final p = context.pal;
     final c = controller;
     if (c.running) {
       return StateMessage(
@@ -118,46 +122,148 @@ class ResultsPanel extends StatelessWidget {
       );
     }
     final result = c.result;
-    if (result == null) {
+    // Results belong to the mode that made them; another mode's would mislead.
+    final stale = c.resultMode != null && c.resultMode != c.mode;
+    if (result == null || stale) {
+      final blocker = c.runBlocker;
       return StateMessage(
         kind: IllustrationKind.empty,
         title: c.notice ?? 'No results yet',
-        message:
-            'Set the input on the left, then press Run (${modifierKeyLabel()}).',
+        message: stale
+            ? 'The last run was in ${c.resultMode!.label} mode. '
+                  '${blocker == null ? 'Press Run (${modifierKeyLabel()})' : 'Set up the input on the left, then press Run'} to see ${c.mode.label} results.'
+            : blocker == null
+            ? 'Press Run (${modifierKeyLabel()}) to try the model.'
+            : 'Set up the input on the left, then press Run '
+                  '(${modifierKeyLabel()}).',
       );
     }
+    final image = c.imageFor(result);
+    final predictions = result.predictions;
+    final details = _Details(
+      // Without a ranked answer the tensors are the answer.
+      key: ObjectKey(result),
+      result: result,
+      openAtStart: predictions.isEmpty && result.tokens == null,
+    );
     return ListView(
       key: const ValueKey('results-list'),
       padding: const EdgeInsets.all(14),
       children: [
         if (c.notice != null) NoteBox(c.notice!),
         _TimingsRow(timings: result.timings, provider: result.provider),
-        if (result.inputs.isNotEmpty) _InputsFed(inputs: result.inputs),
-        for (final note in result.notes) NoteBox(note),
-        for (final prediction in result.predictions)
-          _PredictionCard(prediction: prediction),
+        for (final prediction in predictions)
+          if (prediction.isDetection && image != null)
+            _DetectionHero(
+              image: image,
+              prediction: c.detection.shown(prediction),
+              settings: c.detection,
+              candidates: prediction,
+            )
+          else if (prediction.isDetection)
+            _PredictionCard(
+              prediction: c.detection.shown(prediction),
+              settings: c.detection,
+              candidates: prediction,
+            )
+          else
+            _PredictionCard(prediction: prediction),
         if (result.tokens case final tokens?) _TokensCard(tokens: tokens),
-        Padding(
-          padding: const EdgeInsets.only(top: 4, bottom: 6),
-          child: Row(
-            children: [
-              Expanded(
-                child: T(
-                  'OUTPUT TENSORS',
-                  size: 10.5,
-                  weight: FontWeight.w700,
-                  color: p.muted,
-                  letterSpacing: 0.7,
-                ),
-              ),
-              T('${result.outputs.length}', size: 11, color: p.muted),
-            ],
+        for (final note in result.notes) NoteBox(note),
+        details,
+      ],
+    );
+  }
+}
+
+/// The picture with its boxes beside the list of what was found; stacked when
+/// the panel is narrow.
+class _DetectionHero extends StatelessWidget {
+  const _DetectionHero({
+    required this.image,
+    required this.prediction,
+    required this.settings,
+    required this.candidates,
+  });
+
+  final Uint8List image;
+
+  /// The boxes chosen by [settings].
+  final Prediction prediction;
+  final DetectionSettings settings;
+
+  /// Everything the worker sent, to say what the threshold hides.
+  final Prediction candidates;
+
+  @override
+  Widget build(BuildContext context) => LayoutBuilder(
+    builder: (context, size) {
+      final picture = PanelCard(
+        child: ConstrainedBox(
+          constraints: const BoxConstraints(maxHeight: 460),
+          child: Center(
+            child: DetectionView(
+              jpeg: image,
+              boxes: prediction.boxes,
+              aspectRatio: prediction.aspectRatio,
+              showScores: settings.showScores,
+              showLabels: settings.showLabels,
+              lineWidth: settings.lineWidth,
+            ),
           ),
         ),
-        if (result.outputs.isEmpty)
-          T('The model returned no outputs.', size: 12, color: p.muted),
-        for (final output in result.outputs) OutputTensorCard(tensor: output),
-      ],
+      );
+      final list = _PredictionCard(
+        prediction: prediction,
+        settings: settings,
+        candidates: candidates,
+      );
+      if (size.maxWidth < 760) {
+        return Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [picture, list],
+        );
+      }
+      return Row(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Expanded(child: picture),
+          const SizedBox(width: 12),
+          SizedBox(width: 250, child: list),
+        ],
+      );
+    },
+  );
+}
+
+/// What was fed in and every output tensor, out of the way unless they are the
+/// answer.
+class _Details extends StatelessWidget {
+  const _Details({super.key, required this.result, required this.openAtStart});
+
+  final InferenceResult result;
+  final bool openAtStart;
+
+  @override
+  Widget build(BuildContext context) {
+    final count = result.outputs.length;
+    return Padding(
+      padding: const EdgeInsets.only(top: 4),
+      child: FoldSection(
+        'DETAILS',
+        summary: 'inputs fed · $count output tensor${count == 1 ? '' : 's'}',
+        openAtStart: openAtStart,
+        children: [
+          if (result.inputs.isNotEmpty) _InputsFed(inputs: result.inputs),
+          if (result.outputs.isEmpty)
+            T(
+              'The model returned no outputs.',
+              size: 12,
+              color: context.pal.muted,
+            ),
+          for (final output in result.outputs) OutputTensorCard(tensor: output),
+        ],
+      ),
     );
   }
 }
@@ -171,37 +277,28 @@ class _TimingsRow extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final p = context.pal;
-    Widget cell(String label, double? ms, {bool strong = false}) => Expanded(
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
+    return Padding(
+      padding: const EdgeInsets.only(bottom: 10),
+      child: Wrap(
+        spacing: 14,
+        runSpacing: 4,
+        crossAxisAlignment: WrapCrossAlignment.center,
         children: [
-          T(label, size: 11, color: p.muted),
-          const SizedBox(height: 2),
           MonoText(
-            fmtMs(ms),
-            size: strong ? 15 : 13,
-            weight: strong ? FontWeight.w600 : FontWeight.w400,
-            color: strong ? p.accent : p.text,
+            fmtMs(timings.total),
+            size: 15,
+            weight: FontWeight.w600,
+            color: p.accent,
           ),
-        ],
-      ),
-    );
-    return PanelCard(
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          Row(
-            children: [
-              cell('Preprocess', timings.preprocess),
-              cell('Inference', timings.inference),
-              cell('Postprocess', timings.postprocess),
-              cell('Total', timings.total, strong: true),
-            ],
+          T(
+            'preprocess ${fmtMs(timings.preprocess)} · '
+            'inference ${fmtMs(timings.inference)} · '
+            'postprocess ${fmtMs(timings.postprocess)}',
+            size: 11.5,
+            color: p.muted,
           ),
-          if (provider.isNotEmpty) ...[
-            const SizedBox(height: 8),
-            T('Ran on ${shortProvider(provider)}', size: 11.5, color: p.muted),
-          ],
+          if (provider.isNotEmpty)
+            T('on ${shortProvider(provider)}', size: 11.5, color: p.muted),
         ],
       ),
     );
@@ -248,9 +345,29 @@ class _InputsFed extends StatelessWidget {
 }
 
 class _PredictionCard extends StatelessWidget {
-  const _PredictionCard({required this.prediction});
+  const _PredictionCard({
+    required this.prediction,
+    this.settings,
+    this.candidates,
+  });
 
   final Prediction prediction;
+
+  /// For a detection: what chose the boxes, and every box before it did.
+  final DetectionSettings? settings;
+  final Prediction? candidates;
+
+  /// Why the list is empty, and what to change.
+  String _nothingShown() {
+    final s = settings, all = candidates;
+    if (s == null || all == null) return 'Nothing detected.';
+    final best = s.bestHidden(all);
+    return best == null
+        ? 'Nothing detected.'
+        : 'Nothing above ${(s.confidence * 100).round()}%. The best box scored '
+              '${(best * 100).round()}%: lower the confidence threshold to '
+              'see it.';
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -264,7 +381,11 @@ class _PredictionCard extends StatelessWidget {
             runSpacing: 4,
             crossAxisAlignment: WrapCrossAlignment.center,
             children: [
-              const T('Top results', size: 12.5, weight: FontWeight.w600),
+              T(
+                prediction.isDetection ? 'Detections' : 'Top results',
+                size: 12.5,
+                weight: FontWeight.w600,
+              ),
               MonoText(prediction.output, size: 11.5, color: p.muted),
               if (prediction.softmaxApplied)
                 Tooltip(
@@ -276,7 +397,26 @@ class _PredictionCard extends StatelessWidget {
             ],
           ),
           const SizedBox(height: 8),
-          if (prediction.topK.isEmpty)
+          if (prediction.isDetection) ...[
+            if (prediction.boxes.isEmpty)
+              T(_nothingShown(), size: 12, color: p.muted, maxLines: 3),
+            for (final box in prediction.boxes)
+              Padding(
+                padding: const EdgeInsets.only(bottom: 3),
+                child: Row(
+                  children: [
+                    Container(
+                      width: 8,
+                      height: 8,
+                      color: DetectionBoxPainter.colorOf(box.index),
+                    ),
+                    const SizedBox(width: 8),
+                    Expanded(child: T(box.label, size: 12)),
+                    MonoText('${(box.score * 100).round()}%', size: 12),
+                  ],
+                ),
+              ),
+          ] else if (prediction.topK.isEmpty)
             T('No ranked classes.', size: 12, color: p.muted)
           else
             TopKList(prediction: prediction),
@@ -565,77 +705,88 @@ class CameraResultsPanel extends StatelessWidget {
             kind: IllustrationKind.empty,
             title: 'The camera is off',
             message:
-                'Choose a camera and press Start camera. Frames stay on this '
-                'computer and are not saved.',
-          );
-        }
-        return Padding(
-          padding: const EdgeInsets.all(14),
-          child: Row(
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              Expanded(
-                flex: 3,
-                child: Container(
-                  decoration: BoxDecoration(
-                    color: const Color(0xFF0B0D10),
-                    borderRadius: BorderRadius.circular(8),
-                    border: Border.all(color: p.border, width: 1),
-                  ),
-                  clipBehavior: Clip.antiAlias,
-                  alignment: Alignment.center,
-                  child: live.jpeg == null
-                      ? T(
-                          'Waiting for the first frame…',
-                          size: 12,
-                          color: p.muted,
-                        )
-                      : Image.memory(
-                          live.jpeg!,
-                          key: const ValueKey('camera-frame'),
-                          gaplessPlayback: true,
-                          fit: BoxFit.contain,
-                        ),
-                ),
-              ),
-              const SizedBox(width: 14),
-              SizedBox(
-                width: 290,
-                child: ListView(
-                  children: [
-                    PanelCard(
-                      child: Row(
-                        children: [
-                          Expanded(
-                            child: _Live(
-                              'Frame rate',
-                              live.fps == null
-                                  ? '–'
-                                  : '${live.fps!.toStringAsFixed(1)} fps',
-                            ),
-                          ),
-                          Expanded(
-                            child: _Live('Latency', fmtMs(live.latencyMs)),
-                          ),
-                          StatusPill(
-                            label: streaming ? 'LIVE' : 'STOPPED',
-                            color: streaming ? p.ok : p.muted,
-                            dot: true,
-                          ),
-                        ],
-                      ),
-                    ),
-                    if (live.frameError != null)
-                      NoteBox(
-                        'A frame failed: ${live.frameError}',
-                        kind: NoteKind.warning,
-                      ),
-                    for (final prediction in live.predictions)
-                      _PredictionCard(prediction: prediction),
-                  ],
-                ),
+                'Frames stay on this computer and are not saved. Nothing '
+                'starts until you press Start camera.',
+            actions: [
+              Btn(
+                label: 'Start camera',
+                icon: Icons.videocam_rounded,
+                primary: true,
+                onClick: c.cameraBlocker == null ? c.startCamera : null,
               ),
             ],
+          );
+        }
+        final aspect = live.jpeg == null
+            ? 4 / 3
+            : frameAspect(live.jpeg!) ??
+                  live.predictions
+                      .where((x) => x.isDetection)
+                      .firstOrNull
+                      ?.aspectRatio ??
+                  4 / 3;
+        final results = [
+          if (live.timings case final t?)
+            Padding(
+              padding: const EdgeInsets.only(bottom: 10),
+              child: T(
+                'preprocess ${fmtMs(t.preprocess)} · '
+                'inference ${fmtMs(t.inference)} · '
+                'postprocess ${fmtMs(t.postprocess)}',
+                size: 11.5,
+                color: p.muted,
+                maxLines: 2,
+              ),
+            ),
+          if (live.frameError != null)
+            NoteBox(
+              'A frame failed: ${live.frameError}',
+              kind: NoteKind.warning,
+            ),
+          if (live.predictions.isEmpty && live.jpeg != null)
+            T('Nothing recognised in this frame.', size: 12, color: p.muted),
+          for (final prediction in live.predictions)
+            _PredictionCard(
+              prediction: c.detection.shown(prediction),
+              settings: prediction.isDetection ? c.detection : null,
+              candidates: prediction.isDetection ? prediction : null,
+            ),
+        ];
+        return Padding(
+          padding: const EdgeInsets.all(14),
+          child: LayoutBuilder(
+            builder: (context, size) {
+              final video = _LiveVideo(
+                live: live,
+                streaming: streaming,
+                settings: c.detection,
+              );
+              // Wide and short: results go beside the picture. Otherwise the
+              // picture takes the full width and the results sit under it.
+              final stacked = size.maxWidth / aspect <= size.maxHeight - 170;
+              if (stacked) {
+                return Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    AspectRatio(aspectRatio: aspect, child: video),
+                    const SizedBox(height: 12),
+                    Expanded(child: ListView(children: results)),
+                  ],
+                );
+              }
+              return Row(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  Expanded(
+                    child: Center(
+                      child: AspectRatio(aspectRatio: aspect, child: video),
+                    ),
+                  ),
+                  const SizedBox(width: 14),
+                  SizedBox(width: 300, child: ListView(children: results)),
+                ],
+              );
+            },
           ),
         );
       },
@@ -643,19 +794,143 @@ class CameraResultsPanel extends StatelessWidget {
   }
 }
 
-class _Live extends StatelessWidget {
-  const _Live(this.label, this.value);
+/// The live frame, filling the space it is given, with boxes drawn over it, the
+/// top class captioned on it and the live numbers floating in a corner.
+class _LiveVideo extends StatelessWidget {
+  const _LiveVideo({
+    required this.live,
+    required this.streaming,
+    required this.settings,
+  });
 
-  final String label;
-  final String value;
+  final CameraLive live;
+  final bool streaming;
+  final DetectionSettings settings;
+
+  Widget _chip(String text, {Color? dot}) => Container(
+    padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 5),
+    decoration: BoxDecoration(
+      color: Colors.black.withValues(alpha: 0.62),
+      borderRadius: BorderRadius.circular(14),
+    ),
+    child: Row(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        if (dot != null) ...[
+          Container(
+            width: 7,
+            height: 7,
+            decoration: BoxDecoration(color: dot, shape: BoxShape.circle),
+          ),
+          const SizedBox(width: 6),
+        ],
+        Text(
+          text,
+          style: const TextStyle(
+            color: Colors.white,
+            fontSize: 12,
+            fontWeight: FontWeight.w600,
+          ),
+        ),
+      ],
+    ),
+  );
 
   @override
-  Widget build(BuildContext context) => Column(
-    crossAxisAlignment: CrossAxisAlignment.start,
-    children: [
-      T(label, size: 11, color: context.pal.muted),
-      const SizedBox(height: 2),
-      MonoText(value, size: 13),
-    ],
-  );
+  Widget build(BuildContext context) {
+    final p = context.pal;
+    final jpeg = live.jpeg;
+    final found = live.predictions.where((x) => x.isDetection).firstOrNull;
+    final detection = found == null ? null : settings.shown(found);
+    final ranked = live.predictions
+        .where((x) => !x.isDetection && x.topK.isNotEmpty)
+        .firstOrNull
+        ?.topK
+        .first;
+    return Container(
+      decoration: BoxDecoration(
+        color: const Color(0xFF0B0D10),
+        borderRadius: BorderRadius.circular(12),
+        border: Border.all(color: p.border, width: 1),
+        boxShadow: [
+          BoxShadow(
+            color: Colors.black.withValues(alpha: 0.18),
+            blurRadius: 18,
+            offset: const Offset(0, 6),
+          ),
+        ],
+      ),
+      clipBehavior: Clip.antiAlias,
+      child: jpeg == null
+          ? Center(
+              child: T(
+                'Waiting for the first frame…',
+                size: 12.5,
+                color: Colors.white70,
+              ),
+            )
+          : Stack(
+              fit: StackFit.expand,
+              children: [
+                if (detection != null)
+                  DetectionView(
+                    jpeg: jpeg,
+                    boxes: detection.boxes,
+                    aspectRatio: frameAspect(jpeg) ?? detection.aspectRatio,
+                    showScores: settings.showScores,
+                    showLabels: settings.showLabels,
+                    lineWidth: settings.lineWidth,
+                    imageKey: const ValueKey('camera-frame'),
+                  )
+                else
+                  Image.memory(
+                    jpeg,
+                    key: const ValueKey('camera-frame'),
+                    gaplessPlayback: true,
+                    fit: BoxFit.fill,
+                  ),
+                Positioned(
+                  left: 12,
+                  top: 12,
+                  child: Wrap(
+                    spacing: 6,
+                    children: [
+                      _chip(
+                        streaming ? 'LIVE' : 'STOPPED',
+                        dot: streaming ? const Color(0xFF3DDC84) : Colors.grey,
+                      ),
+                      if (live.fps != null)
+                        _chip('${live.fps!.toStringAsFixed(1)} fps'),
+                      if (live.latencyMs != null) _chip(fmtMs(live.latencyMs)),
+                    ],
+                  ),
+                ),
+                if (ranked != null)
+                  Positioned(
+                    left: 12,
+                    bottom: 12,
+                    child: Container(
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 14,
+                        vertical: 8,
+                      ),
+                      decoration: BoxDecoration(
+                        color: Colors.black.withValues(alpha: 0.66),
+                        borderRadius: BorderRadius.circular(10),
+                      ),
+                      child: Text(
+                        '${ranked.label ?? 'class ${ranked.index}'}  '
+                        '${(ranked.score * 100).toStringAsFixed(0)}%',
+                        style: const TextStyle(
+                          color: Colors.white,
+                          fontSize: 19,
+                          fontWeight: FontWeight.w600,
+                        ),
+                      ),
+                    ),
+                  ),
+              ],
+            ),
+    );
+  }
 }

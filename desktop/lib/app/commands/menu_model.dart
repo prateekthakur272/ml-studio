@@ -56,6 +56,7 @@ const _viewItems = <MenuItemSpec>[
 
 const _runtimeItems = <MenuItemSpec>[
   MenuCommand(Cmd.playgroundOpen),
+  MenuCommand(Cmd.evaluationNew),
   _div,
   MenuCommand(Cmd.workerStart),
   MenuCommand(Cmd.workerRestart),
@@ -75,6 +76,7 @@ const List<MenuSpec> kMacMenus = [
     MenuCommand(Cmd.projectNew),
     MenuCommand(Cmd.projectOpenFolder),
     MenuCommand(Cmd.modelImport),
+    MenuCommand(Cmd.datasetAdd),
     _div,
     MenuCommand(Cmd.tabClose),
     MenuCommand(Cmd.projectClose),
@@ -102,6 +104,7 @@ const List<MenuSpec> kWindowMenus = [
     MenuCommand(Cmd.projectNew),
     MenuCommand(Cmd.projectOpenFolder),
     MenuCommand(Cmd.modelImport),
+    MenuCommand(Cmd.datasetAdd),
     _div,
     MenuCommand(Cmd.tabClose),
     MenuCommand(Cmd.projectClose),

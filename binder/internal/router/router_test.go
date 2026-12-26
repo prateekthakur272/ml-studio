@@ -21,6 +21,7 @@ import (
 	"google.golang.org/grpc/credentials/insecure"
 	"google.golang.org/grpc/metadata"
 	"google.golang.org/grpc/status"
+	"google.golang.org/protobuf/encoding/protowire"
 
 	"github.com/prateekthakur272/ml-studio/binder/internal/config"
 	"github.com/prateekthakur272/ml-studio/binder/internal/router"
@@ -83,6 +84,12 @@ func fakeService(mode string, args []string) {
 				return status.Error(codes.InvalidArgument, "that file is broken")
 			case "Crash":
 				os.Exit(3)
+			case "Hold":
+				if err := stream.SendMsg(&router.Frame{Data: []byte("held")}); err != nil {
+					return err
+				}
+				<-stream.Context().Done()
+				return status.FromContextError(stream.Context().Err()).Err()
 			case "Wait":
 				// Reports cancellation by creating the file named in the request.
 				<-stream.Context().Done()
@@ -112,7 +119,15 @@ type harness struct {
 	logs []string
 }
 
+const singletonLines = "instances = \"singleton\"\n"
+
 func start(t *testing.T, mode string, adjust ...func(*config.Service, *supervisor.Policy)) *harness {
+	t.Helper()
+	return startWith(t, mode, singletonLines, adjust...)
+}
+
+func startWith(t *testing.T, mode, instances string,
+	adjust ...func(*config.Service, *supervisor.Policy)) *harness {
 	t.Helper()
 	self, err := os.Executable()
 	if err != nil {
@@ -131,7 +146,7 @@ func start(t *testing.T, mode string, adjust ...func(*config.Service, *superviso
 		change(spec, &policy)
 	}
 	manifestPath := filepath.Join(t.TempDir(), "services.toml")
-	text := fmt.Sprintf("manifest_version = 1\n[services.fake]\ninstances = \"singleton\"\n"+
+	text := fmt.Sprintf("manifest_version = 1\n[services.fake]\n"+instances+
 		"command = [%q, \"-fake-service\", %q]\ninterfaces = [\"test.Fake\"]\nstart_timeout = %q\n",
 		self, mode, spec.StartTimeout.String())
 	if err := os.WriteFile(manifestPath, []byte(text), 0o600); err != nil {
@@ -319,5 +334,113 @@ func TestConcurrentFirstCallsShareOneProcess(t *testing.T) {
 	}
 	if len(seen) != 1 || seen[""] {
 		t.Fatalf("want one process, got %v", seen)
+	}
+}
+
+// A request whose field 2 names the model, as the inference service's do.
+func forModel(name string) string {
+	message := protowire.AppendTag(nil, 1, protowire.BytesType)
+	message = protowire.AppendString(message, "request-id")
+	message = protowire.AppendTag(message, 2, protowire.BytesType)
+	return string(protowire.AppendString(message, name))
+}
+
+func perKey(t *testing.T, idle string) *harness {
+	return startWith(t, "serve", "instances = \"per_key\"\nkey_field = 2\nmax_instances = 2\n"+
+		"idle_timeout = \""+idle+"\"\n")
+}
+
+func pidFor(h *harness, name string) string {
+	return first(h.call(context.Background(), "Echo", forModel(name), appToken).trailer, "x-pid")
+}
+
+func TestEachModelGetsItsOwnProcess(t *testing.T) {
+	h := perKey(t, "10m")
+	a, b := pidFor(h, "/m/a.onnx"), pidFor(h, "/m/b.onnx")
+	if a == "" || b == "" || a == b {
+		t.Fatalf("want two processes, got %q and %q", a, b)
+	}
+	if again := pidFor(h, "/m/a.onnx"); again != a {
+		t.Fatalf("a second call for a.onnx started a new process: %s then %s", a, again)
+	}
+}
+
+func TestACrashFailsOnlyThatModelsCall(t *testing.T) {
+	h := perKey(t, "10m")
+	b := pidFor(h, "/m/b.onnx")
+	pidFor(h, "/m/a.onnx")
+	got := h.call(context.Background(), "Crash", forModel("/m/a.onnx"), appToken)
+	if status.Code(got.err) != codes.Unavailable ||
+		first(got.trailer, router.ErrorHeader) != "WORKER_DISCONNECTED" ||
+		!strings.Contains(status.Convert(got.err).Message(), "fake[a.onnx]") {
+		t.Fatalf("crash: %v %v", got.err, got.trailer)
+	}
+	if pidFor(h, "/m/b.onnx") != b {
+		t.Fatal("the other model's process was disturbed")
+	}
+	if pidFor(h, "/m/a.onnx") == "" {
+		t.Fatal("the crashed model did not restart on the next call")
+	}
+}
+
+func TestANewModelEvictsTheLeastRecentlyUsedOne(t *testing.T) {
+	h := perKey(t, "10m")
+	a := pidFor(h, "/m/a.onnx")
+	b := pidFor(h, "/m/b.onnx")
+	pidFor(h, "/m/c.onnx") // at the limit of 2: a goes
+	if pidFor(h, "/m/b.onnx") != b {
+		t.Fatal("b should have been kept")
+	}
+	if pidFor(h, "/m/a.onnx") == a {
+		t.Fatal("a should have been stopped and started again")
+	}
+}
+
+func TestBusyModelsAreNeverEvicted(t *testing.T) {
+	h := perKey(t, "10m")
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	for _, name := range []string{"/m/a.onnx", "/m/b.onnx"} {
+		stream, err := h.conn.NewStream(
+			metadata.AppendToOutgoingContext(ctx, router.TokenHeader, appToken),
+			&grpc.StreamDesc{ServerStreams: true, ClientStreams: true},
+			"/test.Fake/Hold", grpc.ForceCodec(router.Codec{}))
+		if err != nil {
+			t.Fatal(err)
+		}
+		_ = stream.SendMsg(&router.Frame{Data: []byte(forModel(name))})
+		_ = stream.CloseSend()
+		var held router.Frame
+		if err := stream.RecvMsg(&held); err != nil { // the call is now being served
+			t.Fatal(err)
+		}
+	}
+	got := h.call(context.Background(), "Echo", forModel("/m/c.onnx"), appToken)
+	if status.Code(got.err) != codes.ResourceExhausted {
+		t.Fatalf("want RESOURCE_EXHAUSTED while both are busy, got %v", got.err)
+	}
+}
+
+func TestIdleModelsAreStopped(t *testing.T) {
+	h := perKey(t, "300ms")
+	before := pidFor(h, "/m/a.onnx")
+	time.Sleep(1200 * time.Millisecond)
+	if after := pidFor(h, "/m/a.onnx"); after == before {
+		t.Fatal("the idle process was not stopped")
+	}
+}
+
+func TestAPerKeyCallWithoutARequestIsRejected(t *testing.T) {
+	h := perKey(t, "10m")
+	ctx := metadata.AppendToOutgoingContext(context.Background(), router.TokenHeader, appToken)
+	stream, err := h.conn.NewStream(ctx, &grpc.StreamDesc{ServerStreams: true, ClientStreams: true},
+		"/test.Fake/Echo", grpc.ForceCodec(router.Codec{}))
+	if err != nil {
+		t.Fatal(err)
+	}
+	_ = stream.CloseSend()
+	var frame router.Frame
+	if status.Code(stream.RecvMsg(&frame)) != codes.InvalidArgument {
+		t.Fatal("want INVALID_ARGUMENT")
 	}
 }

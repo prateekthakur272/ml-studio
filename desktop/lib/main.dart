@@ -19,6 +19,10 @@ import 'core/persistence/legacy_migration.dart';
 import 'core/persistence/sqlite_repositories.dart';
 import 'core/storage/preferences.dart';
 import 'core/updates/update_checker.dart';
+import 'features/evaluations/evaluation_backend.dart';
+import 'features/evaluations/evaluations_controller.dart';
+import 'features/datasets/dataset_backend.dart';
+import 'features/datasets/datasets_controller.dart';
 import 'features/models/model_formats.dart';
 import 'features/models/models_controller.dart';
 import 'features/projects/projects_controller.dart';
@@ -80,11 +84,35 @@ Future<void> _start() async {
     ),
     onLog: log.add,
   );
-  final projects = ProjectsController(SqliteProjectRepository(database), log);
-  final tasks = TasksController(SqliteTaskRepository(database), worker, log);
+  // The app's database lists the projects. Each project keeps its own data
+  // in its folder.
+  final databases = ProjectDatabases(database);
+  final projects = ProjectsController(
+    SqliteProjectRepository(database, databases: databases),
+    log,
+  );
+  final tasks = TasksController(SqliteTaskRepository(databases), worker, log);
   final models = ModelsController(
-    SqliteArtifactRepository(database),
+    SqliteArtifactRepository(databases),
     worker,
+    log,
+  );
+  final datasets = DatasetsController(
+    SqliteDatasetRepository(databases),
+    WorkerDatasetBackend(worker),
+    log,
+    pickFolder: () => getDirectoryPath(confirmButtonText: 'Add dataset'),
+    pickFile: () async => (await openFile(
+      acceptedTypeGroups: const [
+        XTypeGroup(label: 'COCO or CSV', extensions: ['json', 'csv']),
+      ],
+    ))?.path,
+  );
+  final evaluations = EvaluationsController(
+    SqliteEvaluationRepository(databases),
+    WorkerEvaluationBackend(worker),
+    datasets,
+    models,
     log,
   );
   final themeController = ThemeController(preferences.settings.themeMode);
@@ -116,6 +144,7 @@ Future<void> _start() async {
       windowPersistence.dispose();
       preferences.flush();
       await worker.stop();
+      await databases.close();
       await database.close();
       return AppExitResponse.exit;
     },
@@ -123,6 +152,8 @@ Future<void> _start() async {
 
   runApp(
     MlStudioApp(
+      datasets: datasets,
+      evaluations: evaluations,
       windowController: windowController,
       projects: projects,
       tasks: tasks,

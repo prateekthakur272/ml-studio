@@ -1,3 +1,6 @@
+import 'dart:async';
+import 'dart:io';
+
 import 'package:material_ui/material_ui.dart';
 import 'package:ml_studio_domain/ml_studio_domain.dart';
 import 'package:ml_studio_ipc/ml_studio_ipc.dart';
@@ -13,7 +16,12 @@ import 'model_formats.dart';
 import 'model_list.dart';
 import 'models_controller.dart';
 
-typedef ImportChoice = ({bool copy, ArtifactInspection inspection});
+/// [path] is the file to register: the chosen one, or its conversion.
+typedef ImportChoice = ({
+  String path,
+  bool copy,
+  ArtifactInspection inspection,
+});
 
 /// Picks a file, shows what it is (or why it cannot be imported), then links
 /// or copies it when the user confirms.
@@ -27,22 +35,35 @@ Future<void> runImportFlow(
   if (path == null || !context.mounted) return;
   final choice = await showDialog<ImportChoice>(
     context: context,
-    builder: (context) => ImportDialog(models: models, path: path),
+    builder: (context) => ImportDialog(
+      models: models,
+      path: path,
+      // Where a converted model is written.
+      outputDir: p.join(project.rootPath, 'artifacts'),
+    ),
   );
   if (choice == null) return;
   await models.import(
     project,
-    path,
+    choice.path,
     copy: choice.copy,
     inspection: choice.inspection,
   );
 }
 
 class ImportDialog extends StatefulWidget {
-  const ImportDialog({super.key, required this.models, required this.path});
+  const ImportDialog({
+    super.key,
+    required this.models,
+    required this.path,
+    this.outputDir,
+  });
 
   final ModelsController models;
   final String path;
+
+  /// Null where conversion is not offered.
+  final String? outputDir;
 
   @override
   State<ImportDialog> createState() => _ImportDialogState();
@@ -57,6 +78,68 @@ class _ImportDialogState extends State<ImportDialog> {
   int? _tensors;
   bool _counting = false;
 
+  /// The file being looked at; a conversion replaces the chosen one.
+  late String _path = widget.path;
+  _Conversion _conversion = _Conversion.none;
+  String? _conversionFailure;
+  final _cancel = Completer<void>();
+  String _shape = '';
+
+  bool get _converted => _path != widget.path;
+
+  /// The runtime refused a whole model for running code, so it can be converted.
+  bool get _convertible =>
+      widget.outputDir != null &&
+      _error?.code == ErrorCode.unsafeFormatRequiresConsent &&
+      _error!.message.contains('full pickled model');
+
+  @override
+  void dispose() {
+    // Closing the dialog stops a conversion in progress.
+    if (!_cancel.isCompleted) _cancel.complete();
+    super.dispose();
+  }
+
+  Future<void> _convert() async {
+    List<int>? shape;
+    if (_shape.trim().isNotEmpty) {
+      final sizes = [for (final s in _shape.split(',')) int.tryParse(s.trim())];
+      if (sizes.any((s) => s == null || s < 1)) {
+        setState(
+          () => _conversionFailure =
+              'Write the input shape as whole numbers, such as 1,3,224,224.',
+        );
+        return;
+      }
+      shape = sizes.cast<int>();
+    }
+    setState(() {
+      _conversion = _Conversion.running;
+      _conversionFailure = null;
+    });
+    try {
+      final output = await widget.models.convertToOnnx(
+        widget.path,
+        widget.outputDir!,
+        inputShape: shape,
+        cancelWhen: _cancel.future,
+      );
+      if (!mounted) return;
+      setState(() {
+        _path = output;
+        _error = null;
+        _conversion = _Conversion.none;
+      });
+      await _inspect();
+    } on AppError catch (failure) {
+      if (!mounted) return;
+      setState(() {
+        _conversion = _Conversion.asking;
+        _conversionFailure = failure.message;
+      });
+    }
+  }
+
   @override
   void initState() {
     super.initState();
@@ -66,14 +149,14 @@ class _ImportDialogState extends State<ImportDialog> {
 
   Future<void> _inspect() async {
     try {
-      final found = await widget.models.inspect(widget.path);
+      final found = await widget.models.inspect(_path);
       if (!mounted) return;
       setState(() {
         _found = found;
         _counting = found.artifactKind == 'weights_only';
       });
       if (_counting) {
-        final count = await widget.models.countTensors(widget.path);
+        final count = await widget.models.countTensors(_path);
         if (!mounted) return;
         setState(() {
           _tensors = count;
@@ -97,12 +180,16 @@ class _ImportDialogState extends State<ImportDialog> {
 
   void _close() => Navigator.pop(context);
 
-  void _confirm(bool copy) =>
-      Navigator.pop<ImportChoice>(context, (copy: copy, inspection: _found!));
+  void _confirm(bool copy) => Navigator.pop<ImportChoice>(context, (
+    path: _path,
+    copy: copy,
+    inspection: _found!,
+  ));
 
   @override
   Widget build(BuildContext context) {
-    final name = p.basename(widget.path);
+    final name = p.basename(_path);
+    if (_conversion != _Conversion.none) return _conversionDialog(context);
     final refused = _refusal != null || _error != null;
     final found = _found;
     return ModalScaffold(
@@ -111,7 +198,20 @@ class _ImportDialogState extends State<ImportDialog> {
       onClose: _close,
       actions: [
         Btn(label: refused ? 'Close' : 'Cancel', onClick: _close),
-        if (!refused && found != null) ...[
+        if (_convertible)
+          Btn(
+            label: 'Convert to ONNX…',
+            primary: true,
+            onClick: () => setState(() => _conversion = _Conversion.asking),
+          ),
+        // A converted model is already in the project folder.
+        if (!refused && found != null && _converted)
+          Btn(
+            label: 'Add to project',
+            primary: true,
+            onClick: () => _confirm(false),
+          ),
+        if (!refused && found != null && !_converted) ...[
           Btn(
             label: 'Copy into project',
             outlined: true,
@@ -129,6 +229,91 @@ class _ImportDialogState extends State<ImportDialog> {
           : found == null
           ? _checking(context)
           : _detected(context, found),
+    );
+  }
+
+  static String get _confinement => Platform.isWindows
+      ? 'Windows has no sandbox for it, so the code has the same access to your '
+            'computer as you do. Continue only if you trust the file.'
+      : 'It runs in a sandbox with no network and no access to your files'
+            '${Platform.isLinux ? ' (on Linux this needs bubblewrap)' : ''}. '
+            'A sandbox is not a guarantee: continue only if you trust the file.';
+
+  Widget _conversionDialog(BuildContext context) {
+    final pal = context.pal;
+    final running = _conversion == _Conversion.running;
+    final failure = _conversionFailure;
+    return ModalScaffold(
+      title: 'Convert ${p.basename(widget.path)} to ONNX',
+      width: 580,
+      onClose: _close,
+      actions: [
+        Btn(label: 'Cancel', onClick: _close),
+        if (!running)
+          Btn(
+            label: 'I trust this file, convert',
+            primary: true,
+            onClick: _convert,
+          ),
+      ],
+      child: Column(
+        key: const ValueKey('import-convert'),
+        children: [
+          Illustration(
+            running ? IllustrationKind.working : IllustrationKind.warning,
+            size: 84,
+          ),
+          const SizedBox(height: 10),
+          T(
+            running
+                ? 'Converting. This can take a few minutes, longer the first '
+                      'time.'
+                : 'Converting runs the code inside this file. $_confinement',
+            size: 12.5,
+            align: TextAlign.center,
+            maxLines: 7,
+          ),
+          if (!running) ...[
+            const SizedBox(height: 10),
+            T(
+              "Shape of the model's input, such as 1,3,224,224. Leave it empty "
+              "if the model's library can export it.",
+              size: 12,
+              color: pal.muted,
+              align: TextAlign.center,
+              maxLines: 3,
+            ),
+            const SizedBox(height: 4),
+            SizedBox(
+              width: 240,
+              child: CompactTextField(
+                fieldKey: const ValueKey('convert-shape'),
+                initialValue: _shape,
+                onChanged: (value) => _shape = value,
+              ),
+            ),
+          ],
+          const SizedBox(height: 8),
+          T(
+            'The original file is not changed; the ONNX file is written to the '
+            "project's artifacts folder.",
+            size: 12,
+            color: pal.muted,
+            align: TextAlign.center,
+            maxLines: 4,
+          ),
+          if (failure != null) ...[
+            const SizedBox(height: 10),
+            T(
+              failure,
+              size: 12,
+              color: pal.warn,
+              align: TextAlign.center,
+              maxLines: 8,
+            ),
+          ],
+        ],
+      ),
     );
   }
 
@@ -206,7 +391,10 @@ class _ImportDialogState extends State<ImportDialog> {
         ],
         const SizedBox(height: 10),
         T(
-          '$neverRunsCode There is no "load anyway" option in this version.',
+          _convertible
+              ? '$neverRunsCode You can convert it to ONNX instead, which runs '
+                    'it once, after you confirm.'
+              : '$neverRunsCode There is no "load anyway" option in this version.',
           size: 12,
           color: pal.muted,
           align: TextAlign.center,
@@ -304,3 +492,5 @@ class _ImportDialogState extends State<ImportDialog> {
     );
   }
 }
+
+enum _Conversion { none, asking, running }

@@ -69,8 +69,9 @@ class Btn extends StatelessWidget {
         }
 
         if (!enabled) {
-          bg = bg.withValues(alpha: 0.5);
-          fg = fg.withValues(alpha: 0.5);
+          // Halve what is there: a transparent colour must stay transparent.
+          bg = bg.withValues(alpha: bg.a * 0.5);
+          fg = fg.withValues(alpha: fg.a * 0.5);
         }
 
         final effectiveFontSize =

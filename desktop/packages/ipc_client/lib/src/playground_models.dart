@@ -180,6 +180,7 @@ class LabelsInfo {
 
 class PlaygroundCapabilities {
   const PlaygroundCapabilities({
+    this.chat = false,
     this.image = false,
     this.text = false,
     this.camera = false,
@@ -193,18 +194,56 @@ class PlaygroundCapabilities {
       text: _bool(m['text']),
       camera: _bool(m['camera']),
       tensors: _bool(m['tensors']),
+      chat: _bool(m['chat']),
     );
   }
 
+  final bool chat;
   final bool image;
   final bool text;
   final bool camera;
   final bool tensors;
 }
 
+/// What a language model's header says about it.
+class LlmHeader {
+  const LlmHeader({
+    required this.architecture,
+    required this.hasChatTemplate,
+    this.contextLength,
+    this.layers,
+    this.embeddingSize,
+  });
+
+  static LlmHeader? fromJson(Object? json) {
+    if (json is! Map) return null;
+    final m = _map(json);
+    return LlmHeader(
+      architecture: _stringOr(m['architecture'], 'unknown'),
+      hasChatTemplate: _bool(m['has_chat_template']),
+      contextLength: _int(m['context_length']),
+      layers: _int(m['layers']),
+      embeddingSize: _int(m['embedding_size']),
+    );
+  }
+
+  final String architecture;
+
+  /// Whether the file says how to format a conversation for this model.
+  final bool hasChatTemplate;
+
+  /// The longest text it was trained on, in tokens.
+  final int? contextLength;
+  final int? layers;
+  final int? embeddingSize;
+}
+
 /// The model's signature as described by `DescribeModel`.
 class ModelSignature {
   const ModelSignature({
+    this.llm,
+    this.detector = false,
+    this.classNames = const [],
     required this.modelName,
     required this.modelPath,
     required this.sizeBytes,
@@ -234,10 +273,22 @@ class ModelSignature {
       image: ImageSpec.fromJson(json['image']),
       text: TextSpec.fromJson(json['text']),
       labels: LabelsInfo.fromJson(json['labels']),
+      classNames: _strings(json['class_names']),
+      llm: LlmHeader.fromJson(json['llm']),
+      detector: _bool(json['detector']),
       capabilities: PlaygroundCapabilities.fromJson(json['capabilities']),
       warnings: _strings(json['warnings']),
     );
   }
+
+  /// What the model calls its classes, when anything says.
+  final List<String> classNames;
+
+  /// Set for a language model.
+  final LlmHeader? llm;
+
+  /// The model says it is an object detector.
+  final bool detector;
 
   factory ModelSignature.parse(String text) =>
       ModelSignature.fromJson(decodeJsonObject(text));
@@ -401,12 +452,53 @@ class TopKEntry {
   final double score;
 }
 
+/// A detected object; the corners are fractions of the image.
+class DetectionBox {
+  const DetectionBox({
+    required this.index,
+    required this.label,
+    required this.score,
+    required this.left,
+    required this.top,
+    required this.right,
+    required this.bottom,
+  });
+
+  /// Null when the entry has no four corners.
+  static DetectionBox? fromJson(Object? json) {
+    final m = _map(json);
+    final corners = [
+      for (final v in _list(m['box']))
+        if (v is num) v.toDouble(),
+    ];
+    if (corners.length != 4) return null;
+    final index = _int(m['index']) ?? 0;
+    return DetectionBox(
+      index: index,
+      label: _stringOr(m['label'], 'class $index'),
+      score: (m['score'] as num?)?.toDouble() ?? 0,
+      left: corners[0],
+      top: corners[1],
+      right: corners[2],
+      bottom: corners[3],
+    );
+  }
+
+  final int index;
+  final String label;
+  final double score;
+  final double left, top, right, bottom;
+}
+
 class Prediction {
   const Prediction({
     required this.output,
     required this.kind,
     required this.softmaxApplied,
     required this.topK,
+    this.boxes = const [],
+    this.aspectRatio,
+    this.raw = false,
   });
 
   factory Prediction.fromJson(Object? json) {
@@ -416,6 +508,13 @@ class Prediction {
       kind: _stringOr(m['kind'], 'classification'),
       softmaxApplied: _bool(m['softmax_applied']),
       topK: [for (final e in _list(m['top_k'])) TopKEntry.fromJson(e)],
+      boxes: [for (final e in _list(m['boxes'])) ?DetectionBox.fromJson(e)],
+      raw: _bool(m['raw']),
+      aspectRatio: switch (_list(m['image_size'])) {
+        [final num width, final num height] when width > 0 && height > 0 =>
+          width / height,
+        _ => null,
+      },
     );
   }
 
@@ -423,6 +522,26 @@ class Prediction {
   final String kind;
   final bool softmaxApplied;
   final List<TopKEntry> topK;
+
+  /// Set for a detection, with the image's width over its height.
+  final List<DetectionBox> boxes;
+  final double? aspectRatio;
+
+  /// True when [boxes] are every candidate, best first, with overlaps kept:
+  /// the client chooses the threshold, the overlap limit and the classes.
+  final bool raw;
+
+  bool get isDetection => kind == 'detection';
+
+  Prediction withBoxes(List<DetectionBox> chosen) => Prediction(
+    output: output,
+    kind: kind,
+    softmaxApplied: softmaxApplied,
+    topK: topK,
+    boxes: chosen,
+    aspectRatio: aspectRatio,
+    raw: raw,
+  );
 }
 
 class TokenInfo {

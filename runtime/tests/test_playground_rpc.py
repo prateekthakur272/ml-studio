@@ -44,6 +44,7 @@ def test_capabilities_advertise_inference(stub):  # noqa: F811
         "inference.image",
         "inference.text",
         "inference.camera",
+        "inference.llm",
     ]
 
 
@@ -70,6 +71,9 @@ def test_capabilities_follow_installed_packages(monkeypatch):
     assert "inference.image" not in ops and "inference.camera" not in ops
     assert "inference.run" in ops
     monkeypatch.setattr(metadata, "version", without({"onnxruntime"}))
+    # A language model does not need onnxruntime.
+    assert capabilities.operations() == ["diagnostics.self_test", "inference.llm"]
+    monkeypatch.setattr("adapters.llm.available", lambda: False)
     assert capabilities.operations() == ["diagnostics.self_test"]
     assert common.feature_available("run") is False
 

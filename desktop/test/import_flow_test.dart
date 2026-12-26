@@ -129,7 +129,7 @@ void main() {
     expect(find.text('TensorFlow Lite'), findsOneWidget);
     await tester.tap(find.text('Link to file'));
     await tester.pumpAndSettle();
-    expect(find.byTooltip('Open in Playground'), findsOneWidget);
+    expect(find.byTooltip('Try the model on your own input'), findsOneWidget);
   });
 
   testWidgets('cancel registers nothing', (tester) async {
@@ -202,9 +202,78 @@ void main() {
     backend.ready = false;
     await pumpList(tester);
     expect(
-      find.text('Importing needs a running Python worker.'),
+      find.textContaining('Importing needs the Python worker'),
       findsOneWidget,
     );
+    // Not a dead end: the way forward is a button.
+    expect(find.byKey(const ValueKey('start-worker')), findsOneWidget);
     expect(models.canImport, isFalse);
+  });
+
+  testWidgets('a model is converted only after consent', (tester) async {
+    picked = '/models/yolov8n.pt';
+    backend.inspectError = AppError(
+      ErrorCode.unsafeFormatRequiresConsent,
+      "This is a full pickled model; it refers to 'ultralytics.nn.tasks.DetectionModel'.",
+      component: 'adapter',
+    );
+    backend.onConvert = () async {
+      backend.inspectError = null;
+      backend.inspection = inspectionOf('onnx', 'complete', nodes: 3);
+      return p.join(project.rootPath, 'artifacts', 'yolov8n.onnx');
+    };
+    await pumpList(tester);
+    await startImport(tester);
+
+    await tester.tap(find.text('Convert to ONNX…'));
+    await settle(tester);
+    expect(
+      find.textContaining('runs the code inside this file'),
+      findsOneWidget,
+    );
+    expect(backend.converted, isEmpty);
+
+    await tester.tap(find.text('I trust this file, convert'));
+    await settle(tester);
+    expect(backend.converted.single.$1, picked);
+    await tester.tap(find.text('Add to project'));
+    await settle(tester);
+
+    final added = await artifacts.list(project.id);
+    expect(added.single.$1.displayName, 'yolov8n.onnx');
+  });
+
+  testWidgets('other unsafe files are not offered conversion', (tester) async {
+    picked = '/models/other.pt';
+    backend.inspectError = AppError(
+      ErrorCode.unsafeFormatRequiresConsent,
+      "This file asks Python to run code ('os.system').",
+      component: 'adapter',
+    );
+    await pumpList(tester);
+    await startImport(tester);
+    expect(find.textContaining('Convert to ONNX'), findsNothing);
+  });
+
+  testWidgets('an input shape is passed on when given', (tester) async {
+    picked = '/models/net.pt';
+    backend.inspectError = AppError(
+      ErrorCode.unsafeFormatRequiresConsent,
+      "This is a full pickled model; it refers to 'torch.nn.Linear'.",
+      component: 'adapter',
+    );
+    backend.onConvert = () async {
+      backend.inspectError = null;
+      backend.inspection = inspectionOf('onnx', 'complete', nodes: 1);
+      return p.join(project.rootPath, 'artifacts', 'net.onnx');
+    };
+    await pumpList(tester);
+    await startImport(tester);
+    await tester.tap(find.text('Convert to ONNX…'));
+    await settle(tester);
+    await tester.enterText(find.byKey(const ValueKey('convert-shape')), '1, 4');
+    await tester.tap(find.text('I trust this file, convert'));
+    await settle(tester);
+    expect(backend.convertedShape, [1, 4]);
   });
 }

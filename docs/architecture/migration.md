@@ -73,6 +73,22 @@ the next call restarts it; three crashes mark it failed; a fourth model evicts
 an idle one. Memory and start time per model process are measured and written
 into [system.md](system.md).
 
+**Done**, with these differences from the plan:
+
+- Six processes, by role (`--role` of `bin/mlstudio-service`): `manager`
+  (`ServiceManager`), `inspector`, `datasets`, `camera`, `tasks`, and `inference`
+  with one process per model path. Every one starts on its first call.
+- The binder reads field 2 (`path`) of the first request message of an
+  `InferenceService` call to choose the process, and sends that message on
+  unchanged. At most three model processes run; a new model stops the least
+  recently used idle one, and when all three are busy the call fails with
+  `RESOURCE_EXHAUSTED`. A model nobody has called for ten minutes is stopped.
+- A crash is named in the error (`inference[model.onnx]`) and affects only that
+  process's calls; three crashes in a minute stop restarts of that model.
+- Not done: `ServiceControl`, `WatchServices` and permissions. `StreamCamera`
+  still opens the camera inside the model's process (step 4).
+- Not measured yet: memory and start time per model process.
+
 ## Step 4: split the camera
 
 `Capture` in the camera service; `StreamCamera` in the model process calls it
@@ -85,7 +101,7 @@ camera on macOS, including the permission prompt.
 ## Step 5: finish
 
 A list of running services in Settings → Runtime
-(`apps/desktop/lib/features/settings/runtime_view.dart`) with state, model,
+(`desktop/lib/features/settings/runtime_view.dart`) with state, model,
 memory and Restart. Remove the TFLite trial run and shrink the in-process session
 caches. Rewrite [overview.md](overview.md) to describe the result.
 

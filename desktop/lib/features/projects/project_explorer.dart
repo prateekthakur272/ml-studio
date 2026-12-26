@@ -11,6 +11,9 @@ import '../../components/text.dart';
 import '../../theme/theme.dart';
 import '../files/file_view.dart' show fileTabPrefix;
 import '../models/model_list.dart' show formatBytes;
+import '../datasets/datasets_controller.dart';
+import '../evaluations/evaluation_list.dart' show headline;
+import '../evaluations/evaluations_controller.dart';
 import '../models/models_controller.dart';
 
 enum _ExplorerViewMode { project, files }
@@ -27,6 +30,12 @@ class ProjectExplorer extends StatefulWidget {
     required this.onOpenModel,
     required this.onOpenFile,
     required this.onImportModel,
+    this.datasets,
+    this.evaluations,
+    this.onOpenDataset,
+    this.onOpenRun,
+    this.onAddDataset,
+    this.onNewEvaluation,
   });
 
   final Project project;
@@ -39,6 +48,14 @@ class ProjectExplorer extends StatefulWidget {
   /// Opens a read-only view of a file that is not an imported model.
   final ValueChanged<String> onOpenFile;
   final VoidCallback? onImportModel;
+
+  /// Datasets and evaluation runs, shown beside the models when given.
+  final DatasetsController? datasets;
+  final EvaluationsController? evaluations;
+  final ValueChanged<Dataset>? onOpenDataset;
+  final ValueChanged<EvaluationRun>? onOpenRun;
+  final VoidCallback? onAddDataset;
+  final VoidCallback? onNewEvaluation;
 
   @override
   State<ProjectExplorer> createState() => _ProjectExplorerState();
@@ -53,6 +70,8 @@ class _ProjectExplorerState extends State<ProjectExplorer> {
   String _filter = '';
   bool _projectExpanded = true;
   bool _modelsExpanded = true;
+  bool _datasetsExpanded = true;
+  bool _runsExpanded = true;
 
   @override
   void initState() {
@@ -154,7 +173,16 @@ class _ProjectExplorerState extends State<ProjectExplorer> {
   }
 
   @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context) => ListenableBuilder(
+    listenable: Listenable.merge([
+      widget.models,
+      ?widget.datasets,
+      ?widget.evaluations,
+    ]),
+    builder: _build,
+  );
+
+  Widget _build(BuildContext context, Widget? _) {
     final pal = context.pal;
     final allModels =
         widget.models.modelsOf(widget.project.id) ?? const <ModelEntry>[];
@@ -401,7 +429,138 @@ class _ProjectExplorerState extends State<ProjectExplorer> {
                     : () => widget.onOpenModel(artifact),
               ),
         ],
+        ..._group(
+          context,
+          label: 'datasets',
+          icon: Icons.dataset_outlined,
+          expanded: _datasetsExpanded,
+          onToggle: () =>
+              setState(() => _datasetsExpanded = !_datasetsExpanded),
+          add: widget.onAddDataset,
+          addTooltip: 'Add dataset',
+          empty: 'No datasets — Add…',
+          rows: [
+            for (final d
+                in widget.datasets?.datasetsOf(widget.project.id) ??
+                    const <Dataset>[])
+              if (_matches(d.name))
+                _TreeRow(
+                  depth: 2,
+                  label: d.name,
+                  icon: Icons.table_chart_outlined,
+                  active: widget.activeTab == 'dataset:${d.id}',
+                  trailing: MonoText(
+                    _short(d.sampleCount),
+                    size: 10,
+                    color: pal.muted,
+                  ),
+                  onTap: () => widget.onOpenDataset?.call(d),
+                ),
+          ],
+          present: widget.datasets != null,
+        ),
+        ..._group(
+          context,
+          label: 'evaluations',
+          icon: Icons.bar_chart_rounded,
+          expanded: _runsExpanded,
+          onToggle: () => setState(() => _runsExpanded = !_runsExpanded),
+          add: widget.onNewEvaluation,
+          addTooltip: 'New evaluation',
+          empty: 'No runs — Evaluate…',
+          rows: [
+            for (final r
+                in widget.evaluations?.runsOf(widget.project.id) ??
+                    const <EvaluationRun>[])
+              if (_matches('${r.modelName} ${r.datasetName}'))
+                _TreeRow(
+                  depth: 2,
+                  label: '${r.modelName} on ${r.datasetName}',
+                  icon: switch (r.status) {
+                    'completed' => Icons.check_circle_outline_rounded,
+                    'running' => Icons.sync_rounded,
+                    _ => Icons.error_outline_rounded,
+                  },
+                  iconColor: switch (r.status) {
+                    'completed' => pal.ok,
+                    'running' => pal.accent,
+                    _ => pal.warn,
+                  },
+                  active: widget.activeTab == 'run:${r.id}',
+                  trailing: r.status == 'completed'
+                      ? MonoText(
+                          headline(r).replaceAll(RegExp(r'^\S+ '), ''),
+                          size: 10,
+                          color: pal.muted,
+                        )
+                      : null,
+                  onTap: r.status == 'completed'
+                      ? () => widget.onOpenRun?.call(r)
+                      : null,
+                ),
+          ],
+          present: widget.evaluations != null,
+        ),
       ],
+    ];
+  }
+
+  /// 1,234 as `1.2k`, so a count fits the narrow tree.
+  static String _short(int n) => n >= 10000
+      ? '${(n / 1000).round()}k'
+      : n >= 1000
+      ? '${(n / 1000).toStringAsFixed(1)}k'
+      : '$n';
+
+  /// A folder row with a count and a plus, and its rows (or a hint to add).
+  List<Widget> _group(
+    BuildContext context, {
+    required String label,
+    required IconData icon,
+    required bool expanded,
+    required VoidCallback onToggle,
+    required VoidCallback? add,
+    required String addTooltip,
+    required String empty,
+    required List<Widget> rows,
+    required bool present,
+  }) {
+    if (!present || (_filter.isNotEmpty && rows.isEmpty)) return const [];
+    return [
+      _TreeRow(
+        depth: 1,
+        label: label,
+        icon: expanded ? Icons.folder_open_rounded : Icons.folder_rounded,
+        hasChildren: true,
+        expanded: expanded,
+        active: false,
+        trailing: Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            if (rows.isNotEmpty) CountBadge(count: rows.length),
+            IconBtn(
+              icon: Icons.add_rounded,
+              tooltip: addTooltip,
+              size: 20,
+              iconSize: 13,
+              onClick: add,
+            ),
+          ],
+        ),
+        onTap: onToggle,
+      ),
+      if (expanded)
+        if (rows.isEmpty)
+          _TreeRow(
+            depth: 2,
+            label: empty,
+            icon: Icons.add_rounded,
+            muted: true,
+            active: false,
+            onTap: add,
+          )
+        else
+          ...rows,
     ];
   }
 

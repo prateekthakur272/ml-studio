@@ -151,6 +151,13 @@ jobs:
           cache-dependency-path: binder/go.sum
       - run: python scripts/dev.py setup
       - run: python scripts/dev.py package
+      # A one-megabyte model from the llama.cpp project, to check that the
+      # packaged runtime starts a language model's sandboxed process.
+      - name: Fetch a tiny language model
+        shell: bash
+        run: |
+          curl -sSL --fail -o "$RUNNER_TEMP/tiny.gguf" https://huggingface.co/ggml-org/models/resolve/main/tinyllamas/stories260K.gguf
+          echo "ML_STUDIO_TEST_GGUF=$RUNNER_TEMP/tiny.gguf" >> "$GITHUB_ENV"
       - name: Packaged binder and runtime work away from the repository
         run: uv run --project runtime python scripts/smoke_package.py
       # The same system tests, against the frozen runtime instead of the source.

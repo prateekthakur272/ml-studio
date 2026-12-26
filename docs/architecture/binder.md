@@ -1,8 +1,8 @@
 # Binder
 
-**Status: partly built** (step 2 of the [migration](migration.md): proxy,
-manifest with singleton services, supervision; no `per_key`, permissions or
-`ServiceManager` of its own yet). The binder is the only address the UI knows. It is a Go
+**Status: partly built** (steps 2 and 3 of the [migration](migration.md): proxy,
+manifest with `singleton` and `per_key` services, supervision, eviction and idle
+stopping; no permissions or `ServiceManager` of its own yet). The binder is the only address the UI knows. It is a Go
 program in `binder/` with four parts: registry, router, supervisor, permissions.
 It contains **no ML code** and does not interpret payloads.
 
@@ -69,9 +69,9 @@ may_call = ["mlstudio.runtime.v1.CameraService/Capture"]
 | `interfaces` | gRPC services this process implements. Each interface belongs to exactly one entry. | required |
 | `command` | Executable (relative to the manifest's folder) and its arguments. No shell. Any language. | required |
 | `instances` | `singleton` or `per_key` | required |
-| `key_field`, `key_kind` | Protobuf field number of the instance key in every request, and how to normalise it | required for `per_key` |
-| `max_instances` | Live processes allowed | 1 |
-| `idle_timeout` | Stop after this long with no calls | never |
+| `key_field` | Protobuf field number of the instance key (a string) in every request; the key is used as given. `key_kind` is not built | required for `per_key` |
+| `max_instances` | Live processes allowed, `per_key` only | 3 |
+| `idle_timeout` | Stop a `per_key` process after this long with no calls | 10m |
 | `start_timeout` | Time allowed to print the ready line | 30s |
 | `max_concurrent_calls` | Further calls get `RESOURCE_EXHAUSTED` | 16 |
 | `may_call` | Methods this service may call through the binder | none |
@@ -163,7 +163,7 @@ paths beyond that, payloads or stack traces.
 ## Observability
 
 - One JSON object per line: timestamp, severity, component, service, instance,
-  request id, code, message. Same shape as `runtime/worker/log.py` writes now.
+  request id, code, message. Same shape as `runtime/services/log.py` writes now.
 - The binder reads each service's stderr, tags it with the instance and forwards
   it on its own stderr, so the app's log panel keeps working.
 - `ServiceManager.WatchServices` streams state, instance key, process id, start

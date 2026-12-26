@@ -28,10 +28,16 @@ AppError _invalid(String message) => AppError(
 );
 
 class SqliteProjectRepository implements ProjectRepository {
-  SqliteProjectRepository(this._db, {DateTime Function()? clock})
-    : _clock = clock ?? DateTime.now;
+  SqliteProjectRepository(
+    this._db, {
+    DateTime Function()? clock,
+    this.databases,
+  }) : _clock = clock ?? DateTime.now;
 
   final Database _db;
+
+  /// Told when a project is removed, so it can close that project's database.
+  final ProjectDatabases? databases;
   final DateTime Function() _clock;
 
   static String sanitizeSubfolderName(String name) {
@@ -109,6 +115,58 @@ class SqliteProjectRepository implements ProjectRepository {
   }
 
   @override
+  Future<Project> register(String rootPath) async {
+    final root = p.normalize(rootPath);
+    Map<String, Object?> manifest;
+    try {
+      final decoded = jsonDecode(
+        await File(ProjectFolder.manifestPath(root)).readAsString(),
+      );
+      if (decoded is! Map<String, Object?>) throw const FormatException();
+      manifest = decoded;
+    } on Object {
+      throw _invalid('The project file in this folder cannot be read.');
+    }
+    final name = (manifest['name'] as String?)?.trim();
+    if (name == null || name.isEmpty || name.length > 120) {
+      throw _invalid('The project file in this folder has no valid name.');
+    }
+    DateTime? when(Object? text) =>
+        text is String ? DateTime.tryParse(text)?.toUtc() : null;
+    final now = _clock().toUtc();
+    final created = when(manifest['createdAt']) ?? now;
+    return _db.transaction((txn) async {
+      final byPath = await txn.query(
+        'projects',
+        where: 'root_path = ?',
+        whereArgs: [root],
+      );
+      if (byPath.isNotEmpty) return _project(byPath.single);
+      // A copy of a project keeps its id; the copy gets its own.
+      final wanted = manifest['id'];
+      final taken =
+          wanted is! String ||
+          wanted.isEmpty ||
+          (await txn.query(
+            'projects',
+            where: 'id = ?',
+            whereArgs: [wanted],
+          )).isNotEmpty;
+      final row = {
+        'id': taken ? newId() : wanted,
+        'name': name,
+        'root_path': root,
+        'created_at': created.millisecondsSinceEpoch,
+        'updated_at': now.millisecondsSinceEpoch,
+        'last_opened_at': now.millisecondsSinceEpoch,
+        'schema_version': schemaVersion,
+      };
+      await txn.insert('projects', row);
+      return _project(row);
+    });
+  }
+
+  @override
   Future<List<Project>> list() async {
     final rows = await _db.query(
       'projects',
@@ -132,6 +190,9 @@ class SqliteProjectRepository implements ProjectRepository {
 
   @override
   Future<void> delete(String id) async {
+    // Only the app's note of the project goes; its own database stays in its
+    // folder, so opening the folder again brings everything back.
+    await databases?.release(id);
     await _db.delete('projects', where: 'id = ?', whereArgs: [id]);
   }
 
@@ -145,10 +206,100 @@ class SqliteProjectRepository implements ProjectRepository {
   );
 }
 
-class SqliteTaskRepository implements TaskRepository {
-  SqliteTaskRepository(this._db);
+/// The databases inside project folders, opened when first needed.
+class ProjectDatabases {
+  ProjectDatabases(this.app, {this.databaseFactory});
 
-  final Database _db;
+  /// The app's own database, which still holds work not tied to a project.
+  final Database app;
+  final DatabaseFactory? databaseFactory;
+  final _open = <String, Future<Database>>{};
+
+  static const _legacyTables = [
+    'artifacts',
+    'models',
+    'tasks',
+    'datasets',
+    'evaluations',
+  ];
+
+  Future<Database> forProject(String projectId) =>
+      _open[projectId] ??= _openProject(projectId).catchError((Object e) {
+        _open.remove(projectId);
+        throw e;
+      });
+
+  Future<Database> _openProject(String projectId) async {
+    final rows = await app.query(
+      'projects',
+      columns: ['root_path'],
+      where: 'id = ?',
+      whereArgs: [projectId],
+    );
+    if (rows.isEmpty) throw _invalid('The project no longer exists.');
+    final root = rows.single['root_path']! as String;
+    if (!Directory(root).existsSync()) {
+      throw _invalid('The project folder "${p.basename(root)}" was not found.');
+    }
+    final directory = Directory(ProjectFolder.configDirPath(root));
+    await directory.create(recursive: true);
+    final path = p.join(directory.path, 'project.db');
+    final fresh = !File(path).existsSync();
+    final db = await openProjectDatabase(path, factory: databaseFactory);
+    if (fresh) await _moveLegacyRows(projectId, db);
+    return db;
+  }
+
+  /// Earlier versions kept a project's data in the app's database. Move it
+  /// into the project's own, once.
+  Future<void> _moveLegacyRows(String projectId, Database db) async {
+    try {
+      for (final table in _legacyTables) {
+        final rows = await app.query(
+          table,
+          where: 'project_id = ?',
+          whereArgs: [projectId],
+        );
+        if (rows.isEmpty) continue;
+        await db.transaction((txn) async {
+          for (final row in rows) {
+            await txn.insert(
+              table,
+              row,
+              conflictAlgorithm: ConflictAlgorithm.ignore,
+            );
+          }
+        });
+        await app.delete(
+          table,
+          where: 'project_id = ?',
+          whereArgs: [projectId],
+        );
+      }
+    } on DatabaseException {
+      // Leave what could not be moved where it is; nothing is lost.
+    }
+  }
+
+  Future<void> release(String projectId) async {
+    final open = _open.remove(projectId);
+    if (open != null) await (await open).close();
+  }
+
+  Future<void> close() async {
+    for (final id in [..._open.keys]) {
+      await release(id);
+    }
+  }
+}
+
+class SqliteTaskRepository implements TaskRepository {
+  SqliteTaskRepository(this._dbs);
+
+  final ProjectDatabases _dbs;
+
+  Future<Database> _of(String? projectId) =>
+      projectId == null ? Future.value(_dbs.app) : _dbs.forProject(projectId);
 
   @override
   Future<void> save(TaskRecord task) async {
@@ -164,7 +315,8 @@ class SqliteTaskRepository implements TaskRepository {
       'updated_at': task.updatedAt.toUtc().millisecondsSinceEpoch,
       'error_json': error,
     };
-    await _db.transaction((txn) async {
+    final db = await _of(task.projectId);
+    await db.transaction((txn) async {
       final updated = await txn.update(
         'tasks',
         row,
@@ -176,9 +328,12 @@ class SqliteTaskRepository implements TaskRepository {
   }
 
   @override
-  Future<List<TaskRecord>> recent({int limit = 50}) async {
-    final rows = await _db.query(
+  Future<List<TaskRecord>> recent({String? projectId, int limit = 50}) async {
+    final db = await _of(projectId);
+    final rows = await db.query(
       'tasks',
+      // The app's database may still hold tasks of projects not moved yet.
+      where: projectId == null ? 'project_id IS NULL' : null,
       orderBy: 'created_at DESC',
       limit: limit,
     );
@@ -186,7 +341,7 @@ class SqliteTaskRepository implements TaskRepository {
       for (final row in rows)
         TaskRecord(
           id: row['id']! as String,
-          projectId: row['project_id'] as String?,
+          projectId: projectId,
           taskType: row['task_type']! as String,
           status: TaskStatus.values.byName(row['status']! as String),
           workerId: row['worker_id'] as String?,
@@ -199,33 +354,37 @@ class SqliteTaskRepository implements TaskRepository {
   }
 
   @override
-  Future<int> interruptUnfinished() {
+  Future<int> interruptUnfinished({String? projectId}) async {
     final unfinished = TaskStatus.values.where((s) => !s.isTerminal).toList();
-    return _db.update(
+    final db = await _of(projectId);
+    return db.update(
       'tasks',
       {
         'status': TaskStatus.interrupted.name,
         'updated_at': DateTime.now().toUtc().millisecondsSinceEpoch,
       },
-      where: 'status IN (${List.filled(unfinished.length, '?').join(',')})',
+      where:
+          '${projectId == null ? 'project_id IS NULL AND ' : ''}'
+          'status IN (${List.filled(unfinished.length, '?').join(',')})',
       whereArgs: [for (final status in unfinished) status.name],
     );
   }
 }
 
 class SqliteArtifactRepository implements ArtifactRepository {
-  SqliteArtifactRepository(this._db);
+  SqliteArtifactRepository(this._dbs);
 
-  final Database _db;
+  final ProjectDatabases _dbs;
 
   @override
   Future<void> add(Artifact artifact, ModelRecord model) async {
+    final db = await _dbs.forProject(artifact.projectId);
     // One transaction, so an artifact never exists without its model.
-    await _db.transaction((txn) async {
+    await db.transaction((txn) async {
       final existing = await txn.query(
         'artifacts',
-        where: 'project_id = ? AND uri = ?',
-        whereArgs: [artifact.projectId, artifact.uri],
+        where: 'uri = ?',
+        whereArgs: [artifact.uri],
       );
       if (existing.isNotEmpty) {
         throw _invalid('This file is already in the project.');
@@ -261,14 +420,12 @@ class SqliteArtifactRepository implements ArtifactRepository {
 
   @override
   Future<List<(Artifact, ModelRecord)>> list(String projectId) async {
-    final rows = await _db.rawQuery(
-      '''
+    final db = await _dbs.forProject(projectId);
+    final rows = await db.rawQuery('''
       SELECT a.*, m.id AS model_id, m.name, m.framework, m.framework_version,
              m.support_level, m.metadata_json
       FROM artifacts a JOIN models m ON m.artifact_id = a.id
-      WHERE a.project_id = ? ORDER BY a.created_at, a.display_name''',
-      [projectId],
-    );
+      ORDER BY a.created_at, a.display_name''');
     final result = <(Artifact, ModelRecord)>[];
     for (final row in rows) {
       final uri = row['uri']! as String;
@@ -305,7 +462,136 @@ class SqliteArtifactRepository implements ArtifactRepository {
   }
 
   @override
-  Future<void> remove(String artifactId) async {
-    await _db.delete('artifacts', where: 'id = ?', whereArgs: [artifactId]);
+  Future<void> remove(String projectId, String artifactId) async {
+    final db = await _dbs.forProject(projectId);
+    await db.delete('artifacts', where: 'id = ?', whereArgs: [artifactId]);
+  }
+}
+
+class SqliteDatasetRepository implements DatasetRepository {
+  SqliteDatasetRepository(this._dbs);
+
+  final ProjectDatabases _dbs;
+
+  @override
+  Future<void> save(Dataset d) async {
+    final db = await _dbs.forProject(d.projectId);
+    await db.transaction((txn) async {
+      final taken = await txn.query(
+        'datasets',
+        columns: ['id'],
+        where: 'path = ? AND id != ?',
+        whereArgs: [d.path, d.id],
+      );
+      if (taken.isNotEmpty) {
+        throw AppError(
+          ErrorCode.invalidRequest,
+          'This dataset is already in the project.',
+          component: 'datasets',
+        );
+      }
+      final row = {
+        'id': d.id,
+        'project_id': d.projectId,
+        'name': d.name,
+        'path': d.path,
+        'format': d.format,
+        'task': d.task,
+        'sample_count': d.sampleCount,
+        'class_count': d.classCount,
+        'fingerprint': d.fingerprint,
+        'split_json': d.splitJson,
+        'created_at': d.createdAt.millisecondsSinceEpoch,
+      };
+      final updated = await txn.update(
+        'datasets',
+        row,
+        where: 'id = ?',
+        whereArgs: [d.id],
+      );
+      if (updated == 0) await txn.insert('datasets', row);
+    });
+  }
+
+  @override
+  Future<List<Dataset>> list(String projectId) async {
+    final db = await _dbs.forProject(projectId);
+    final rows = await db.query('datasets', orderBy: 'created_at');
+    return [
+      for (final r in rows)
+        Dataset(
+          id: r['id'] as String,
+          projectId: projectId,
+          name: r['name'] as String,
+          path: r['path'] as String,
+          format: r['format'] as String,
+          task: r['task'] as String,
+          sampleCount: r['sample_count'] as int,
+          classCount: r['class_count'] as int,
+          fingerprint: r['fingerprint'] as String,
+          splitJson: r['split_json'] as String?,
+          createdAt: _time(r['created_at']),
+        ),
+    ];
+  }
+
+  @override
+  Future<void> remove(String projectId, String datasetId) async {
+    final db = await _dbs.forProject(projectId);
+    await db.delete('datasets', where: 'id = ?', whereArgs: [datasetId]);
+  }
+}
+
+class SqliteEvaluationRepository implements EvaluationRepository {
+  SqliteEvaluationRepository(this._dbs);
+
+  final ProjectDatabases _dbs;
+
+  @override
+  Future<void> save(EvaluationRun r) async {
+    final db = await _dbs.forProject(r.projectId);
+    await db.insert('evaluations', {
+      'id': r.id,
+      'project_id': r.projectId,
+      'model_name': r.modelName,
+      'dataset_id': r.datasetId,
+      'dataset_name': r.datasetName,
+      'task': r.task,
+      'split': r.split,
+      'status': r.status,
+      'result_path': r.resultPath,
+      'metrics_json': r.metricsJson,
+      'error': r.error,
+      'created_at': r.createdAt.millisecondsSinceEpoch,
+    }, conflictAlgorithm: ConflictAlgorithm.replace);
+  }
+
+  @override
+  Future<List<EvaluationRun>> list(String projectId) async {
+    final db = await _dbs.forProject(projectId);
+    final rows = await db.query('evaluations', orderBy: 'created_at DESC');
+    return [
+      for (final r in rows)
+        EvaluationRun(
+          id: r['id'] as String,
+          projectId: projectId,
+          modelName: r['model_name'] as String,
+          datasetId: r['dataset_id'] as String,
+          datasetName: r['dataset_name'] as String,
+          task: r['task'] as String,
+          split: r['split'] as String,
+          status: r['status'] as String,
+          resultPath: r['result_path'] as String,
+          metricsJson: r['metrics_json'] as String?,
+          error: r['error'] as String?,
+          createdAt: _time(r['created_at']),
+        ),
+    ];
+  }
+
+  @override
+  Future<void> remove(String projectId, String runId) async {
+    final db = await _dbs.forProject(projectId);
+    await db.delete('evaluations', where: 'id = ?', whereArgs: [runId]);
   }
 }

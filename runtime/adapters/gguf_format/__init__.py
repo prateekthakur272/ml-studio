@@ -73,7 +73,12 @@ class GgufAdapter:
     id = "gguf"
     display_name = "GGUF"
     extensions = (".gguf",)
-    supports_inference = False
+
+    @property
+    def supports_inference(self) -> bool:
+        from adapters import llm
+
+        return llm.available()
 
     def available(self) -> tuple[bool, str | None]:
         try:
@@ -94,6 +99,35 @@ class GgufAdapter:
             warnings=_warnings(info),
             partial=bool(info.unknown_types),
         )
+
+    def _header(self, path: str) -> dict[str, Any]:
+        """What the playground shows about a model, from its header alone."""
+        info = _file(path)
+        meta = dict(info.metadata)
+        arch = info.architecture
+        context = meta.get(f"{arch}.context_length")
+        return {
+            "architecture": arch,
+            "name": info.model_name,
+            "context_length": context if type(context) is int else None,
+            "layers": meta.get(f"{arch}.block_count"),
+            "embedding_size": meta.get(f"{arch}.embedding_length"),
+            "has_chat_template": "tokenizer.chat_template" in meta,
+            "quantization": meta.get("general.file_type"),
+        }
+
+    def describe_model(self, path: str) -> dict[str, Any]:
+        from adapters import llm
+
+        return llm.describe(path, self._header(path))
+
+    def run_inference(self, path, mode, options_json, image, provider) -> dict[str, Any]:
+        raise AdapterError("INVALID_REQUEST", "Language models are used through chat.")
+
+    def generate(self, path: str, request_json: str, stop):
+        from adapters import llm
+
+        yield from llm.generate(path, request_json, self._header(path)["context_length"], stop)
 
     def convert(self, path: str) -> tuple[dict[str, Any], int]:
         info = _file(path)

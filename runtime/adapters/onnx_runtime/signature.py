@@ -122,6 +122,13 @@ def describe(path: str, provider: str = "", cache: SessionCache | None = None) -
     image = _image_block(inputs)
     text = _text_block(inputs, folder)
     found = find_labels_file(folder)
+    from adapters.onnx_runtime import detection
+
+    class_names = (
+        (found[1] if found else None)
+        or detection.declared(loaded.session).names
+        or config_labels(folder)
+    )
     warnings = list(loaded.notes)
     for meta in inputs:
         if meta["shape"] is None:
@@ -144,5 +151,8 @@ def describe(path: str, provider: str = "", cache: SessionCache | None = None) -
             "camera": image is not None and feature_available("camera"),
             "tensors": True,
         },
+        "class_names": class_names,
+        # Its metadata says so (Ultralytics exports); others are chosen by hand.
+        "detector": detection.declared(loaded.session).detector,
         "warnings": warnings,
     }

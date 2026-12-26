@@ -9,7 +9,8 @@
 | [ipc.md](ipc.md) | Interfaces and the mapping from today's protocol | target design (proposed) |
 | [migration.md](migration.md) | Steps, acceptance checks, risks | plan, not started |
 | [formats.md](formats.md) | Model format adapters | current |
-| [playground.md](playground.md) | Running models | current |
+| [playground.md](playground.md) | Running models, including chat with language models | current |
+| [datasets.md](datasets.md) | Datasets, evaluation and training | datasets and evaluation built, training proposed |
 
 The rest of this page describes what is built **today**.
 
@@ -17,7 +18,7 @@ The rest of this page describes what is built **today**.
 
 ```text
 contracts/            proto and JSON schemas: all the components share
-desktop/              the Flutter app: UI, controllers, SQLite repositories
+desktop/              the Flutter app: UI, controllers, SQLite repositories (the app's list of projects; each project has its own database in its folder)
   packages/           ipc_client (process manager, typed client), domain, graph_view
   scripts/            developer tasks, icon generator
 binder/               Go: starts the runtime from its manifest and proxies every call
@@ -78,8 +79,9 @@ is `features/models/` (graph viewer and tensor browser) and
 
 ## Known limitations
 
-- PyTorch, SafeTensors, GGUF and NumPy files cannot be run, only browsed.
-  TorchScript graphs are not shown.
+- PyTorch, SafeTensors and NumPy files cannot be run, only browsed (a whole
+  pickled PyTorch model can be converted to ONNX first). GGUF files can be
+  chatted with. TorchScript graphs are not shown.
 - A hostile or unusual `.tflite` model can still crash the worker (the UI
   survives and the worker can be restarted).
 - Playground tasks without built-in decoding: object-detection boxes,

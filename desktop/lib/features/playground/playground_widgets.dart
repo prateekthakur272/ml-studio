@@ -66,6 +66,84 @@ class PanelSection extends StatelessWidget {
   );
 }
 
+/// A group of controls that shows one line about its settings until opened.
+/// Starts open when [openAtStart] is true, as when something needs attention.
+class FoldSection extends StatefulWidget {
+  const FoldSection(
+    this.title, {
+    super.key,
+    required this.summary,
+    required this.children,
+    this.openAtStart = false,
+  });
+
+  final String title;
+
+  /// What the controls are set to, in a few words.
+  final String summary;
+  final List<Widget> children;
+  final bool openAtStart;
+
+  @override
+  State<FoldSection> createState() => _FoldSectionState();
+}
+
+class _FoldSectionState extends State<FoldSection> {
+  late bool _open = widget.openAtStart;
+
+  @override
+  Widget build(BuildContext context) {
+    final p = context.pal;
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(12, 12, 12, 2),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          InkWell(
+            key: ValueKey('fold-${widget.title}'),
+            onTap: () => setState(() => _open = !_open),
+            borderRadius: BorderRadius.circular(6),
+            child: Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+              child: Row(
+                children: [
+                  Icon(
+                    _open
+                        ? Icons.expand_more_rounded
+                        : Icons.chevron_right_rounded,
+                    size: 16,
+                    color: p.muted,
+                  ),
+                  const SizedBox(width: 4),
+                  T(
+                    widget.title,
+                    size: 10.5,
+                    weight: FontWeight.w700,
+                    color: p.muted,
+                    letterSpacing: 0.7,
+                  ),
+                  if (!_open) ...[
+                    const SizedBox(width: 10),
+                    Expanded(
+                      child: T(
+                        widget.summary,
+                        size: 11.5,
+                        color: p.muted,
+                        maxLines: 1,
+                      ),
+                    ),
+                  ],
+                ],
+              ),
+            ),
+          ),
+          if (_open) ...[const SizedBox(height: 6), ...widget.children],
+        ],
+      ),
+    );
+  }
+}
+
 /// A label above a control.
 class Labeled extends StatelessWidget {
   const Labeled(this.label, this.child, {super.key, this.hint});

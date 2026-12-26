@@ -1,0 +1,53 @@
+syntax = "proto3";
+
+package mlstudio.runtime.v1;
+
+// Read-only access to a dataset on disk (docs/architecture/datasets.md).
+// Payloads are JSON described there. `options_json` is
+// {"split": {"train", "val", "test", "seed"}?, "target": column?}.
+service DatasetService {
+  rpc DescribeDataset(DescribeDatasetRequest) returns (DescribeDatasetResponse);
+  rpc ListSamples(ListSamplesRequest) returns (ListSamplesResponse);
+  rpc ReadSample(ReadSampleRequest) returns (ReadSampleResponse);
+}
+
+message DescribeDatasetRequest {
+  string request_id = 1;
+  // Absolute path of the dataset folder, or of its COCO or CSV file.
+  string path = 2;
+  string options_json = 3;
+  // Read the files again rather than use what was read before.
+  bool refresh = 4;
+}
+
+message DescribeDatasetResponse {
+  string description_json = 1;
+}
+
+message ListSamplesRequest {
+  string request_id = 1;
+  string path = 2;
+  string options_json = 3;
+  string split = 4;                // empty for every split
+  optional int32 class_index = 5;  // unset for every class
+  bool problems_only = 6;
+  uint32 offset = 7;
+  uint32 limit = 8;  // at most 200
+}
+
+message ListSamplesResponse {
+  string page_json = 1;
+}
+
+message ReadSampleRequest {
+  string request_id = 1;
+  string path = 2;
+  string options_json = 3;
+  uint32 sample_id = 4;
+  uint32 max_side = 5;  // the longest side of the returned picture
+}
+
+message ReadSampleResponse {
+  bytes image = 1;  // JPEG; empty for a row without a picture
+  string sample_json = 2;
+}

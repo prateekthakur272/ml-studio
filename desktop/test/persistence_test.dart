@@ -41,6 +41,34 @@ void main() {
     expect(stored.createdAt.isUtc, isTrue);
   });
 
+  test('a project folder the database lost is registered again', () async {
+    final first = await SqliteProjectRepository(db)
+        .create(name: 'Vision', rootPath: directory.path);
+    final fresh = Directory.systemTemp.createTempSync('mlsdb2');
+    addTearDown(() => fresh.deleteSync(recursive: true));
+    final other = await openMetadataDatabase('${fresh.path}/m.db');
+    addTearDown(other.close);
+    final repository = SqliteProjectRepository(other);
+
+    final registered = await repository.register(first.rootPath);
+    expect((registered.id, registered.name), (first.id, 'Vision'));
+    // Again, and from a database that already has that id elsewhere.
+    expect((await repository.register(first.rootPath)).id, first.id);
+    final copy = Directory('${directory.path}/Copy')..createSync();
+    await Directory('${copy.path}/.mlstudio').create();
+    File(ProjectFolder.manifestPath(copy.path)).writeAsStringSync(
+      File(ProjectFolder.manifestPath(first.rootPath)).readAsStringSync(),
+    );
+    final copied = await repository.register(copy.path);
+    expect(copied.id, isNot(first.id));
+    expect((await repository.list()).length, 2);
+
+    final broken = Directory('${directory.path}/Broken')..createSync();
+    await Directory('${broken.path}/.mlstudio').create();
+    File(ProjectFolder.manifestPath(broken.path)).writeAsStringSync('nope');
+    expect(repository.register(broken.path), throwsA(isA<AppError>()));
+  });
+
   test('rejects blank names, missing and duplicate folders', () async {
     final repository = SqliteProjectRepository(db);
     final invalid = throwsA(isA<AppError>());
@@ -103,35 +131,102 @@ void main() {
     },
   );
 
-  test('deleting removes metadata but not files', () async {
-    final repository = SqliteProjectRepository(db);
+  test('deleting forgets the project but keeps its files and data', () async {
+    final databases = ProjectDatabases(db);
+    final repository = SqliteProjectRepository(db, databases: databases);
     final project = await repository.create(
       name: 'a',
       rootPath: directory.path,
     );
     final file = File('${project.rootPath}/model.bin')..writeAsStringSync('x');
-    final tasks = SqliteTaskRepository(db);
+    final tasks = SqliteTaskRepository(databases);
     await tasks.save(task(TaskStatus.completed, projectId: project.id));
     await repository.delete(project.id);
     expect(await repository.list(), isEmpty);
-    expect(await tasks.recent(), isEmpty);
     expect(file.existsSync(), isTrue);
     expect(
       File(ProjectFolder.manifestPath(project.rootPath)).existsSync(),
       isTrue,
     );
+    // Opening the folder again brings its data back, from the folder alone.
+    final again = await repository.register(project.rootPath);
+    final back = await tasks.recent(projectId: again.id);
+    expect(back.single.id, 't-completed');
   });
 
-  test('foreign keys are enforced', () async {
-    await expectLater(
-      SqliteTaskRepository(db)
-          .save(task(TaskStatus.running, projectId: 'missing')),
-      throwsA(isA<DatabaseException>()),
+  test('a project keeps its data in its own folder', () async {
+    final databases = ProjectDatabases(db);
+    final repository = SqliteProjectRepository(db, databases: databases);
+    final project = await repository.create(
+      name: 'Vision',
+      rootPath: directory.path,
     );
+    final datasets = SqliteDatasetRepository(databases);
+    await datasets.save(
+      Dataset(
+        id: 'd',
+        projectId: project.id,
+        name: 'pets',
+        path: '/data/pets',
+        format: 'folders',
+        task: 'classification',
+        sampleCount: 2,
+        classCount: 2,
+        fingerprint: 'f',
+        createdAt: DateTime.utc(2026),
+      ),
+    );
+    expect(
+      File('${project.rootPath}/.mlstudio/project.db').existsSync(),
+      isTrue,
+    );
+    await databases.close();
+
+    // A brand new app database, as after losing the app's data.
+    final fresh = Directory.systemTemp.createTempSync('mlsdb3');
+    addTearDown(() => fresh.deleteSync(recursive: true));
+    final other = await openMetadataDatabase('${fresh.path}/m.db');
+    addTearDown(other.close);
+    final otherDatabases = ProjectDatabases(other);
+    final registered = await SqliteProjectRepository(
+      other,
+      databases: otherDatabases,
+    ).register(project.rootPath);
+    final found = await SqliteDatasetRepository(otherDatabases)
+        .list(registered.id);
+    expect(found.single.name, 'pets');
+    expect(found.single.projectId, registered.id);
+    await otherDatabases.close();
   });
 
-  test('unfinished tasks are interrupted on startup', () async {
-    final tasks = SqliteTaskRepository(db);
+  test(
+    'data an older version kept in the app database moves to the project',
+    () async {
+      final repository = SqliteProjectRepository(db);
+      final project = await repository.create(
+        name: 'Old',
+        rootPath: directory.path,
+      );
+      // How the app stored a task before projects had their own database.
+      await db.insert('tasks', {
+        'id': 'old-task',
+        'project_id': project.id,
+        'task_type': 'x',
+        'status': 'completed',
+        'created_at': 1,
+        'updated_at': 1,
+      });
+      final databases = ProjectDatabases(db);
+      final tasks = SqliteTaskRepository(databases);
+      expect((await tasks.recent(projectId: project.id)).single.id, 'old-task');
+      expect(await db.query('tasks'), isEmpty);
+      await databases.close();
+    },
+  );
+
+  test('unfinished tasks are interrupted when first loaded', () async {
+    final databases = ProjectDatabases(db);
+    final tasks = SqliteTaskRepository(databases);
     await tasks.save(task(TaskStatus.running));
     await tasks.save(task(TaskStatus.completed));
     expect(await tasks.interruptUnfinished(), 1);

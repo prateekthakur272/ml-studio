@@ -12,11 +12,15 @@ class ModelTab extends StatelessWidget {
     required this.models,
     required this.artifactId,
     required this.onOpenPlayground,
+    this.onEvaluate,
   });
 
   final ModelsController models;
   final String artifactId;
   final VoidCallback onOpenPlayground;
+
+  /// Starts an evaluation of this model; the button is hidden when null.
+  final VoidCallback? onEvaluate;
 
   @override
   Widget build(BuildContext context) {
@@ -39,6 +43,7 @@ class ModelTab extends StatelessWidget {
           controller: viewer,
           onOpenPlayground: onOpenPlayground,
           playgroundReason: blocked,
+          onEvaluate: onEvaluate,
         );
       },
     );

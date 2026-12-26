@@ -6,11 +6,14 @@ requires-python = ">=3.11,<3.14"
 dependencies = [
     "ai-edge-litert>=2.4.1",
     "grpcio",
+    "llama-cpp-python",
     "onnx>=1.23.2",
     "onnxruntime>=1.32.0",
     "opencv-python-headless>=5.1.0.95",
     "pillow>=13.0.0",
     "protobuf",
+    "pycocotools>=2.0.11",
+    "pyyaml>=6.0.5",
     "tokenizers>=1.0.0",
 ]
 
@@ -26,6 +29,24 @@ dev = [
 
 [tool.uv]
 package = false
+
+# PyPI carries only the source of llama-cpp-python, which needs a compiler. The
+# project publishes prebuilt wheels on its own index: Metal on macOS, CPU elsewhere.
+[[tool.uv.index]]
+name = "llama-metal"
+url = "https://abetlen.github.io/llama-cpp-python/whl/metal"
+explicit = true
+
+[[tool.uv.index]]
+name = "llama-cpu"
+url = "https://abetlen.github.io/llama-cpp-python/whl/cpu"
+explicit = true
+
+[tool.uv.sources]
+llama-cpp-python = [
+    { index = "llama-metal", marker = "sys_platform == 'darwin'" },
+    { index = "llama-cpu", marker = "sys_platform != 'darwin'" },
+]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]

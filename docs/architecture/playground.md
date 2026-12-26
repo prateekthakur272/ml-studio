@@ -231,3 +231,81 @@ is released when the call ends, whether by cancel, error or worker shutdown.
   `ARTIFACT_CORRUPT` ("This model refers to files outside its folder").
 - Model files are never modified. Inputs are never written to disk.
 - Images are decoded with Pillow with its decompression-bomb guard on.
+
+## Detection
+
+For image and camera modes, any detector whose outputs match a known layout:
+
+| Layout | Outputs |
+|--------|---------|
+| `separate` | boxes `[N, 4]`, scores `[N]` or `[N, classes]`, optionally labels |
+| `combined` | one output, per candidate: 4 box values, a score per class |
+| `objectness` | one output: 4 box values, objectness, class scores |
+| `rows6` | one output: corners, score, class |
+
+`separate` is recognised by output names (`box`, `score`/`logit`, `label`). A
+single output is read as boxes when the model's metadata says `task = detect`,
+or the request says so. Options:
+
+```json
+{"task": "auto|detection|classification",
+ "detection": {"layout": "auto", "box_format": "auto|xyxy|cxcywh|yxyx",
+               "confidence": 0.25, "overlap": 0.45}}
+```
+
+Coordinates up to 1.5 are read as fractions of the model input, larger ones as
+its pixels, and mapped back through the chosen resize. Class names come from
+`labels`, `labels.txt` or the model's metadata. When the metadata also records a
+`stride` (Ultralytics exports), preprocessing is fixed to letterbox, 0..1, RGB.
+
+`detection` also takes `max_boxes` (1 to 300, default 100), `agnostic` (overlaps
+count across classes), `classes` (a list of class numbers to keep) and `raw`.
+With `raw: true` the worker sends every candidate above `confidence` (at most
+1500, best first) with overlaps **not** removed, and the prediction says
+`"raw": true`. The playground always asks this way with the lowest threshold
+(0.01) and chooses the boxes itself (`detection_settings.dart`): the confidence
+threshold, the NMS overlap limit, class-agnostic overlaps, the class filter and
+the maximum count. A change shows at once, and on the camera from the next frame,
+without running the model again. Greedy suppression is exact here: a box is kept
+unless a better kept box overlaps it, so raising the threshold afterwards gives
+the same boxes as suppressing at that threshold. Evaluation uses the worker's
+own suppression.
+
+The prediction is `{"output", "kind": "detection", "top_k": [], "image_size":
+[w, h], "boxes": [{"index", "label", "score", "box": [x1, y1, x2, y2]}]}`, with
+corners as fractions of the original image. Scores outside 0..1 are passed
+through a sigmoid; a softmax with a "no object" class is not handled.
+Segmentation and pose outputs are not decoded.
+
+## Chat (language models, GGUF)
+
+A GGUF file with `llama-cpp-python` installed opens a chat instead of the run
+panels. `DescribeModel` returns a signature with `suggested_mode: "chat"`,
+`capabilities.chat` and an `llm` block (`architecture`, `context_length`,
+`layers`, `embedding_size`, `has_chat_template`), read from the file header
+without loading it. The worker advertises `inference.llm`.
+
+`InferenceService.Generate(path, request_json)` streams events:
+
+```json
+{"mode": "chat", "messages": [{"role": "user", "content": "Hi"}],
+ "max_tokens": 512, "temperature": 0.7, "top_p": 0.95, "top_k": 40,
+ "seed": null, "stop": [], "n_ctx": 4096, "gpu": true}
+```
+
+`mode` is `completion` with a `prompt` for a base model. The events are
+`{"event": "token", "text"}` and, last, `{"event": "done", "stats": {"tokens",
+"finish_reason": "stop|length|cancelled", "first_token_ms", "tokens_per_second",
+"context_used"}}`. Cancelling the call stops the model.
+
+The model runs in **its own process** (`adapters/llm/worker.py`, started by the
+runtime) and is confined by `services/sandbox.py`: no network, no writes, reads
+only its own files and the model. Loading a damaged file can crash that process
+and nothing else. One model is kept loaded; asking for another replaces it. A
+built runtime starts the same executable with `--llm-worker`. The sandbox keeps
+macOS system services, which llama.cpp needs even on the CPU. It does not exist
+on Windows, and on Linux it needs `bubblewrap`.
+
+Limits: GGUF only; one conversation at a time; no tool use, images or
+embeddings; an answer that outgrows the context fails with an error, not a
+truncation; and the chat template in the file is applied by llama.cpp.

@@ -118,6 +118,23 @@ class FakeModelBackend implements ModelBackend {
 
   @override
   TensorDataSource tensors(String path) => source;
+
+  /// Consented conversions, and what each one gives back.
+  final converted = <(String, String)>[];
+  List<int>? convertedShape;
+  Future<String> Function()? onConvert;
+
+  @override
+  Future<String> convertToOnnx(
+    String source,
+    String outputDir, {
+    List<int>? inputShape,
+    Future<void>? cancelWhen,
+  }) async {
+    converted.add((source, outputDir));
+    convertedShape = inputShape;
+    return onConvert!();
+  }
 }
 
 ArtifactInspection inspectionOf(

@@ -26,6 +26,8 @@ abstract final class Cmd {
   static const projectOpenFolder = 'project.openFolder';
   static const projectClose = 'project.close';
   static const modelImport = 'model.import';
+  static const datasetAdd = 'dataset.add';
+  static const evaluationNew = 'evaluation.new';
   static const tabClose = 'tab.close';
 
   static const toggleExplorer = 'view.toggleExplorer';
@@ -232,6 +234,20 @@ final List<CommandSpec> kCommandSpecs = [
   ),
   CommandSpec(Cmd.themeDark, 'Theme: Dark', 'View', Icons.dark_mode_rounded),
   CommandSpec(Cmd.themeLight, 'Theme: Light', 'View', Icons.light_mode_rounded),
+  CommandSpec(
+    Cmd.datasetAdd,
+    'Add Dataset…',
+    'File',
+    Icons.dataset_outlined,
+    subtitle: 'COCO, YOLO, Pascal VOC, class folders or CSV',
+  ),
+  CommandSpec(
+    Cmd.evaluationNew,
+    'New Evaluation…',
+    'Runtime',
+    Icons.bar_chart_rounded,
+    subtitle: 'Score a model on a dataset',
+  ),
   CommandSpec(
     Cmd.playgroundOpen,
     'Open in Playground',

@@ -38,11 +38,20 @@ void main() {
 
     final log = LogStore();
     final worker = WorkerManager(config, onLog: log.add);
-    final projects = ProjectsController(SqliteProjectRepository(db), log);
-    final tasks = TasksController(SqliteTaskRepository(db), worker, log);
-    final models = ModelsController(SqliteArtifactRepository(db), worker, log);
+    final databases = ProjectDatabases(db);
+    final projects = ProjectsController(
+      SqliteProjectRepository(db, databases: databases),
+      log,
+    );
+    final tasks = TasksController(SqliteTaskRepository(databases), worker, log);
+    final models = ModelsController(
+      SqliteArtifactRepository(databases),
+      worker,
+      log,
+    );
     addTearDown(() async {
       await worker.dispose();
+      await databases.close();
       await db.close();
       directory.deleteSync(recursive: true);
     });
@@ -98,7 +107,12 @@ void main() {
     }
 
     await tap(find.text('New project'));
-    await tester.enterText(find.byType(TextField), 'End to end');
+    await tester.enterText(
+      find
+          .descendant(of: find.byType(Dialog), matching: find.byType(TextField))
+          .first,
+      'End to end',
+    );
     await tap(find.text('Choose folder'));
     await tap(find.text('Create'));
     await importModel('tiny_cnn.onnx');

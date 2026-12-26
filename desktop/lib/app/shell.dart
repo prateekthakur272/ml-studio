@@ -8,11 +8,19 @@ import 'package:path/path.dart' as p;
 import '../components/buttons.dart';
 import '../components/dot_pattern.dart';
 import '../components/inspector.dart';
+import '../components/layout.dart' show ModalScaffold;
 import '../components/modifiers.dart';
 import '../components/text.dart';
 import '../core/log.dart';
 import '../core/storage/preferences.dart';
 import '../core/persistence/project_folder.dart';
+import '../features/datasets/dataset_list.dart';
+import '../features/datasets/dataset_view.dart';
+import '../features/datasets/datasets_controller.dart';
+import '../features/evaluations/evaluation_dialog.dart';
+import '../features/evaluations/evaluation_list.dart';
+import '../features/evaluations/evaluation_view.dart';
+import '../features/evaluations/evaluations_controller.dart';
 import '../features/files/file_view.dart';
 import '../features/models/import_flow.dart';
 import '../features/models/inspector_widgets.dart';
@@ -21,6 +29,9 @@ import '../features/models/model_list.dart';
 import '../features/models/model_tab.dart';
 import '../features/models/models_controller.dart';
 import '../features/models/node_inspector.dart';
+import '../features/playground/settings_store.dart';
+import '../features/playground/chat_controller.dart';
+import '../features/playground/chat_view.dart';
 import '../features/playground/playground_backend.dart';
 import '../features/playground/playground_controller.dart';
 import '../features/playground/playground_view.dart';
@@ -54,7 +65,12 @@ class WorkspaceShell extends StatefulWidget {
     required this.pickModelFile,
     required this.themeController,
     required this.windowController,
+    this.datasets,
+    this.evaluations,
   });
+
+  final DatasetsController? datasets;
+  final EvaluationsController? evaluations;
 
   final Project project;
   final ProjectsController projects;
@@ -85,6 +101,8 @@ class _WorkspaceShellState extends State<WorkspaceShell> {
   Project get _project => widget.project;
   ProjectsController get _projects => widget.projects;
   ModelsController get _models => widget.models;
+  DatasetsController? get _datasets => widget.datasets;
+  EvaluationsController? get _evaluations => widget.evaluations;
   bool get _isMacDesktop => !kIsWeb && Platform.isMacOS;
 
   late final Preferences _prefs;
@@ -94,6 +112,9 @@ class _WorkspaceShellState extends State<WorkspaceShell> {
 
   /// One controller per open Playground tab, by artifact id.
   final Map<String, PlaygroundController> _playgrounds = {};
+
+  /// Language models chat instead; the tab id is the same.
+  final Map<String, ChatController> _chats = {};
 
   @override
   void initState() {
@@ -110,6 +131,8 @@ class _WorkspaceShellState extends State<WorkspaceShell> {
     _removeCommands = AppServices.of(context).commands.registerAll({
       Cmd.settings: () => _showTab(settingsTab),
       Cmd.modelImport: _importModel,
+      Cmd.datasetAdd: _addDataset,
+      Cmd.evaluationNew: () => _newEvaluation(),
       Cmd.toggleExplorer: () => setState(() => _showLeft = !_showLeft),
       Cmd.toggleInspector: () => _toggleRightPane(_RightPane.inspector),
       Cmd.toggleWarnings: () => _toggleRightPane(_RightPane.warnings),
@@ -120,7 +143,12 @@ class _WorkspaceShellState extends State<WorkspaceShell> {
       },
     });
     WidgetsBinding.instance.addPostFrameCallback((_) {
-      if (mounted) _models.load(_project.id);
+      if (mounted) {
+        widget.tasks.load(projectId: _project.id);
+        _models.load(_project.id);
+        _datasets?.load(_project.id);
+        _evaluations?.load(_project.id);
+      }
     });
   }
 
@@ -164,7 +192,12 @@ class _WorkspaceShellState extends State<WorkspaceShell> {
         ..add(_overviewTab);
       _activeTab = _overviewTab;
       WidgetsBinding.instance.addPostFrameCallback((_) {
-        if (mounted) _models.load(_project.id);
+        if (mounted) {
+          widget.tasks.load(projectId: _project.id);
+          _models.load(_project.id);
+          _datasets?.load(_project.id);
+          _evaluations?.load(_project.id);
+        }
       });
     }
   }
@@ -181,11 +214,33 @@ class _WorkspaceShellState extends State<WorkspaceShell> {
       ? tab.substring(playgroundTabPrefix.length)
       : null;
 
+  /// The dataset shown by a tab, if it is a dataset tab.
+  String? _datasetId(String? tab) =>
+      tab != null && tab.startsWith(datasetTabPrefix)
+      ? tab.substring(datasetTabPrefix.length)
+      : null;
+
+  /// The completed run a tab shows, if it shows one.
+  EvaluationRun? _run(String tab) => tab.startsWith(runTabPrefix)
+      ? _evaluations?.entry(tab.substring(runTabPrefix.length))
+      : null;
+
+  /// The runs a comparison tab shows; fewer than were chosen if some are gone.
+  List<EvaluationRun> _compared(String tab) => [
+    if (tab.startsWith(compareTabPrefix))
+      for (final id in tab.substring(compareTabPrefix.length).split(','))
+        ?_evaluations?.entry(id),
+  ];
+
   void _disposePlaygrounds() {
     for (final controller in _playgrounds.values) {
       controller.dispose();
     }
     _playgrounds.clear();
+    for (final controller in _chats.values) {
+      controller.dispose();
+    }
+    _chats.clear();
   }
 
   /// Opens (or focuses) the playground tab of a model.
@@ -194,15 +249,35 @@ class _WorkspaceShellState extends State<WorkspaceShell> {
     if (entry == null) return;
     final artifact = entry.$1;
     if (formatById(artifact.format)?.canRun != true) return;
-    _playgrounds.putIfAbsent(
-      artifactId,
-      () => PlaygroundController(
-        backend: RuntimeBackend(widget.tasks.worker),
-        modelPath: Uri.parse(artifact.uri).toFilePath(),
-        modelName: artifact.displayName,
-        log: widget.log,
-      ),
-    );
+    if (artifact.format == 'gguf') {
+      _chats.putIfAbsent(
+        artifactId,
+        () => ChatController(
+          backend: RuntimeChatBackend(widget.tasks.worker),
+          modelPath: Uri.parse(artifact.uri).toFilePath(),
+          modelName: artifact.displayName,
+          log: widget.log,
+        ),
+      );
+    } else {
+      _playgrounds.putIfAbsent(
+        artifactId,
+        () => PlaygroundController(
+          backend: RuntimeBackend(widget.tasks.worker),
+          modelPath: Uri.parse(artifact.uri).toFilePath(),
+          modelName: artifact.displayName,
+          log: widget.log,
+          // What was set for this model comes back, from the project's folder.
+          settings: FileSettingsStore(
+            p.join(
+              ProjectFolder.configDirPath(_project.rootPath),
+              'playground.json',
+            ),
+          ),
+          settingsKey: artifactId,
+        ),
+      );
+    }
     _showTab('$playgroundTabPrefix$artifactId');
   }
 
@@ -227,6 +302,11 @@ class _WorkspaceShellState extends State<WorkspaceShell> {
   String _title(String tab) {
     if (tab == _overviewTab) return 'Overview';
     if (tab == settingsTab) return 'Settings';
+    if (_run(tab) case final run?) return 'Run: ${run.modelName}';
+    if (tab.startsWith(compareTabPrefix)) return 'Compare runs';
+    if (_datasetId(tab) case final id?) {
+      return _datasets?.entry(id)?.name ?? '';
+    }
     if (tab.startsWith(playgroundTabPrefix)) {
       final name = _models.entry(_playgroundId(tab)!)?.$1.displayName ?? '';
       return 'Playground: $name';
@@ -270,11 +350,13 @@ class _WorkspaceShellState extends State<WorkspaceShell> {
   void _closeTab(String tab) {
     final artifact = _artifactId(tab);
     if (artifact != null) _models.closeViewer(artifact);
+    if (_datasetId(tab) case final id?) _datasets?.closeView(id);
     // A model's playground goes with the model.
     final playground = artifact ?? _playgroundId(tab);
     if (playground != null &&
         (artifact != null || tab.startsWith(playgroundTabPrefix))) {
       _playgrounds.remove(playground)?.dispose();
+      _chats.remove(playground)?.dispose();
     }
     final closing = {
       tab,
@@ -292,6 +374,68 @@ class _WorkspaceShellState extends State<WorkspaceShell> {
     });
   }
 
+  /// Adds a dataset: a folder, or a COCO or CSV file.
+  Future<void> _addDataset() async {
+    final datasets = _datasets;
+    if (datasets == null) return;
+    final choice = await showDialog<String>(
+      context: context,
+      builder: (context) => ModalScaffold(
+        title: 'Add a dataset',
+        width: 460,
+        onClose: () => Navigator.pop(context),
+        actions: [Btn(label: 'Cancel', onClick: () => Navigator.pop(context))],
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            const T(
+              'Its files are only read. COCO, YOLO, Pascal VOC, a folder per '
+              'class, or a CSV.',
+              size: 12.5,
+              maxLines: 3,
+            ),
+            const SizedBox(height: 12),
+            Btn(
+              key: const ValueKey('add-dataset-folder'),
+              label: 'Choose a folder…',
+              icon: Icons.folder_open_outlined,
+              primary: true,
+              onClick: () => Navigator.pop(context, 'folder'),
+            ),
+            const SizedBox(height: 8),
+            Btn(
+              key: const ValueKey('add-dataset-file'),
+              label: 'Choose a COCO or CSV file…',
+              icon: Icons.description_outlined,
+              outlined: true,
+              onClick: () => Navigator.pop(context, 'file'),
+            ),
+          ],
+        ),
+      ),
+    );
+    final path = switch (choice) {
+      'folder' => await datasets.pickFolder(),
+      'file' => await datasets.pickFile(),
+      _ => null,
+    };
+    if (path != null) await datasets.add(_project, path);
+  }
+
+  /// Opens the evaluation dialog, with a model chosen if one is given.
+  Future<void> _newEvaluation({String? modelId}) async {
+    final evaluations = _evaluations;
+    if (evaluations == null) return;
+    await showDialog<void>(
+      context: context,
+      builder: (context) => EvaluationDialog(
+        project: _project,
+        evaluations: evaluations,
+        initialModelId: modelId,
+      ),
+    );
+  }
+
   Future<void> _importModel() => runImportFlow(
     context,
     project: _project,
@@ -306,6 +450,8 @@ class _WorkspaceShellState extends State<WorkspaceShell> {
         _models.closeViewer(artifact.id);
       }
       _models.forget(_project.id);
+      _datasets?.forget(_project.id);
+      _evaluations?.forget(_project.id);
       await widget.tasks.refresh();
       _projects.closeActive();
     }
@@ -400,6 +546,15 @@ class _WorkspaceShellState extends State<WorkspaceShell> {
               onImportModel: _models.canImport && !importing
                   ? _importModel
                   : null,
+              datasets: _datasets,
+              evaluations: _evaluations,
+              onOpenDataset: (dataset) {
+                _datasets?.open(dataset);
+                _showTab('$datasetTabPrefix${dataset.id}');
+              },
+              onOpenRun: (run) => _showTab('$runTabPrefix${run.id}'),
+              onAddDataset: _datasets == null ? null : _addDataset,
+              onNewEvaluation: _evaluations == null ? null : _newEvaluation,
             ),
           ),
           _Handle(
@@ -747,6 +902,11 @@ class _WorkspaceShellState extends State<WorkspaceShell> {
                           ? Icons.description_outlined
                           : tab.startsWith(playgroundTabPrefix)
                           ? Icons.play_circle_outline_rounded
+                          : tab.startsWith(datasetTabPrefix)
+                          ? Icons.dataset_outlined
+                          : tab.startsWith(runTabPrefix) ||
+                                tab.startsWith(compareTabPrefix)
+                          ? Icons.bar_chart_rounded
                           : Icons.account_tree_rounded,
                       selected: tab == active,
                       onSelect: () => _showTab(tab),
@@ -764,11 +924,35 @@ class _WorkspaceShellState extends State<WorkspaceShell> {
                     rootPath: _project.rootPath,
                   )
                 : active.startsWith(playgroundTabPrefix) &&
+                      _chats[_playgroundId(active)] != null
+                ? ChatView(
+                    key: ValueKey(active),
+                    controller: _chats[_playgroundId(active)]!,
+                    onOpenSettings: () => _showTab(settingsTab),
+                  )
+                : active.startsWith(playgroundTabPrefix) &&
                       _playgrounds[_playgroundId(active)] != null
                 ? PlaygroundView(
                     key: ValueKey(active),
                     controller: _playgrounds[_playgroundId(active)]!,
                     onOpenSettings: () => _showTab(settingsTab),
+                  )
+                : _datasets?.view(_datasetId(active) ?? '') != null
+                ? DatasetView(
+                    key: ValueKey(active),
+                    controller: _datasets!.view(_datasetId(active)!)!,
+                  )
+                : _run(active) != null
+                ? EvaluationView(
+                    key: ValueKey(active),
+                    evaluations: _evaluations!,
+                    run: _run(active)!,
+                  )
+                : _compared(active).length > 1
+                ? CompareView(
+                    key: ValueKey(active),
+                    evaluations: _evaluations!,
+                    runs: _compared(active),
                   )
                 : viewer != null
                 ? ModelTab(
@@ -777,6 +961,11 @@ class _WorkspaceShellState extends State<WorkspaceShell> {
                     artifactId: _artifactId(active)!,
                     onOpenPlayground: () =>
                         _openPlayground(_artifactId(active)!),
+                    onEvaluate:
+                        _evaluations == null ||
+                            _datasets?.datasetsOf(_project.id)?.isEmpty != false
+                        ? null
+                        : () => _newEvaluation(modelId: _artifactId(active)),
                   )
                 : Stack(
                     fit: StackFit.expand,
@@ -790,25 +979,115 @@ class _WorkspaceShellState extends State<WorkspaceShell> {
                           themeController: widget.themeController,
                         )
                       else
-                        ProjectView(
-                          key: ValueKey(_project.id),
-                          project: _project,
-                          canDelete:
-                              !widget.tasks.hasUnfinished(_project.id) &&
-                              !_models.importing.contains(_project.id),
-                          onDelete: _performDeleteProject,
-                          onConfigSaved: () => setState(() {}),
-                          models: ModelList(
+                        ListenableBuilder(
+                          listenable: Listenable.merge([
+                            _models,
+                            ?_datasets,
+                            ?_evaluations,
+                          ]),
+                          builder: (context, _) => ProjectView(
+                            key: ValueKey(_project.id),
                             project: _project,
-                            models: _models,
-                            pickModelFile: widget.pickModelFile,
-                            onOpen: (artifact) {
-                              _models.open(artifact);
-                              _showTab('$modelTabPrefix${artifact.id}');
+                            canDelete:
+                                !widget.tasks.hasUnfinished(_project.id) &&
+                                !_models.importing.contains(_project.id),
+                            onDelete: _performDeleteProject,
+                            onConfigSaved: () => setState(() {}),
+                            summary: ProjectSummary(
+                              models:
+                                  _models.modelsOf(_project.id)?.length ?? 0,
+                              datasets:
+                                  _datasets?.datasetsOf(_project.id)?.length ??
+                                  0,
+                              runs:
+                                  _evaluations?.runsOf(_project.id)?.length ??
+                                  0,
+                            ),
+                            onImportModel:
+                                _models.canImport &&
+                                    !_models.importing.contains(_project.id)
+                                ? _importModel
+                                : null,
+                            onAddDataset: _datasets == null
+                                ? null
+                                : _addDataset,
+                            onNewEvaluation:
+                                _evaluations == null ||
+                                    (_models.modelsOf(_project.id)?.isEmpty ??
+                                        true) ||
+                                    (_datasets
+                                            ?.datasetsOf(_project.id)
+                                            ?.isEmpty ??
+                                        true)
+                                ? null
+                                : () => _newEvaluation(),
+                            onTryModel: () {
+                              final first = _models
+                                  .modelsOf(_project.id)
+                                  ?.map((e) => e.$1)
+                                  .where(
+                                    (a) => _models.playgroundBlocked(a) == null,
+                                  )
+                                  .firstOrNull;
+                              if (first != null) _openPlayground(first.id);
                             },
-                            onRemoved: (id) => _closeTab('$modelTabPrefix$id'),
-                            onPlayground: (artifact) =>
-                                _openPlayground(artifact.id),
+                            models: Column(
+                              crossAxisAlignment: CrossAxisAlignment.stretch,
+                              children: [
+                                ModelList(
+                                  project: _project,
+                                  models: _models,
+                                  pickModelFile: widget.pickModelFile,
+                                  onOpen: (artifact) {
+                                    _models.open(artifact);
+                                    _showTab('$modelTabPrefix${artifact.id}');
+                                  },
+                                  onRemoved: (id) =>
+                                      _closeTab('$modelTabPrefix$id'),
+                                  onPlayground: (artifact) =>
+                                      _openPlayground(artifact.id),
+                                  onEvaluate:
+                                      _evaluations == null ||
+                                          (_datasets
+                                                  ?.datasetsOf(_project.id)
+                                                  ?.isEmpty ??
+                                              true)
+                                      ? null
+                                      : (artifact) => _newEvaluation(
+                                          modelId: artifact.id,
+                                        ),
+                                ),
+                                if (_datasets case final datasets?) ...[
+                                  const SizedBox(height: 14),
+                                  DatasetList(
+                                    project: _project,
+                                    datasets: datasets,
+                                    onOpen: (dataset) {
+                                      datasets.open(dataset);
+                                      _showTab(
+                                        '$datasetTabPrefix${dataset.id}',
+                                      );
+                                    },
+                                    onRemoved: (id) =>
+                                        _closeTab('$datasetTabPrefix$id'),
+                                  ),
+                                ],
+                                if (_evaluations case final evaluations?) ...[
+                                  const SizedBox(height: 14),
+                                  EvaluationList(
+                                    project: _project,
+                                    evaluations: evaluations,
+                                    onOpen: (run) =>
+                                        _showTab('$runTabPrefix${run.id}'),
+                                    onCompare: (ids) => _showTab(
+                                      '$compareTabPrefix${ids.join(',')}',
+                                    ),
+                                    onRemoved: (id) =>
+                                        _closeTab('$runTabPrefix$id'),
+                                  ),
+                                ],
+                              ],
+                            ),
                           ),
                         ),
                     ],
@@ -816,6 +1095,91 @@ class _WorkspaceShellState extends State<WorkspaceShell> {
           ),
         ],
       ),
+    );
+  }
+
+  /// The facts about a dataset, beside its tab.
+  Widget _datasetInspector(BuildContext context, Dataset dataset) {
+    final p = context.pal;
+    final found = _datasets?.view(dataset.id)?.description;
+    return InspectorPanel(
+      targetBadge: 'Dataset',
+      targetColor: p.accent,
+      onClose: () => setState(() => _showRight = false),
+      sections: [
+        InspectorSectionData(
+          id: 'dataset',
+          title: 'DATASET',
+          entries: [
+            InspectorEntry(label: 'Name', value: dataset.name, mono: false),
+            InspectorEntry(label: 'Format', value: dataset.format),
+            InspectorEntry(label: 'Task', value: dataset.task),
+            InspectorEntry(label: 'Location', value: dataset.path),
+            InspectorEntry(label: 'Samples', value: '${dataset.sampleCount}'),
+            InspectorEntry(label: 'Classes', value: '${dataset.classCount}'),
+            InspectorEntry(
+              label: 'Split',
+              value: dataset.splitJson == null
+                  ? "the dataset's own"
+                  : "this project's",
+              mono: false,
+            ),
+            InspectorEntry(label: 'Fingerprint', value: dataset.fingerprint),
+          ],
+        ),
+        if (found != null)
+          InspectorSectionData(
+            id: 'contents',
+            title: 'CONTENTS',
+            entries: [
+              for (final e in found.splits.entries)
+                InspectorEntry(label: e.key, value: '${e.value}'),
+              if (found.boxCount > 0)
+                InspectorEntry(label: 'Boxes', value: '${found.boxCount}'),
+              InspectorEntry(
+                label: 'Problems',
+                value: '${found.problemCount}',
+                valueColor: found.problemCount > 0 ? p.warn : p.ok,
+              ),
+            ],
+          ),
+      ],
+    );
+  }
+
+  /// The facts about an evaluation run, beside its tab.
+  Widget _runInspector(BuildContext context, EvaluationRun run) {
+    final p = context.pal;
+    return InspectorPanel(
+      targetBadge: 'Run',
+      targetColor: p.accent,
+      onClose: () => setState(() => _showRight = false),
+      sections: [
+        InspectorSectionData(
+          id: 'run',
+          title: 'EVALUATION',
+          entries: [
+            InspectorEntry(label: 'Model', value: run.modelName, mono: false),
+            InspectorEntry(
+              label: 'Dataset',
+              value: run.datasetName,
+              mono: false,
+            ),
+            InspectorEntry(label: 'Task', value: run.task),
+            InspectorEntry(
+              label: 'Split',
+              value: run.split.isEmpty ? 'all samples' : run.split,
+              mono: false,
+            ),
+            InspectorEntry(label: 'Status', value: run.status),
+            InspectorEntry(
+              label: 'Started',
+              value: '${run.createdAt.toLocal()}'.split('.').first,
+            ),
+            InspectorEntry(label: 'Result file', value: run.resultPath),
+          ],
+        ),
+      ],
     );
   }
 
@@ -830,6 +1194,13 @@ class _WorkspaceShellState extends State<WorkspaceShell> {
         controller: viewer,
         onClose: () => setState(() => _showRight = false),
       );
+    }
+    if (_datasetId(_activeTab) case final id?) {
+      final dataset = _datasets?.entry(id);
+      if (dataset != null) return _datasetInspector(context, dataset);
+    }
+    if (_run(_activeTab ?? '') case final run?) {
+      return _runInspector(context, run);
     }
     final cfg = ProjectFolder.readSync(_project.rootPath);
 

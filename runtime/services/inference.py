@@ -31,6 +31,31 @@ class Inference(pb_grpc.InferenceServiceServicer):
         )
         return pb.RunInferenceResponse(result_json=dump(result))
 
+    def Generate(self, request, context):
+        stop = threading.Event()
+        context.add_callback(stop.set)  # the client stopped listening
+        events = None
+        try:
+            adapter = registry.runner_for(request.path)
+            if not hasattr(adapter, "generate"):
+                raise AdapterError("INVALID_REQUEST", "This model does not generate text.")
+            events = adapter.generate(request.path, request.request_json, stop)
+            for event in events:
+                if not context.is_active():
+                    break
+                yield pb.GenerateEvent(event_json=dump(event))
+        except (AdapterError, ImportError, MemoryError) as error:
+            abort(context, error)
+        except grpc.RpcError:
+            raise
+        except Exception as error:
+            if not stop.is_set():
+                abort(context, error)
+        finally:
+            stop.set()
+            if events is not None:
+                events.close()
+
     def StreamCamera(self, request, context):
         stop = threading.Event()
         context.add_callback(stop.set)  # wakes the stream promptly when the client cancels
@@ -72,6 +97,10 @@ class Inference(pb_grpc.InferenceServiceServicer):
             stop.set()
             if frames is not None:
                 frames.close()  # releases the camera
+
+
+def _generate_events(path: str, request_json: str, stop: threading.Event):
+    return registry.runner_for(path).generate(path, request_json, stop)
 
 
 def _describe(path: str) -> dict:

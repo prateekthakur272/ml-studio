@@ -109,6 +109,42 @@ List<double>? _numbers(String text) {
   return out;
 }
 
+/// What the outputs are, when the worker's own reading is not enough.
+enum OutputKind {
+  auto('auto', 'Automatic'),
+  detection('detection', 'Object detection'),
+  classification('classification', 'Classification');
+
+  const OutputKind(this.wire, this.label);
+  final String wire;
+  final String label;
+}
+
+/// The values describing each candidate of a detector with one output.
+enum BoxLayout {
+  auto('auto', 'Automatic'),
+  combined('combined', '4 box values, then class scores'),
+  objectness('objectness', '4 box values, objectness, classes'),
+  rows6('rows6', '4 corners, score, class');
+
+  const BoxLayout(this.wire, this.label);
+  final String wire;
+  final String label;
+}
+
+enum BoxFormat {
+  auto('auto', 'Automatic'),
+  xyxy('xyxy', 'x1, y1, x2, y2'),
+  cxcywh('cxcywh', 'centre x, y, width, height'),
+  yxyx('yxyx', 'y1, x1, y2, x2');
+
+  const BoxFormat(this.wire, this.label);
+  final String wire;
+  final String label;
+}
+
+const defaultConfidence = 0.25;
+
 /// Preprocessing for image and camera modes.
 class ImageOptions {
   ResizeMode resize = ResizeMode.stretch;
@@ -121,9 +157,18 @@ class ImageOptions {
   String height = '';
   String width = '';
   LabelsChoice? labels;
+  OutputKind output = OutputKind.auto;
+  BoxLayout boxLayout = BoxLayout.auto;
+  BoxFormat boxFormat = BoxFormat.auto;
+  String confidence = '$defaultConfidence';
 
   /// A sentence naming what is wrong, or null when the options are usable.
   String? validate(ImageSpec spec) {
+    final threshold = double.tryParse(confidence.trim());
+    if (output != OutputKind.classification &&
+        (threshold == null || threshold < 0 || threshold > 1)) {
+      return 'Box confidence must be a number from 0 to 1.';
+    }
     for (final (name, text, given) in [
       ('Height', height, spec.height),
       ('Width', width, spec.width),
@@ -164,6 +209,13 @@ class ImageOptions {
     Map<String, Object?> otherInputs = const {},
   }) {
     int? size(String text) => int.tryParse(text.trim());
+    final threshold = double.tryParse(confidence.trim());
+    final detection = <String, Object?>{
+      if (boxLayout != BoxLayout.auto) 'layout': boxLayout.wire,
+      if (boxFormat != BoxFormat.auto) 'box_format': boxFormat.wire,
+      if (threshold != null && threshold != defaultConfidence)
+        'confidence': threshold,
+    };
     return {
       'input': spec.input,
       'layout': spec.layout,
@@ -182,6 +234,9 @@ class ImageOptions {
           : {'preset': norm.wire},
       'top_k': topK,
       'labels': ?labels?.labels,
+      if (output != OutputKind.auto) 'task': output.wire,
+      if (output != OutputKind.classification && detection.isNotEmpty)
+        'detection': detection,
       if (otherInputs.isNotEmpty) 'other_inputs': otherInputs,
     };
   }

@@ -66,7 +66,7 @@ void main() {
     expect(projects.projects.single.rootPath, '/work/demo/Demo');
     // Side pane shows clean navigation without raw project files; Overview panel holds config & properties.
     expect(find.text('Overview'), findsWidgets);
-    expect(find.text('0 models'), findsOneWidget);
+    expect(find.text('0 models'), findsWidgets);
     expect(find.text('Run self-test'), findsNothing);
     expect(find.text('Import model'), findsWidgets);
     expect(find.byTooltip('Switch explorer view'), findsOneWidget);
@@ -75,7 +75,13 @@ void main() {
     expect(find.text('No models — Import…'), findsOneWidget);
     expect(find.text('PROJECT FILES'), findsNothing);
     expect(find.text('.mlstudio/project.json'), findsNothing);
-    expect(find.text('Project Configuration & Properties'), findsOneWidget);
+    // The settings are folded away until asked for.
+    expect(find.text('Project Configuration & Properties'), findsNothing);
+    await tester.ensureVisible(find.byKey(const ValueKey('project-settings')));
+    await tester.pump();
+    await tester.tap(find.byKey(const ValueKey('project-settings')));
+    await tester.pumpAndSettle();
+    expect(find.text('Default Import Mode'), findsOneWidget);
     expect(find.text('Auto-saved'), findsNothing);
     expect(find.text('Save config'), findsNothing);
     expect(find.text('Revert'), findsNothing);
@@ -161,6 +167,12 @@ void main() {
     await pumpApp(tester);
     await projects.create('Demo', '/work/demo');
     await tester.pumpAndSettle();
+    await tester.ensureVisible(find.byKey(const ValueKey('project-settings')));
+    await tester.pump();
+    await tester.tap(find.byKey(const ValueKey('project-settings')));
+    await tester.pumpAndSettle();
+    await tester.ensureVisible(find.text('Delete project'));
+    await tester.pump();
     await tester.tap(find.text('Delete project'));
     await tester.pumpAndSettle();
     expect(projects.projects, hasLength(1));

@@ -27,9 +27,16 @@ class TasksController extends ChangeNotifier {
   bool hasUnfinished(String projectId) =>
       tasks.any((t) => t.projectId == projectId && !t.status.isTerminal);
 
-  /// Marks tasks left over from an earlier session, then loads history.
-  Future<void> load() async {
-    final interrupted = await _repository.interruptUnfinished();
+  /// Whose history is loaded: the app's (null) and each opened project's.
+  final _loaded = <String?>{};
+
+  /// Marks tasks left over from an earlier session, then loads history. A
+  /// project's own are loaded when it is opened.
+  Future<void> load({String? projectId}) async {
+    if (!_loaded.add(projectId)) return;
+    final interrupted = await _repository.interruptUnfinished(
+      projectId: projectId,
+    );
     if (interrupted > 0) {
       _log.record(
         'warning',
@@ -42,7 +49,9 @@ class TasksController extends ChangeNotifier {
   }
 
   Future<void> refresh() async {
-    final stored = await _repository.recent();
+    final stored = [
+      for (final id in _loaded) ...await _repository.recent(projectId: id),
+    ]..sort((a, b) => b.createdAt.compareTo(a.createdAt));
     final live = {for (final task in tasks) task.id: task};
     tasks = [
       for (final task in stored)

@@ -9,6 +9,22 @@ service InferenceService {
   rpc RunInference(RunInferenceRequest) returns (RunInferenceResponse);
   // Frames and results until the client cancels the call.
   rpc StreamCamera(StreamCameraRequest) returns (stream CameraFrame);
+  // A language model's answer, token by token, until it ends or the client
+  // cancels (docs/architecture/playground.md, "Chat").
+  rpc Generate(GenerateRequest) returns (stream GenerateEvent);
+}
+
+message GenerateRequest {
+  string request_id = 1;
+  string path = 2;
+  // {"mode": "chat" | "completion", "messages": [...], "prompt": "...",
+  //  "max_tokens", "temperature", "top_p", "top_k", "seed", "stop", "n_ctx", "gpu"}
+  string request_json = 3;
+}
+
+message GenerateEvent {
+  // {"event": "token", "text"} ... {"event": "done", "stats": {...}}
+  string event_json = 1;
 }
 
 message DescribeModelRequest {

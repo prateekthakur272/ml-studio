@@ -16,105 +16,90 @@ class PreferencesSections extends StatelessWidget {
   const PreferencesSections({super.key});
 
   @override
+  Widget build(BuildContext context) => const Column(
+    crossAxisAlignment: CrossAxisAlignment.stretch,
+    children: [
+      StartupCard(),
+      SizedBox(height: 16),
+      UpdatesCard(),
+      SizedBox(height: 16),
+      AboutCard(),
+    ],
+  );
+}
+
+class StartupCard extends StatelessWidget {
+  const StartupCard({super.key});
+
+  @override
+  Widget build(BuildContext context) {
+    final services = AppServices.of(context);
+    return ListenableBuilder(
+      listenable: services.preferences,
+      builder: (context, _) => SettingsCard(
+        title: 'Startup',
+        children: [
+          _ToggleRow(
+            title: 'Reopen the last project',
+            subtitle: 'Open the project that was active when you last quit.',
+            value: services.preferences.settings.reopenLastProject,
+            onChanged: (v) => services.preferences.updateSettings(
+              (s) => s.copyWith(reopenLastProject: v),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class UpdatesCard extends StatelessWidget {
+  const UpdatesCard({super.key});
+
+  @override
   Widget build(BuildContext context) {
     final services = AppServices.of(context);
     return ListenableBuilder(
       listenable: Listenable.merge([services.preferences, services.updates]),
       builder: (context, _) {
         final p = context.pal;
-        final settings = services.preferences.settings;
         final updates = services.updates;
-
-        return Column(
-          crossAxisAlignment: CrossAxisAlignment.stretch,
+        return SettingsCard(
+          title: 'Updates',
           children: [
-            _Card(
-              title: 'Startup',
-              children: [
-                _ToggleRow(
-                  title: 'Reopen the last project',
-                  subtitle:
-                      'Open the project that was active when you last quit.',
-                  value: settings.reopenLastProject,
-                  onChanged: (v) => services.preferences.updateSettings(
-                    (s) => s.copyWith(reopenLastProject: v),
-                  ),
-                ),
-              ],
+            _ToggleRow(
+              title: 'Check for updates at launch',
+              subtitle:
+                  'Contacts github.com once when the app starts to find '
+                  'the latest release. Only the app name and version are '
+                  'sent. Nothing is installed automatically.',
+              value: services.preferences.settings.checkForUpdatesOnLaunch,
+              onChanged: (v) => services.preferences.updateSettings(
+                (s) => s.copyWith(checkForUpdatesOnLaunch: v),
+              ),
             ),
-            const SizedBox(height: 16),
-            _Card(
-              title: 'Updates',
+            const SizedBox(height: 12),
+            Row(
               children: [
-                _ToggleRow(
-                  title: 'Check for updates at launch',
-                  subtitle:
-                      'Contacts github.com once when the app starts to find '
-                      'the latest release. Only the app name and version are '
-                      'sent. Nothing is installed automatically.',
-                  value: settings.checkForUpdatesOnLaunch,
-                  onChanged: (v) => services.preferences.updateSettings(
-                    (s) => s.copyWith(checkForUpdatesOnLaunch: v),
+                Btn(
+                  icon: Icons.update_rounded,
+                  label: updates.checking
+                      ? 'Checking…'
+                      : 'Check for updates now',
+                  onClick: updates.checking
+                      ? null
+                      : () => AppDialogs.update(context),
+                ),
+                const SizedBox(width: 12),
+                Expanded(
+                  child: T(
+                    _statusText(updates),
+                    size: 12,
+                    color: updates.status == UpdateStatus.failed
+                        ? p.err
+                        : p.muted,
+                    maxLines: 2,
                   ),
-                ),
-                const SizedBox(height: 12),
-                Row(
-                  children: [
-                    Btn(
-                      icon: Icons.update_rounded,
-                      label: updates.checking
-                          ? 'Checking…'
-                          : 'Check for updates now',
-                      onClick: updates.checking
-                          ? null
-                          : () => AppDialogs.update(context),
-                    ),
-                    const SizedBox(width: 12),
-                    Expanded(
-                      child: T(
-                        _statusText(updates),
-                        size: 12,
-                        color: updates.status == UpdateStatus.failed
-                            ? p.err
-                            : p.muted,
-                        maxLines: 2,
-                      ),
-                    ),
-                  ],
-                ),
-              ],
-            ),
-            const SizedBox(height: 16),
-            _Card(
-              title: 'About',
-              children: [
-                T(
-                  '${AppConfig.name} ${AppMetadata.full}',
-                  size: 13,
-                  weight: FontWeight.w600,
-                ),
-                const SizedBox(height: 3),
-                T(AppConfig.tagline, size: 12, color: p.muted, maxLines: 2),
-                const SizedBox(height: 3),
-                T(AppConfig.copyright, size: 11, color: p.muted, maxLines: 2),
-                const SizedBox(height: 12),
-                Wrap(
-                  spacing: 8,
-                  runSpacing: 8,
-                  children: [
-                    Btn(
-                      icon: Icons.code_rounded,
-                      label: 'Developer…',
-                      onClick: () => AppDialogs.developer(context),
-                    ),
-                    Btn(
-                      icon: Icons.open_in_new_rounded,
-                      label: 'Release notes',
-                      outlined: true,
-                      onClick: () =>
-                          unawaited(services.openUrl(AppConfig.releasesUrl)),
-                    ),
-                  ],
                 ),
               ],
             ),
@@ -135,11 +120,61 @@ class PreferencesSections extends StatelessWidget {
       };
 }
 
-class _Card extends StatelessWidget {
-  const _Card({required this.title, required this.children});
+class AboutCard extends StatelessWidget {
+  const AboutCard({super.key});
+
+  @override
+  Widget build(BuildContext context) {
+    final services = AppServices.of(context);
+    final p = context.pal;
+    return SettingsCard(
+      title: 'About',
+      children: [
+        T(
+          '${AppConfig.name} ${AppMetadata.full}',
+          size: 13,
+          weight: FontWeight.w600,
+        ),
+        const SizedBox(height: 3),
+        T(AppConfig.tagline, size: 12, color: p.muted, maxLines: 2),
+        const SizedBox(height: 3),
+        T(AppConfig.copyright, size: 11, color: p.muted, maxLines: 2),
+        const SizedBox(height: 12),
+        Wrap(
+          spacing: 8,
+          runSpacing: 8,
+          children: [
+            Btn(
+              icon: Icons.code_rounded,
+              label: 'Developer…',
+              onClick: () => AppDialogs.developer(context),
+            ),
+            Btn(
+              icon: Icons.open_in_new_rounded,
+              label: 'Release notes',
+              outlined: true,
+              onClick: () => unawaited(services.openUrl(AppConfig.releasesUrl)),
+            ),
+          ],
+        ),
+      ],
+    );
+  }
+}
+
+class SettingsCard extends StatelessWidget {
+  const SettingsCard({
+    super.key,
+    required this.title,
+    required this.children,
+    this.trailing,
+  });
 
   final String title;
   final List<Widget> children;
+
+  /// Shown at the right of the title: a status, for instance.
+  final Widget? trailing;
 
   @override
   Widget build(BuildContext context) {
@@ -154,7 +189,12 @@ class _Card extends StatelessWidget {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          T(title, size: 13.5, weight: FontWeight.w600),
+          Row(
+            children: [
+              Expanded(child: T(title, size: 13.5, weight: FontWeight.w600)),
+              ?trailing,
+            ],
+          ),
           const SizedBox(height: 10),
           ...children,
         ],

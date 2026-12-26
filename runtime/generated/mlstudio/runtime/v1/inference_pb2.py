@@ -24,25 +24,29 @@ _sym_db = _symbol_database.Default()
 
 
 
-DESCRIPTOR = _descriptor_pool.Default().AddSerializedFile(b'\n#mlstudio/runtime/v1/inference.proto\x12\x13mlstudio.runtime.v1\"8\n\x14\x44\x65scribeModelRequest\x12\x12\n\nrequest_id\x18\x01 \x01(\t\x12\x0c\n\x04path\x18\x02 \x01(\t\"/\n\x15\x44\x65scribeModelResponse\x12\x16\n\x0esignature_json\x18\x01 \x01(\t\"|\n\x13RunInferenceRequest\x12\x12\n\nrequest_id\x18\x01 \x01(\t\x12\x0c\n\x04path\x18\x02 \x01(\t\x12\x0c\n\x04mode\x18\x03 \x01(\t\x12\x14\n\x0coptions_json\x18\x04 \x01(\t\x12\r\n\x05image\x18\x05 \x01(\x0c\x12\x10\n\x08provider\x18\x06 \x01(\t\"+\n\x14RunInferenceResponse\x12\x13\n\x0bresult_json\x18\x01 \x01(\t\"\x86\x01\n\x13StreamCameraRequest\x12\x12\n\nrequest_id\x18\x01 \x01(\t\x12\x0c\n\x04path\x18\x02 \x01(\t\x12\x14\n\x0c\x63\x61mera_index\x18\x03 \x01(\x05\x12\x14\n\x0coptions_json\x18\x04 \x01(\t\x12\x10\n\x08provider\x18\x05 \x01(\t\x12\x0f\n\x07max_fps\x18\x06 \x01(\x01\"Z\n\x0b\x43\x61meraFrame\x12\x0c\n\x04jpeg\x18\x01 \x01(\x0c\x12\x13\n\x0bresult_json\x18\x02 \x01(\t\x12\x19\n\x11timestamp_unix_ms\x18\x03 \x01(\x03\x12\r\n\x05\x65rror\x18\x04 \x01(\t2\xbd\x02\n\x10InferenceService\x12\x66\n\rDescribeModel\x12).mlstudio.runtime.v1.DescribeModelRequest\x1a*.mlstudio.runtime.v1.DescribeModelResponse\x12\x63\n\x0cRunInference\x12(.mlstudio.runtime.v1.RunInferenceRequest\x1a).mlstudio.runtime.v1.RunInferenceResponse\x12\\\n\x0cStreamCamera\x12(.mlstudio.runtime.v1.StreamCameraRequest\x1a .mlstudio.runtime.v1.CameraFrame0\x01\x62\x06proto3')
+DESCRIPTOR = _descriptor_pool.Default().AddSerializedFile(b'\n#mlstudio/runtime/v1/inference.proto\x12\x13mlstudio.runtime.v1\"I\n\x0fGenerateRequest\x12\x12\n\nrequest_id\x18\x01 \x01(\t\x12\x0c\n\x04path\x18\x02 \x01(\t\x12\x14\n\x0crequest_json\x18\x03 \x01(\t\"#\n\rGenerateEvent\x12\x12\n\nevent_json\x18\x01 \x01(\t\"8\n\x14\x44\x65scribeModelRequest\x12\x12\n\nrequest_id\x18\x01 \x01(\t\x12\x0c\n\x04path\x18\x02 \x01(\t\"/\n\x15\x44\x65scribeModelResponse\x12\x16\n\x0esignature_json\x18\x01 \x01(\t\"|\n\x13RunInferenceRequest\x12\x12\n\nrequest_id\x18\x01 \x01(\t\x12\x0c\n\x04path\x18\x02 \x01(\t\x12\x0c\n\x04mode\x18\x03 \x01(\t\x12\x14\n\x0coptions_json\x18\x04 \x01(\t\x12\r\n\x05image\x18\x05 \x01(\x0c\x12\x10\n\x08provider\x18\x06 \x01(\t\"+\n\x14RunInferenceResponse\x12\x13\n\x0bresult_json\x18\x01 \x01(\t\"\x86\x01\n\x13StreamCameraRequest\x12\x12\n\nrequest_id\x18\x01 \x01(\t\x12\x0c\n\x04path\x18\x02 \x01(\t\x12\x14\n\x0c\x63\x61mera_index\x18\x03 \x01(\x05\x12\x14\n\x0coptions_json\x18\x04 \x01(\t\x12\x10\n\x08provider\x18\x05 \x01(\t\x12\x0f\n\x07max_fps\x18\x06 \x01(\x01\"Z\n\x0b\x43\x61meraFrame\x12\x0c\n\x04jpeg\x18\x01 \x01(\x0c\x12\x13\n\x0bresult_json\x18\x02 \x01(\t\x12\x19\n\x11timestamp_unix_ms\x18\x03 \x01(\x03\x12\r\n\x05\x65rror\x18\x04 \x01(\t2\x95\x03\n\x10InferenceService\x12\x66\n\rDescribeModel\x12).mlstudio.runtime.v1.DescribeModelRequest\x1a*.mlstudio.runtime.v1.DescribeModelResponse\x12\x63\n\x0cRunInference\x12(.mlstudio.runtime.v1.RunInferenceRequest\x1a).mlstudio.runtime.v1.RunInferenceResponse\x12\\\n\x0cStreamCamera\x12(.mlstudio.runtime.v1.StreamCameraRequest\x1a .mlstudio.runtime.v1.CameraFrame0\x01\x12V\n\x08Generate\x12$.mlstudio.runtime.v1.GenerateRequest\x1a\".mlstudio.runtime.v1.GenerateEvent0\x01\x62\x06proto3')
 
 _globals = globals()
 _builder.BuildMessageAndEnumDescriptors(DESCRIPTOR, _globals)
 _builder.BuildTopDescriptorsAndMessages(DESCRIPTOR, 'mlstudio.runtime.v1.inference_pb2', _globals)
 if not _descriptor._USE_C_DESCRIPTORS:
   DESCRIPTOR._loaded_options = None
-  _globals['_DESCRIBEMODELREQUEST']._serialized_start=60
-  _globals['_DESCRIBEMODELREQUEST']._serialized_end=116
-  _globals['_DESCRIBEMODELRESPONSE']._serialized_start=118
-  _globals['_DESCRIBEMODELRESPONSE']._serialized_end=165
-  _globals['_RUNINFERENCEREQUEST']._serialized_start=167
-  _globals['_RUNINFERENCEREQUEST']._serialized_end=291
-  _globals['_RUNINFERENCERESPONSE']._serialized_start=293
-  _globals['_RUNINFERENCERESPONSE']._serialized_end=336
-  _globals['_STREAMCAMERAREQUEST']._serialized_start=339
-  _globals['_STREAMCAMERAREQUEST']._serialized_end=473
-  _globals['_CAMERAFRAME']._serialized_start=475
-  _globals['_CAMERAFRAME']._serialized_end=565
-  _globals['_INFERENCESERVICE']._serialized_start=568
-  _globals['_INFERENCESERVICE']._serialized_end=885
+  _globals['_GENERATEREQUEST']._serialized_start=60
+  _globals['_GENERATEREQUEST']._serialized_end=133
+  _globals['_GENERATEEVENT']._serialized_start=135
+  _globals['_GENERATEEVENT']._serialized_end=170
+  _globals['_DESCRIBEMODELREQUEST']._serialized_start=172
+  _globals['_DESCRIBEMODELREQUEST']._serialized_end=228
+  _globals['_DESCRIBEMODELRESPONSE']._serialized_start=230
+  _globals['_DESCRIBEMODELRESPONSE']._serialized_end=277
+  _globals['_RUNINFERENCEREQUEST']._serialized_start=279
+  _globals['_RUNINFERENCEREQUEST']._serialized_end=403
+  _globals['_RUNINFERENCERESPONSE']._serialized_start=405
+  _globals['_RUNINFERENCERESPONSE']._serialized_end=448
+  _globals['_STREAMCAMERAREQUEST']._serialized_start=451
+  _globals['_STREAMCAMERAREQUEST']._serialized_end=585
+  _globals['_CAMERAFRAME']._serialized_start=587
+  _globals['_CAMERAFRAME']._serialized_end=677
+  _globals['_INFERENCESERVICE']._serialized_start=680
+  _globals['_INFERENCESERVICE']._serialized_end=1085
 # @@protoc_insertion_point(module_scope)

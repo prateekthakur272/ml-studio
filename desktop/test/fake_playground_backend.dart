@@ -124,8 +124,10 @@ ModelSignature sampleSignature({
   bool camera = true,
   bool tensors = true,
   bool dynamicSize = false,
+  bool detector = false,
   List<String> warnings = const [],
 }) => ModelSignature.fromJson({
+  'detector': detector,
   'schema_version': '1.0',
   'model': {
     'name': 'resnet',

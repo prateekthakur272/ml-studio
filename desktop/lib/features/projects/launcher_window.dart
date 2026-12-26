@@ -111,10 +111,12 @@ class _LauncherWindowState extends State<LauncherWindow> {
 
     final cfg = ProjectFolder.readSync(normalized);
     if (cfg.hasProjectManifest) {
-      setState(
-        () => _notice =
-            'Found .mlstudio project in "${p.basename(normalized)}", but it is not registered in this database.',
-      );
+      // The folder is a project this database has lost track of (a new
+      // database, or a folder copied from another computer).
+      await widget.projects.register(normalized);
+      if (!mounted) return;
+      final failure = widget.projects.error;
+      if (failure != null) setState(() => _notice = failure.message);
       return;
     }
 
@@ -297,7 +299,7 @@ class _LauncherWindowState extends State<LauncherWindow> {
                                                 weight: FontWeight.w600,
                                               ),
                                               T(
-                                                'Machine Learning Studio • Local model inspection',
+                                                'Inspect, run, evaluate and chat with your models, on this computer',
                                                 size: 13,
                                                 color: pal.muted,
                                                 maxLines: 2,
@@ -459,7 +461,7 @@ class _LauncherWindowState extends State<LauncherWindow> {
               : () => setState(() => _showSettings = true),
         ),
         const SizedBox(height: 24),
-        const T('Workspace Layout', size: 15.5, weight: FontWeight.w500),
+        const T('What you can do', size: 15.5, weight: FontWeight.w500),
         const SizedBox(height: 10),
         Container(
           padding: const EdgeInsets.all(14),
@@ -472,15 +474,27 @@ class _LauncherWindowState extends State<LauncherWindow> {
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
               _InfoBullet(
-                icon: Icons.folder_special_outlined,
-                title: 'Project Configuration',
-                detail: 'Opening a project shows its Overview panel with editable .mlstudio properties, import defaults, and viewer preferences.',
+                icon: Icons.account_tree_outlined,
+                title: 'Inspect',
+                detail: 'Explore ONNX and TensorFlow Lite graphs node by node, or browse the tensors of SafeTensors, PyTorch, GGUF and NumPy files.',
               ),
               const SizedBox(height: 10),
               _InfoBullet(
-                icon: Icons.account_tree_outlined,
-                title: 'Model Inspector',
-                detail: 'Explore ONNX and TensorFlow Lite graphs node by node, or browse the tensors of SafeTensors, PyTorch, GGUF and NumPy files.',
+                icon: Icons.play_circle_outline_rounded,
+                title: 'Try',
+                detail: 'Run a model on a picture, the camera or text in the Playground, with bounding boxes and tunable thresholds. Chat with GGUF language models.',
+              ),
+              const SizedBox(height: 10),
+              _InfoBullet(
+                icon: Icons.bar_chart_rounded,
+                title: 'Evaluate',
+                detail: 'Add a COCO, YOLO, Pascal VOC, class-folder or CSV dataset, browse it, and score a model on it with charts and comparisons.',
+              ),
+              const SizedBox(height: 10),
+              _InfoBullet(
+                icon: Icons.folder_special_outlined,
+                title: 'Keep it in the project',
+                detail: 'Models, datasets and runs belong to the project folder, so a folder opened on another computer brings its work with it.',
               ),
             ],
           ),

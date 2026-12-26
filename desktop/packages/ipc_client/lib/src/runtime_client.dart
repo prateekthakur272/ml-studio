@@ -9,9 +9,12 @@ import 'package:ml_studio_domain/ml_studio_domain.dart';
 
 import 'generated/mlstudio/binder/v1/service_manager.pbgrpc.dart' as pb;
 import 'generated/mlstudio/runtime/v1/camera.pbgrpc.dart' as pb;
+import 'generated/mlstudio/runtime/v1/dataset.pbgrpc.dart' as pb;
 import 'generated/mlstudio/runtime/v1/inference.pbgrpc.dart' as pb;
 import 'generated/mlstudio/runtime/v1/inspector.pbgrpc.dart' as pb;
 import 'generated/mlstudio/runtime/v1/tasks.pbgrpc.dart' as pb;
+import 'dataset_models.dart';
+import 'llm_models.dart';
 import 'playground_models.dart';
 import 'tensor_models.dart';
 
@@ -84,11 +87,14 @@ class ArtifactInspection {
 
 /// Either a status change or a progress value.
 class TaskUpdate {
-  const TaskUpdate({this.status, this.progress, this.error});
+  const TaskUpdate({this.status, this.progress, this.error, this.output});
 
   final TaskStatus? status;
   final double? progress;
   final String? error;
+
+  /// The file a finished task made.
+  final String? output;
 }
 
 /// Typed client for one worker. Generated types do not leave this package.
@@ -101,6 +107,7 @@ class RuntimeClient {
       _inspector = pb.InspectorServiceClient(_channel, options: options),
       _inference = pb.InferenceServiceClient(_channel, options: options),
       _camera = pb.CameraServiceClient(_channel, options: options),
+      _datasets = pb.DatasetServiceClient(_channel, options: options),
       _tasks = pb.TaskServiceClient(_channel, options: options);
 
   static CallOptions _auth(String token) =>
@@ -111,6 +118,7 @@ class RuntimeClient {
   final pb.InspectorServiceClient _inspector;
   final pb.InferenceServiceClient _inference;
   final pb.CameraServiceClient _camera;
+  final pb.DatasetServiceClient _datasets;
   final pb.TaskServiceClient _tasks;
 
   static const _timeout = Duration(seconds: 10);
@@ -374,6 +382,30 @@ class RuntimeClient {
     }
   }
 
+  /// A model's answer, piece by piece. The stream ends with the stats; when
+  /// the listener cancels, that cancels the call, which stops the model.
+  Stream<GenerationEvent> generate(
+    String path,
+    Map<String, Object?> request,
+  ) async* {
+    final events = _inference.generate(
+      pb.GenerateRequest(
+        requestId: _requestId(),
+        path: path,
+        requestJson: jsonEncode(request),
+      ),
+    );
+    try {
+      await for (final event in events) {
+        yield GenerationEvent.parse(event.eventJson);
+      }
+    } on GrpcError catch (error) {
+      throw _translate(error, null);
+    } finally {
+      unawaited(events.cancel());
+    }
+  }
+
   static T _parse<T>(T Function() parse, String what) {
     try {
       return parse();
@@ -386,6 +418,72 @@ class RuntimeClient {
       );
     }
   }
+
+  Future<DatasetDescription> describeDataset(
+    String path, {
+    String options = '',
+    bool refresh = false,
+  }) => _guard(() async {
+    final r = await _datasets.describeDataset(
+      pb.DescribeDatasetRequest(
+        requestId: _requestId(),
+        path: path,
+        optionsJson: options,
+        refresh: refresh,
+      ),
+      options: CallOptions(timeout: _parseTimeout),
+    );
+    return DatasetDescription.fromJson(
+      jsonDecode(r.descriptionJson) as Map<String, dynamic>,
+    );
+  });
+
+  Future<SamplePage> listSamples(
+    String path, {
+    String options = '',
+    String split = '',
+    int? classIndex,
+    bool problemsOnly = false,
+    int offset = 0,
+    int limit = 60,
+  }) => _guard(() async {
+    final r = await _datasets.listSamples(
+      pb.ListSamplesRequest(
+        requestId: _requestId(),
+        path: path,
+        optionsJson: options,
+        split: split,
+        classIndex: classIndex,
+        problemsOnly: problemsOnly,
+        offset: offset,
+        limit: limit,
+      ),
+      options: CallOptions(timeout: _parseTimeout),
+    );
+    return SamplePage.fromJson(jsonDecode(r.pageJson) as Map<String, dynamic>);
+  });
+
+  Future<SampleDetail> readSample(
+    String path,
+    int sampleId, {
+    String options = '',
+    int maxSide = 320,
+  }) => _guard(() async {
+    final r = await _datasets.readSample(
+      pb.ReadSampleRequest(
+        requestId: _requestId(),
+        path: path,
+        optionsJson: options,
+        sampleId: sampleId,
+        maxSide: maxSide,
+      ),
+      options: CallOptions(timeout: _parseTimeout),
+    );
+    return SampleDetail.fromJson(
+      jsonDecode(r.sampleJson) as Map<String, dynamic>,
+      Uint8List.fromList(r.image),
+    );
+  });
 
   Future<void> startTask(
     String taskId,
@@ -427,6 +525,7 @@ class RuntimeClient {
               : null,
           progress: (payload['progress'] as num?)?.toDouble(),
           error: payload['error'] as String?,
+          output: payload['output'] as String?,
         );
       }
     } on GrpcError catch (error) {

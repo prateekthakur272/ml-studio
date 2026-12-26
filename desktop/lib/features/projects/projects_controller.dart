@@ -40,6 +40,13 @@ class ProjectsController extends ChangeNotifier {
     show(created.id);
   });
 
+  /// Adds a project folder the database does not know, then opens it.
+  Future<bool> register(String rootPath) => _run(() async {
+    final project = await _repository.register(rootPath);
+    projects = await _repository.list();
+    show(project.id);
+  });
+
   Future<bool> open(String id) => _run(() async {
     await _repository.open(id);
     projects = await _repository.list();

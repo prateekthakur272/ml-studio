@@ -26,6 +26,7 @@ class GraphOptionsBar extends StatelessWidget {
     required this.controller,
     this.onOpenPlayground,
     this.playgroundReason,
+    this.onEvaluate,
   });
 
   final ModelViewController controller;
@@ -35,6 +36,9 @@ class GraphOptionsBar extends StatelessWidget {
 
   /// Why the model cannot be run; the button is then disabled.
   final String? playgroundReason;
+
+  /// Starts an evaluation of this model on a dataset; hidden when null.
+  final VoidCallback? onEvaluate;
 
   @override
   Widget build(BuildContext context) {
@@ -93,6 +97,20 @@ class GraphOptionsBar extends StatelessWidget {
                 height: 28,
                 outlined: true,
                 onClick: playgroundReason == null ? onOpenPlayground : null,
+              ),
+            ),
+          ],
+          if (onEvaluate != null) ...[
+            const SizedBox(width: 6),
+            Tooltip(
+              message: playgroundReason ?? 'Score the model on a dataset',
+              child: Btn(
+                key: const ValueKey('evaluate-model'),
+                label: 'Evaluate',
+                icon: Icons.bar_chart_rounded,
+                height: 28,
+                outlined: true,
+                onClick: playgroundReason == null ? onEvaluate : null,
               ),
             ),
           ],

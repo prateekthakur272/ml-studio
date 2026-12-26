@@ -46,7 +46,10 @@ func TestRejectsBadManifests(t *testing.T) {
 		"no services":       "manifest_version = 1\n",
 		"command":           strings.Replace(valid, `command = ["bin/a", "--x"]`, "", 1),
 		"interfaces":        strings.Replace(valid, `interfaces = ["p.A"]`, "", 1),
-		"singleton":         strings.Replace(valid, `"singleton"`, `"per_key"`, 1),
+		"singleton":         strings.Replace(valid, `"singleton"`, `"many"`, 1),
+		"key_field":         strings.Replace(valid, `"singleton"`, `"per_key"`, 1),
+		"need instances":    valid + "key_field = 2\n",
+		"idle_timeout":      strings.Replace(valid, `"singleton"`, `"per_key"`, 1) + "key_field = 2\nidle_timeout = \"x\"\n",
 		"already belongs":   valid + "[services.b]\ncommand=[\"b\"]\ninterfaces=[\"p.A\"]\ninstances=\"singleton\"\n",
 		"positive duration": valid + "start_timeout = \"soon\"\n",
 	}
@@ -54,5 +57,19 @@ func TestRejectsBadManifests(t *testing.T) {
 		if _, err := load(t, text); err == nil || !strings.Contains(err.Error(), want) {
 			t.Errorf("%s: got %v", want, err)
 		}
+	}
+}
+
+func TestPerKeyServicesGetTheirLimits(t *testing.T) {
+	text := strings.Replace(valid, `"singleton"`, `"per_key"`, 1) + "key_field = 2\n"
+	manifest, err := load(t, text)
+	if err != nil {
+		t.Fatal(err)
+	}
+	service := manifest.ServiceFor("p.A")
+	if !service.PerKey || service.KeyField != 2 ||
+		service.MaxInstances != config.DefaultMaxInstances ||
+		service.IdleTimeout != config.DefaultIdleTimeout {
+		t.Fatalf("unexpected: %+v", service)
 	}
 }

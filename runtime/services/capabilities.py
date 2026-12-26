@@ -18,6 +18,10 @@ def operations() -> list[str]:
     The list is global: whether a given file can run is decided per file."""
     found = ["diagnostics.self_test"]
     found += [name for name, feature in _INFERENCE if onnx_runtime.feature_available(feature)]
+    from adapters import llm
+
+    if llm.available():
+        found.append("inference.llm")
     found += [f"format.{format_id}.unavailable" for format_id in registry.unavailable_formats()]
     return found
 

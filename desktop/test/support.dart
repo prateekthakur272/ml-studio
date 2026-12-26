@@ -19,6 +19,21 @@ class MemoryProjects implements ProjectRepository {
   final items = <Project>[];
 
   @override
+  Future<Project> register(String rootPath) async {
+    final now = DateTime.utc(2026);
+    final project = Project(
+      id: 'p${items.length}',
+      name: p.basename(rootPath),
+      rootPath: rootPath,
+      createdAt: now,
+      updatedAt: now,
+      schemaVersion: 1,
+    );
+    items.add(project);
+    return project;
+  }
+
+  @override
   Future<Project> create({
     required String name,
     required String rootPath,
@@ -68,11 +83,11 @@ class MemoryTasks implements TaskRepository {
   }
 
   @override
-  Future<List<TaskRecord>> recent({int limit = 50}) async =>
+  Future<List<TaskRecord>> recent({String? projectId, int limit = 50}) async =>
       saved.values.toList();
 
   @override
-  Future<int> interruptUnfinished() async => 0;
+  Future<int> interruptUnfinished({String? projectId}) async => 0;
 }
 
 LogStore quietLog() => LogStore();
@@ -91,7 +106,7 @@ class MemoryArtifacts implements ArtifactRepository {
   ];
 
   @override
-  Future<void> remove(String artifactId) async =>
+  Future<void> remove(String projectId, String artifactId) async =>
       items.removeWhere((i) => i.$1.id == artifactId);
 }
 

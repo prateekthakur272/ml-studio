@@ -27,7 +27,6 @@ SS = 4
 S = 1024
 
 
-
 def rgb(value):
     return np.array([(value >> 16) & 255, (value >> 8) & 255, value & 255], np.float32)
 
@@ -56,18 +55,14 @@ def background(size):
 def render(size, bold=False):
     W = size * SS
     k = W / S
-    tile = Image.fromarray(np.clip(background(W), 0, 255).astype(np.uint8)).convert(
-        "RGBA"
-    )
+    tile = Image.fromarray(np.clip(background(W), 0, 255).astype(np.uint8)).convert("RGBA")
     mark = Image.new("RGBA", (W, W), (0, 0, 0, 0))
     draw = ImageDraw.Draw(mark)
     accent, lite = (56, 189, 248, 255), (196, 236, 255, 255)
 
     def dot(p, r, colour):
         x, y = p
-        draw.ellipse(
-            [(x - r) * k, (y - r) * k, (x + r) * k, (y + r) * k], fill=colour
-        )
+        draw.ellipse([(x - r) * k, (y - r) * k, (x + r) * k, (y + r) * k], fill=colour)
 
     # inputs, hub and output; leftmost and rightmost edges are equidistant
     # from the tile centre
@@ -85,9 +80,7 @@ def render(size, bold=False):
             weights = (u**3, 3 * u * u * t, 3 * u * t * t, t**3)
             q = [sum(w * p[j] for w, p in zip(weights, pts)) for j in (0, 1)]
             dot(q, link, accent)
-    draw.rectangle(
-        [hub[0] * k, (512 - link) * k, out[0] * k, (512 + link) * k], fill=accent
-    )
+    draw.rectangle([hub[0] * k, (512 - link) * k, out[0] * k, (512 + link) * k], fill=accent)
 
     for p in inputs:
         dot(p, node, lite)

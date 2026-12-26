@@ -5,6 +5,9 @@ import threading
 import time
 from collections.abc import Callable, Iterator
 
+from adapters import evaluation
+from adapters.base.errors import AdapterError
+from services import conversion
 from services.log import log
 
 SELF_TEST = "diagnostics.self_test"
@@ -28,6 +31,7 @@ class Task:
         self.events: list[Event] = []
         self.cancel_requested = threading.Event()
         self.changed = threading.Condition()
+        self.thread: threading.Thread | None = None
 
     def _emit(self, event_type: str, payload: dict) -> None:
         # Caller holds self.changed.
@@ -66,6 +70,55 @@ def _self_test(config: dict) -> Callable[[Task], None]:
     return run
 
 
+def _conversion(config: dict) -> Callable[[Task], None]:
+    try:
+        source, output_dir, shape = conversion.request(config)
+    except ValueError as error:
+        raise TaskError("invalid", str(error)) from error
+
+    def run(task: Task) -> None:
+        try:
+            output = conversion.convert(source, output_dir, task.cancel_requested, shape)
+        except conversion.ConversionError as error:
+            log("warning", "INVALID_REQUEST", "conversion failed", task.task_id)
+            task.set_status("failed", error=str(error))
+            return
+        if output is None:
+            task.set_status("cancelled")
+        else:
+            task.set_status("completed", output=str(output))
+
+    return run
+
+
+def _evaluation(config: dict) -> Callable[[Task], None]:
+    try:
+        evaluation.request(config)
+    except AdapterError as error:
+        raise TaskError("invalid", str(error)) from error
+
+    def run(task: Task) -> None:
+        try:
+            output = evaluation.evaluate(config, task.progress, task.cancel_requested.is_set)
+        except AdapterError as error:
+            log("warning", error.code, "evaluation failed", task.task_id)
+            task.set_status("failed", error=str(error))
+            return
+        if output is None:
+            task.set_status("cancelled")
+        else:
+            task.set_status("completed", output=str(output))
+
+    return run
+
+
+TASK_TYPES = {
+    SELF_TEST: _self_test,
+    conversion.TASK_TYPE: _conversion,
+    "evaluate.model": _evaluation,
+}
+
+
 class TaskManager:
     def __init__(self):
         self._tasks: dict[str, Task] = {}
@@ -74,7 +127,7 @@ class TaskManager:
     def start(self, task_id: str, task_type: str, configuration_json: bytes) -> Task:
         if not task_id:
             raise TaskError("invalid", "task_id is required")
-        if task_type != SELF_TEST:
+        if task_type not in TASK_TYPES:
             raise TaskError("invalid", f"unsupported task type: {task_type}")
         try:
             config = json.loads(configuration_json or b"{}")
@@ -82,7 +135,7 @@ class TaskManager:
             raise TaskError("invalid", "configuration_json is not valid JSON") from error
         if not isinstance(config, dict):
             raise TaskError("invalid", "configuration must be a JSON object")
-        run = _self_test(config)
+        run = TASK_TYPES[task_type](config)
 
         with self._lock:
             if task_id in self._tasks:
@@ -94,7 +147,8 @@ class TaskManager:
             task = self._tasks[task_id] = Task(task_id)
         with task.changed:
             task._emit("status", {"status": "running"})
-        threading.Thread(target=self._guard, args=(task, run), daemon=True).start()
+        task.thread = threading.Thread(target=self._guard, args=(task, run), daemon=True)
+        task.thread.start()
         return task
 
     def _prune(self) -> None:
@@ -106,6 +160,9 @@ class TaskManager:
     def _guard(task: Task, run: Callable[[Task], None]) -> None:
         try:
             run(task)
+        except MemoryError:
+            log("error", "RESOURCE_EXHAUSTED", "out of memory", task.task_id)
+            task.set_status("failed", error="The task ran out of memory.")
         except Exception as error:  # reported to the client, never swallowed
             log("error", "INTERNAL_ERROR", f"{type(error).__name__}: {error}", task.task_id)
             task.set_status("failed", error="The task failed inside the worker.")
@@ -124,6 +181,10 @@ class TaskManager:
     def cancel_all(self) -> None:
         for task_id in list(self._tasks):
             self.cancel(task_id)
+        # A conversion has a child process to end before this one exits.
+        for task in list(self._tasks.values()):
+            if task.thread is not None:
+                task.thread.join(timeout=2)
 
     def events(self, task_id: str, is_active: Callable[[], bool]) -> Iterator[Event]:
         task = self._tasks.get(task_id)

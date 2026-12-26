@@ -2,6 +2,7 @@
 """Developer tasks for the whole product: setup | gen | format | lint | test | build | package.
 
 `package` makes the release app with the binder and runtime inside it.
+`package --without-converter` leaves out PyTorch and Ultralytics (AGPL-3.0).
 
 Only calls each component's own `dev.py` (desktop's is in desktop/scripts/); it knows nothing about their insides.
 """
@@ -42,9 +43,9 @@ def script(component: str) -> Path:
     return (folder / "scripts" if component == "desktop" else folder) / "dev.py"
 
 
-def package() -> None:
+def package(*runtime_options) -> None:
     """Builds the binder and runtime, hands them to the app, builds the release."""
-    run(script("runtime"), "build")
+    run(script("runtime"), "build", *runtime_options)
     run(script("binder"), "build")
     bundle = ROOT / "desktop" / "bundle"
     shutil.rmtree(bundle, ignore_errors=True)
@@ -55,8 +56,8 @@ def package() -> None:
 
 
 if __name__ == "__main__":
-    if sys.argv[1:] == ["package"]:
-        package()
+    if sys.argv[1:] in (["package"], ["package", "--without-converter"]):
+        package(*sys.argv[2:])
         sys.exit()
     if len(sys.argv) != 2 or sys.argv[1] not in STEPS:
         sys.exit(__doc__)

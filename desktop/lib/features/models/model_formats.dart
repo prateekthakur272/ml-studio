@@ -158,8 +158,8 @@ String? playgroundBlockedReason(
     return '${formatName(format)} files cannot be run here yet; open the '
         'Tensors view to inspect the weights';
   }
-  if (supportedOperations != null &&
-      !supportedOperations.contains('inference.run')) {
+  final needed = format == 'gguf' ? 'inference.llm' : 'inference.run';
+  if (supportedOperations != null && !supportedOperations.contains(needed)) {
     return 'The running worker cannot run models. Check the runtime in '
         'Settings.';
   }

@@ -8,6 +8,11 @@ abstract interface class ProjectRepository {
   /// Most recently opened first.
   Future<List<Project>> list();
 
+  /// Adds a project that already has a folder with a manifest, such as one the
+  /// database lost. Keeps the manifest's id and name when it can. Throws
+  /// [AppError] if the folder has no readable manifest.
+  Future<Project> register(String rootPath);
+
   /// Loads the project and marks it as recently used.
   Future<Project> open(String id);
 
@@ -24,13 +29,36 @@ abstract interface class ArtifactRepository {
   Future<List<(Artifact, ModelRecord)>> list(String projectId);
 
   /// Removes the reference. Never deletes files on disk.
-  Future<void> remove(String artifactId);
+  Future<void> remove(String projectId, String artifactId);
+}
+
+abstract interface class DatasetRepository {
+  /// Adds or updates. Throws [AppError] if the project already has the path.
+  Future<void> save(Dataset dataset);
+
+  /// Oldest first.
+  Future<List<Dataset>> list(String projectId);
+
+  /// Removes the reference. Never deletes files on disk.
+  Future<void> remove(String projectId, String datasetId);
+}
+
+abstract interface class EvaluationRepository {
+  Future<void> save(EvaluationRun run);
+
+  /// Newest first.
+  Future<List<EvaluationRun>> list(String projectId);
+
+  Future<void> remove(String projectId, String runId);
 }
 
 abstract interface class TaskRepository {
   Future<void> save(TaskRecord task);
-  Future<List<TaskRecord>> recent({int limit = 50});
 
-  /// Marks every unfinished task as interrupted. Called at startup.
-  Future<int> interruptUnfinished();
+  /// Of one project, or of the app when [projectId] is null.
+  Future<List<TaskRecord>> recent({String? projectId, int limit = 50});
+
+  /// Marks every unfinished task of the project (or of the app) as
+  /// interrupted. Called when they are first loaded.
+  Future<int> interruptUnfinished({String? projectId});
 }

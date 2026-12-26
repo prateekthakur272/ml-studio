@@ -10,7 +10,7 @@ final class AppConfig {
   static const String vendor = 'Prateek Thakur';
   static const String developerHandle = 'prateekthakur272';
   static const String tagline =
-      'A local-first desktop IDE for inspecting machine-learning models.';
+      'A local-first desktop IDE to inspect, run, evaluate and chat with machine-learning models.';
   static const String copyright =
       'Copyright © 2026 $vendor. All rights reserved.';
 

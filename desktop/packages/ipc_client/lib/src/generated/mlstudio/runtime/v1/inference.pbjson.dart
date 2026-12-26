@@ -15,6 +15,33 @@ import 'dart:convert' as $convert;
 import 'dart:core' as $core;
 import 'dart:typed_data' as $typed_data;
 
+@$core.Deprecated('Use generateRequestDescriptor instead')
+const GenerateRequest$json = {
+  '1': 'GenerateRequest',
+  '2': [
+    {'1': 'request_id', '3': 1, '4': 1, '5': 9, '10': 'requestId'},
+    {'1': 'path', '3': 2, '4': 1, '5': 9, '10': 'path'},
+    {'1': 'request_json', '3': 3, '4': 1, '5': 9, '10': 'requestJson'},
+  ],
+};
+
+/// Descriptor for `GenerateRequest`. Decode as a `google.protobuf.DescriptorProto`.
+final $typed_data.Uint8List generateRequestDescriptor = $convert.base64Decode(
+    'Cg9HZW5lcmF0ZVJlcXVlc3QSHQoKcmVxdWVzdF9pZBgBIAEoCVIJcmVxdWVzdElkEhIKBHBhdG'
+    'gYAiABKAlSBHBhdGgSIQoMcmVxdWVzdF9qc29uGAMgASgJUgtyZXF1ZXN0SnNvbg==');
+
+@$core.Deprecated('Use generateEventDescriptor instead')
+const GenerateEvent$json = {
+  '1': 'GenerateEvent',
+  '2': [
+    {'1': 'event_json', '3': 1, '4': 1, '5': 9, '10': 'eventJson'},
+  ],
+};
+
+/// Descriptor for `GenerateEvent`. Decode as a `google.protobuf.DescriptorProto`.
+final $typed_data.Uint8List generateEventDescriptor = $convert.base64Decode(
+    'Cg1HZW5lcmF0ZUV2ZW50Eh0KCmV2ZW50X2pzb24YASABKAlSCWV2ZW50SnNvbg==');
+
 @$core.Deprecated('Use describeModelRequestDescriptor instead')
 const DescribeModelRequest$json = {
   '1': 'DescribeModelRequest',

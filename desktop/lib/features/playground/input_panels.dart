@@ -5,6 +5,7 @@ import '../../components/layout.dart';
 import '../../components/text.dart';
 import '../../theme/theme.dart';
 import '../models/model_list.dart' show formatBytes;
+import 'detection_settings.dart';
 import 'playground_controller.dart';
 import 'playground_files.dart';
 import 'playground_options.dart';
@@ -110,8 +111,17 @@ class PreprocessingSection extends StatelessWidget {
     final spec = controller.signature!.image!;
     final o = controller.imageOptions;
     final uint8 = spec.dtype == 'uint8';
-    return PanelSection(
+    final summary = [
+      '${spec.layout} · ${spec.channels} channel${spec.channels == 1 ? '' : 's'}',
+      o.resize.label,
+      o.bgr ? 'BGR' : 'RGB',
+      if (!uint8) o.norm.label,
+    ].join(' · ');
+    return FoldSection(
       'PREPROCESSING',
+      summary: summary,
+      // Sizes the model does not fix have to be given, so show them.
+      openAtStart: spec.height == null || spec.width == null,
       children: [
         Padding(
           padding: const EdgeInsets.only(bottom: 8),
@@ -245,6 +255,426 @@ class PreprocessingSection extends StatelessWidget {
   }
 }
 
+/// How to read the outputs, for image and camera modes.
+class OutputSection extends StatelessWidget {
+  const OutputSection({super.key, required this.controller});
+
+  final PlaygroundController controller;
+
+  @override
+  Widget build(BuildContext context) {
+    final o = controller.imageOptions;
+    Widget choice<V>(
+      String label,
+      V value,
+      List<(V, String)> items,
+      void Function(V) set,
+    ) => Labeled(
+      label,
+      DropdownField<V>(
+        value: value,
+        items: items,
+        onChanged: (v) => controller.edit(() => set(v)),
+      ),
+    );
+    return PanelSection(
+      'OUTPUT',
+      children: [
+        choice('Read as', o.output, [
+          for (final k in OutputKind.values) (k, k.label),
+        ], (v) => o.output = v),
+        if (o.output == OutputKind.detection) ...[
+          choice('Output layout', o.boxLayout, [
+            for (final l in BoxLayout.values) (l, l.label),
+          ], (v) => o.boxLayout = v),
+          choice('Box values', o.boxFormat, [
+            for (final f in BoxFormat.values) (f, f.label),
+          ], (v) => o.boxFormat = v),
+        ],
+      ],
+    );
+  }
+}
+
+/// Which boxes a detector shows and how they look. Everything here applies at
+/// once, to the picture on screen and to each new camera frame.
+class DetectionSection extends StatelessWidget {
+  const DetectionSection({super.key, required this.controller});
+
+  final PlaygroundController controller;
+
+  @override
+  Widget build(BuildContext context) {
+    if (!controller.hasDetections) return const SizedBox.shrink();
+    final p = context.pal;
+    final d = controller.detection;
+    final choices = controller.classChoices;
+    String percent(double v) => '${(v * 100).round()}%';
+
+    Widget slider({
+      required String label,
+      required String value,
+      required double current,
+      required double min,
+      required double max,
+      required int divisions,
+      required ValueChanged<double> onChanged,
+      String? hint,
+      Key? sliderKey,
+
+      /// Set for a share between 0 and 1: it can then be typed in as a percent.
+      ValueChanged<double>? typed,
+    }) => Padding(
+      padding: const EdgeInsets.only(bottom: 6),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Row(
+            children: [
+              Expanded(child: T(label, size: 11.5, color: p.muted)),
+              if (typed != null)
+                _PercentField(
+                  key: ValueKey('$label-field'),
+                  value: current,
+                  min: min,
+                  onChanged: (v) => controller.edit(() => typed(v)),
+                )
+              else
+                MonoText(value, size: 11.5),
+            ],
+          ),
+          SliderTheme(
+            data: SliderTheme.of(context).copyWith(
+              trackHeight: 3,
+              thumbShape: const RoundSliderThumbShape(enabledThumbRadius: 7),
+              overlayShape: const RoundSliderOverlayShape(overlayRadius: 14),
+            ),
+            child: Slider(
+              key: sliderKey,
+              value: current.clamp(min, max),
+              min: min,
+              max: max,
+              divisions: divisions,
+              onChanged: (v) => controller.edit(() => onChanged(v)),
+            ),
+          ),
+          if (hint != null) T(hint, size: 11, color: p.muted, maxLines: 3),
+        ],
+      ),
+    );
+
+    return PanelSection(
+      'DETECTION',
+      children: [
+        slider(
+          sliderKey: const ValueKey('box-confidence'),
+          label: 'Confidence threshold',
+          value: percent(d.confidence),
+          current: d.confidence,
+          min: DetectionSettings.floor,
+          max: 1,
+          divisions: 99,
+          onChanged: (v) => d.confidence = v,
+          typed: (v) => d.confidence = v,
+        ),
+        slider(
+          sliderKey: const ValueKey('box-overlap'),
+          label: 'NMS overlap limit',
+          value: percent(d.overlap),
+          current: d.overlap,
+          min: 0,
+          max: 1,
+          divisions: 100,
+          onChanged: (v) => d.overlap = v,
+          typed: (v) => d.overlap = v,
+          hint:
+              'A box is dropped when a better one overlaps it by more than '
+              'this. Lower removes more.',
+        ),
+        CheckRow(
+          label: 'Remove overlaps between different classes',
+          value: d.agnostic,
+          onChanged: (v) => controller.edit(() => d.agnostic = v),
+        ),
+        Labeled(
+          'Most boxes to show',
+          LineField(
+            key: const ValueKey('box-max'),
+            width: 80,
+            value: '${d.maxBoxes}',
+            onChanged: (v) {
+              final n = int.tryParse(v.trim());
+              if (n != null && n >= 1 && n <= 300) {
+                controller.edit(() => d.maxBoxes = n);
+              }
+            },
+          ),
+        ),
+        if (choices.isNotEmpty)
+          Labeled(
+            'Classes',
+            Btn(
+              label: d.classes == null
+                  ? 'All ${choices.length} classes'
+                  : '${d.classes!.length} of ${choices.length} classes',
+              icon: Icons.filter_list_rounded,
+              height: 28,
+              onClick: () async {
+                final chosen = await showDialog<Set<int>?>(
+                  context: context,
+                  builder: (_) =>
+                      ClassPickerDialog(choices: choices, selected: d.classes),
+                );
+                // Null from the dialog means it was dismissed.
+                if (chosen != null) {
+                  controller.edit(
+                    () => d.classes = chosen.length == choices.length
+                        ? null
+                        : chosen,
+                  );
+                }
+              },
+            ),
+          ),
+        FoldSection(
+          'DISPLAY',
+          summary: 'names, scores, line width',
+          children: [
+            CheckRow(
+              label: 'Show class names',
+              value: d.showLabels,
+              onChanged: (v) => controller.edit(() => d.showLabels = v),
+            ),
+            CheckRow(
+              label: 'Show scores',
+              value: d.showScores,
+              onChanged: (v) => controller.edit(() => d.showScores = v),
+            ),
+            slider(
+              label: 'Line width',
+              value: d.lineWidth.toStringAsFixed(1),
+              current: d.lineWidth,
+              min: 1,
+              max: 6,
+              divisions: 10,
+              onChanged: (v) => d.lineWidth = v,
+            ),
+          ],
+        ),
+        if (!d.isDefault)
+          Align(
+            alignment: Alignment.centerLeft,
+            child: Btn(
+              label: 'Reset detection settings',
+              outlined: true,
+              height: 28,
+              onClick: () => controller.edit(d.reset),
+            ),
+          ),
+      ],
+    );
+  }
+}
+
+/// A percentage typed into a box. Keeps what is being typed (`0.` on the way
+/// to `0.3`) and only takes the number once it is a valid one.
+class _PercentField extends StatefulWidget {
+  const _PercentField({
+    super.key,
+    required this.value,
+    required this.min,
+    required this.onChanged,
+  });
+
+  /// A share from 0 to 1.
+  final double value;
+  final double min;
+  final ValueChanged<double> onChanged;
+
+  @override
+  State<_PercentField> createState() => _PercentFieldState();
+}
+
+class _PercentFieldState extends State<_PercentField> {
+  late final TextEditingController _controller = TextEditingController(
+    text: _format(widget.value),
+  );
+
+  static String _format(double share) {
+    final percent = share * 100;
+    return percent == percent.roundToDouble()
+        ? percent.round().toString()
+        : percent.toStringAsFixed(1);
+  }
+
+  double? _parsed() {
+    final v = double.tryParse(_controller.text.trim());
+    return v == null ? null : v / 100;
+  }
+
+  @override
+  void didUpdateWidget(_PercentField old) {
+    super.didUpdateWidget(old);
+    // The slider moved: show it, unless this box already says the same.
+    final typed = _parsed();
+    if (typed == null || (typed - widget.value).abs() > 0.0005) {
+      _controller.text = _format(widget.value);
+    }
+  }
+
+  @override
+  void dispose() {
+    _controller.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final p = context.pal;
+    return Container(
+      width: 74,
+      height: 26,
+      padding: const EdgeInsets.symmetric(horizontal: 8),
+      decoration: BoxDecoration(
+        color: p.field,
+        borderRadius: BorderRadius.circular(6),
+        border: Border.all(color: p.border),
+      ),
+      child: Row(
+        children: [
+          Expanded(
+            child: TextField(
+              controller: _controller,
+              textAlign: TextAlign.right,
+              cursorHeight: 13,
+              cursorColor: p.accent,
+              style: TextStyle(
+                color: p.text,
+                fontSize: 12,
+                fontFamily: kMonoFontFamily,
+              ),
+              decoration: const InputDecoration(
+                isCollapsed: true,
+                border: InputBorder.none,
+              ),
+              onChanged: (_) {
+                final v = _parsed();
+                if (v != null) {
+                  widget.onChanged(v.clamp(widget.min, 1.0));
+                }
+              },
+              // Leaving the box with something that was out of range or not a
+              // number shows what was actually taken.
+              onTapOutside: (_) => _controller.text = _format(widget.value),
+              onSubmitted: (_) => _controller.text = _format(widget.value),
+            ),
+          ),
+          Text('%', style: TextStyle(color: p.muted, fontSize: 12)),
+        ],
+      ),
+    );
+  }
+}
+
+/// A searchable list of classes to tick. Pops the chosen set, or null when
+/// dismissed.
+class ClassPickerDialog extends StatefulWidget {
+  const ClassPickerDialog({
+    super.key,
+    required this.choices,
+    required this.selected,
+  });
+
+  final List<(int, String)> choices;
+
+  /// Null means every class.
+  final Set<int>? selected;
+
+  @override
+  State<ClassPickerDialog> createState() => _ClassPickerDialogState();
+}
+
+class _ClassPickerDialogState extends State<ClassPickerDialog> {
+  late final Set<int> _chosen =
+      widget.selected?.toSet() ?? {for (final (i, _) in widget.choices) i};
+  String _filter = '';
+
+  @override
+  Widget build(BuildContext context) {
+    final shown = [
+      for (final c in widget.choices)
+        if (c.$2.toLowerCase().contains(_filter.toLowerCase())) c,
+    ];
+    return ModalScaffold(
+      title: 'Classes to show',
+      width: 460,
+      onClose: () => Navigator.pop(context),
+      actions: [
+        Btn(label: 'Cancel', onClick: () => Navigator.pop(context)),
+        Btn(
+          label: 'Apply',
+          primary: true,
+          onClick: _chosen.isEmpty
+              ? null
+              : () => Navigator.pop(context, _chosen),
+        ),
+      ],
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          LineField(
+            key: const ValueKey('class-filter'),
+            value: _filter,
+            hint: 'Filter classes',
+            onChanged: (v) => setState(() => _filter = v),
+          ),
+          const SizedBox(height: 8),
+          Row(
+            children: [
+              Btn(
+                label: 'All',
+                height: 26,
+                outlined: true,
+                onClick: () => setState(
+                  () => _chosen.addAll([for (final (i, _) in shown) i]),
+                ),
+              ),
+              const SizedBox(width: 6),
+              Btn(
+                label: 'None',
+                height: 26,
+                outlined: true,
+                onClick: () => setState(
+                  () => _chosen.removeAll([for (final (i, _) in shown) i]),
+                ),
+              ),
+              const Spacer(),
+              T('${_chosen.length} selected', size: 11.5),
+            ],
+          ),
+          const SizedBox(height: 6),
+          SizedBox(
+            height: 320,
+            child: ListView.builder(
+              itemCount: shown.length,
+              itemBuilder: (context, i) {
+                final (index, name) = shown[i];
+                return CheckRow(
+                  label: '$name  #$index',
+                  value: _chosen.contains(index),
+                  onChanged: (v) => setState(
+                    () => v ? _chosen.add(index) : _chosen.remove(index),
+                  ),
+                );
+              },
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
 /// Vision mode: pick a picture and set how it is prepared.
 class ImageInputPanel extends StatelessWidget {
   const ImageInputPanel({
@@ -366,6 +796,8 @@ class ImageInputPanel extends StatelessWidget {
             ),
           ],
         ),
+        OutputSection(controller: controller),
+        DetectionSection(controller: controller),
         PreprocessingSection(controller: controller),
         _LabelsSection(
           controller: controller,
@@ -476,6 +908,8 @@ class CameraInputPanel extends StatelessWidget {
             ),
           ],
         ),
+        OutputSection(controller: controller),
+        DetectionSection(controller: controller),
         PreprocessingSection(controller: controller),
         _LabelsSection(
           controller: controller,

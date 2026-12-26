@@ -23,6 +23,12 @@ const Version = 1
 // DefaultStartTimeout is how long a service may take to print its ready line.
 const DefaultStartTimeout = 30 * time.Second
 
+// Defaults for services with one process per key.
+const (
+	DefaultMaxInstances = 3
+	DefaultIdleTimeout  = 10 * time.Minute
+)
+
 // Service is one process the binder can start.
 type Service struct {
 	Name string
@@ -32,6 +38,16 @@ type Service struct {
 	// Interfaces are the gRPC services this process implements.
 	Interfaces   []string
 	StartTimeout time.Duration
+	// PerKey means one process per distinct value of a request field (a model
+	// path), rather than a single process. KeyField is that field's number in
+	// every request of the service's interfaces.
+	PerKey   bool
+	KeyField int
+	// MaxInstances is how many key processes may run at once; the least
+	// recently used idle one is stopped to make room.
+	MaxInstances int
+	// IdleTimeout stops a key process that has had no call for this long.
+	IdleTimeout time.Duration
 }
 
 // Manifest lists the services and which of them implements each interface.
@@ -52,6 +68,9 @@ type file struct {
 		Interfaces   []string `toml:"interfaces"`
 		Instances    string   `toml:"instances"`
 		StartTimeout string   `toml:"start_timeout"`
+		KeyField     int      `toml:"key_field"`
+		MaxInstances int      `toml:"max_instances"`
+		IdleTimeout  string   `toml:"idle_timeout"`
 	} `toml:"services"`
 }
 
@@ -94,9 +113,22 @@ func Load(path string) (*Manifest, error) {
 		if len(entry.Interfaces) == 0 {
 			return nil, fail("interfaces is required")
 		}
-		// Only one process per service is implemented so far.
-		if entry.Instances != "singleton" {
-			return nil, fail("instances must be \"singleton\", not %q", entry.Instances)
+		perKey := false
+		switch entry.Instances {
+		case "singleton":
+			if entry.KeyField != 0 || entry.MaxInstances != 0 || entry.IdleTimeout != "" {
+				return nil, fail("key_field, max_instances and idle_timeout need instances = \"per_key\"")
+			}
+		case "per_key":
+			perKey = true
+			if entry.KeyField < 1 {
+				return nil, fail("key_field must be a protobuf field number of 1 or more")
+			}
+			if entry.MaxInstances < 0 {
+				return nil, fail("max_instances must not be negative")
+			}
+		default:
+			return nil, fail("instances must be \"singleton\" or \"per_key\", not %q", entry.Instances)
 		}
 		timeout := DefaultStartTimeout
 		if entry.StartTimeout != "" {
@@ -105,10 +137,22 @@ func Load(path string) (*Manifest, error) {
 				return nil, fail("start_timeout %q is not a positive duration", entry.StartTimeout)
 			}
 		}
+		idle := DefaultIdleTimeout
+		if entry.IdleTimeout != "" {
+			idle, err = time.ParseDuration(entry.IdleTimeout)
+			if err != nil || idle <= 0 {
+				return nil, fail("idle_timeout %q is not a positive duration", entry.IdleTimeout)
+			}
+		}
+		maxInstances := entry.MaxInstances
+		if maxInstances == 0 {
+			maxInstances = DefaultMaxInstances
+		}
 		command := slices.Clone(entry.Command)
 		command[0] = executable(manifest.Dir, command[0])
 		service := &Service{
 			Name: name, Command: command, Interfaces: entry.Interfaces, StartTimeout: timeout,
+			PerKey: perKey, KeyField: entry.KeyField, MaxInstances: maxInstances, IdleTimeout: idle,
 		}
 		for _, iface := range entry.Interfaces {
 			if other := manifest.byIface[iface]; other != nil {

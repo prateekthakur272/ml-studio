@@ -4,6 +4,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:ml_studio_domain/ml_studio_domain.dart';
 import 'package:path/path.dart' as path;
 
+import '../../app/app_services.dart';
 import '../../components/buttons.dart';
 import '../../components/layout.dart';
 import '../../components/modifiers.dart';
@@ -174,6 +175,21 @@ class _NewProjectDialogState extends State<NewProjectDialog> {
   }
 }
 
+/// How many of each thing a project holds.
+class ProjectSummary {
+  const ProjectSummary({
+    required this.models,
+    required this.datasets,
+    required this.runs,
+  });
+
+  final int models;
+  final int datasets;
+  final int runs;
+
+  bool get allDone => models > 0 && datasets > 0 && runs > 0;
+}
+
 class ProjectView extends StatefulWidget {
   const ProjectView({
     super.key,
@@ -182,6 +198,11 @@ class ProjectView extends StatefulWidget {
     required this.canDelete,
     required this.models,
     this.onConfigSaved,
+    this.summary,
+    this.onImportModel,
+    this.onAddDataset,
+    this.onNewEvaluation,
+    this.onTryModel,
   });
 
   final Project project;
@@ -189,6 +210,17 @@ class ProjectView extends StatefulWidget {
   final bool canDelete;
   final Widget models;
   final VoidCallback? onConfigSaved;
+
+  /// What the project holds now; the header counts it and the guide follows it.
+  final ProjectSummary? summary;
+
+  /// Header actions; each is disabled when null.
+  final VoidCallback? onImportModel;
+  final VoidCallback? onAddDataset;
+  final VoidCallback? onNewEvaluation;
+
+  /// Opens a model in the playground, for the guide's "try it" step.
+  final VoidCallback? onTryModel;
 
   @override
   State<ProjectView> createState() => _ProjectViewState();
@@ -282,9 +314,11 @@ class _ProjectViewState extends State<ProjectView> {
     widget.onConfigSaved?.call();
   }
 
+  bool _settingsOpen = false;
+
   @override
   Widget build(BuildContext context) {
-    final p = context.pal;
+    final summary = widget.summary;
     return ListView(
       padding: const EdgeInsets.all(24),
       children: [
@@ -294,95 +328,21 @@ class _ProjectViewState extends State<ProjectView> {
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
-                Container(
-                  padding: const EdgeInsets.all(18),
-                  decoration: BoxDecoration(
-                    color: p.panel,
-                    borderRadius: BorderRadius.circular(10),
-                    border: Border.all(color: p.border, width: 1),
+                _header(context, summary),
+                if (summary != null && !summary.allDone) ...[
+                  const SizedBox(height: 14),
+                  _GetStarted(
+                    summary: summary,
+                    onImportModel: widget.onImportModel,
+                    onTryModel: widget.onTryModel,
+                    onAddDataset: widget.onAddDataset,
+                    onNewEvaluation: widget.onNewEvaluation,
                   ),
-                  child: Wrap(
-                    alignment: WrapAlignment.spaceBetween,
-                    crossAxisAlignment: WrapCrossAlignment.center,
-                    spacing: 12,
-                    runSpacing: 12,
-                    children: [
-                      Row(
-                        mainAxisSize: MainAxisSize.min,
-                        children: [
-                          Container(
-                            width: 40,
-                            height: 40,
-                            decoration: BoxDecoration(
-                              color: p.accent.withValues(alpha: 0.14),
-                              borderRadius: BorderRadius.circular(8),
-                              border: Border.all(
-                                color: p.accent.withValues(alpha: 0.35),
-                              ),
-                            ),
-                            child: Icon(
-                              Icons.folder_rounded,
-                              size: 20,
-                              color: p.accent,
-                            ),
-                          ),
-                          const SizedBox(width: 14),
-                          Flexible(
-                            child: Column(
-                              crossAxisAlignment: CrossAxisAlignment.start,
-                              children: [
-                                T(
-                                  project.name,
-                                  size: 17,
-                                  weight: FontWeight.w700,
-                                  color: p.text,
-                                ),
-                                const SizedBox(height: 3),
-                                MonoText(
-                                  project.rootPath,
-                                  size: 12,
-                                  color: p.muted,
-                                  selectable: true,
-                                ),
-                                if (_config.description.isNotEmpty) ...[
-                                  const SizedBox(height: 6),
-                                  T(
-                                    _config.description,
-                                    size: 12.5,
-                                    color: p.muted,
-                                    maxLines: 2,
-                                  ),
-                                ],
-                              ],
-                            ),
-                          ),
-                        ],
-                      ),
-                      Btn(
-                        icon: Icons.delete_outline_rounded,
-                        label: 'Delete project',
-                        outlined: true,
-                        danger: true,
-                        onClick: widget.canDelete
-                            ? () => _confirm(context)
-                            : null,
-                      ),
-                    ],
-                  ),
-                ),
-                if (!widget.canDelete)
-                  Padding(
-                    padding: const EdgeInsets.only(top: 8, left: 4),
-                    child: T(
-                      'Wait for this project\'s work to finish before deleting.',
-                      size: 12,
-                      color: p.warn,
-                    ),
-                  ),
+                ],
                 const SizedBox(height: 20),
                 widget.models,
                 const SizedBox(height: 22),
-                _configSection(context),
+                _settings(context),
               ],
             ),
           ),
@@ -391,7 +351,245 @@ class _ProjectViewState extends State<ProjectView> {
     );
   }
 
-  Widget _configSection(BuildContext context) {
+  Widget _header(BuildContext context, ProjectSummary? summary) {
+    final p = context.pal;
+    final services = AppServices.of(context);
+    String count(int n, String one, String many) => '$n ${n == 1 ? one : many}';
+    return Container(
+      padding: const EdgeInsets.all(18),
+      decoration: BoxDecoration(
+        color: p.panel,
+        borderRadius: BorderRadius.circular(10),
+        border: Border.all(color: p.border, width: 1),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Row(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Container(
+                width: 44,
+                height: 44,
+                decoration: BoxDecoration(
+                  color: p.accent.withValues(alpha: 0.14),
+                  borderRadius: BorderRadius.circular(9),
+                  border: Border.all(color: p.accent.withValues(alpha: 0.35)),
+                ),
+                child: Icon(Icons.folder_rounded, size: 22, color: p.accent),
+              ),
+              const SizedBox(width: 14),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    T(
+                      project.name,
+                      size: 19,
+                      weight: FontWeight.w700,
+                      color: p.text,
+                    ),
+                    const SizedBox(height: 3),
+                    Row(
+                      children: [
+                        Flexible(
+                          child: MonoText(
+                            project.rootPath,
+                            size: 12,
+                            color: p.muted,
+                            selectable: true,
+                          ),
+                        ),
+                        IconBtn(
+                          tooltip: 'Show in the file manager',
+                          icon: Icons.folder_open_outlined,
+                          size: 22,
+                          iconSize: 13,
+                          onClick: () =>
+                              unawaited(services.reveal(project.rootPath)),
+                        ),
+                        IconBtn(
+                          tooltip: 'Copy the path',
+                          icon: Icons.copy_rounded,
+                          size: 22,
+                          iconSize: 12,
+                          onClick: () =>
+                              unawaited(services.copyText(project.rootPath)),
+                        ),
+                      ],
+                    ),
+                    if (_config.description.isNotEmpty) ...[
+                      const SizedBox(height: 4),
+                      T(
+                        _config.description,
+                        size: 12.5,
+                        color: p.muted,
+                        maxLines: 2,
+                      ),
+                    ],
+                  ],
+                ),
+              ),
+            ],
+          ),
+          if (summary != null) ...[
+            const SizedBox(height: 14),
+            Wrap(
+              spacing: 8,
+              runSpacing: 8,
+              children: [
+                StatusPill(
+                  label: count(summary.models, 'model', 'models'),
+                  color: p.accent,
+                ),
+                StatusPill(
+                  label: count(summary.datasets, 'dataset', 'datasets'),
+                  color: p.accent,
+                ),
+                StatusPill(
+                  label: count(summary.runs, 'evaluation', 'evaluations'),
+                  color: p.accent,
+                ),
+              ],
+            ),
+          ],
+          const SizedBox(height: 14),
+          Wrap(
+            spacing: 8,
+            runSpacing: 8,
+            children: [
+              Btn(
+                key: const ValueKey('overview-import'),
+                icon: Icons.file_open_outlined,
+                label: 'Import model',
+                primary: true,
+                onClick: widget.onImportModel,
+              ),
+              Btn(
+                key: const ValueKey('overview-dataset'),
+                icon: Icons.dataset_outlined,
+                label: 'Add dataset',
+                outlined: true,
+                onClick: widget.onAddDataset,
+              ),
+              Tooltip(
+                message: widget.onNewEvaluation == null
+                    ? 'Needs a model and a dataset'
+                    : 'Score a model on a dataset',
+                child: Btn(
+                  key: const ValueKey('overview-evaluate'),
+                  icon: Icons.bar_chart_rounded,
+                  label: 'New evaluation',
+                  outlined: true,
+                  onClick: widget.onNewEvaluation,
+                ),
+              ),
+            ],
+          ),
+        ],
+      ),
+    );
+  }
+
+  /// The rarely changed settings, folded away, and the one dangerous action.
+  Widget _settings(BuildContext context) {
+    final p = context.pal;
+    return Container(
+      decoration: BoxDecoration(
+        color: p.panel,
+        borderRadius: BorderRadius.circular(10),
+        border: Border.all(color: p.border, width: 1),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          InkWell(
+            key: const ValueKey('project-settings'),
+            borderRadius: BorderRadius.circular(10),
+            onTap: () => setState(() => _settingsOpen = !_settingsOpen),
+            child: Padding(
+              padding: const EdgeInsets.all(16),
+              child: Row(
+                children: [
+                  Icon(
+                    _settingsOpen
+                        ? Icons.expand_more_rounded
+                        : Icons.chevron_right_rounded,
+                    size: 18,
+                    color: p.muted,
+                  ),
+                  const SizedBox(width: 6),
+                  const Flexible(
+                    child: T(
+                      'Project settings',
+                      size: 14,
+                      weight: FontWeight.w600,
+                      maxLines: 1,
+                    ),
+                  ),
+                  const SizedBox(width: 10),
+                  Expanded(
+                    child: T(
+                      'description, import defaults, viewer, delete',
+                      size: 12,
+                      color: p.muted,
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ),
+          if (_settingsOpen) ...[
+            Padding(
+              padding: const EdgeInsets.fromLTRB(2, 0, 2, 2),
+              child: _configSection(context, framed: false),
+            ),
+            Divider(height: 1, color: p.border),
+            Padding(
+              padding: const EdgeInsets.all(16),
+              child: Row(
+                children: [
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        T(
+                          'Delete this project',
+                          size: 13,
+                          color: p.err,
+                          weight: FontWeight.w600,
+                        ),
+                        const SizedBox(height: 2),
+                        T(
+                          widget.canDelete
+                              ? 'Forgets the project. Its folder and files stay '
+                                    'on disk, and opening the folder brings it back.'
+                              : "Wait for this project's work to finish first.",
+                          size: 12,
+                          color: widget.canDelete ? p.muted : p.warn,
+                          maxLines: 3,
+                        ),
+                      ],
+                    ),
+                  ),
+                  const SizedBox(width: 12),
+                  Btn(
+                    icon: Icons.delete_outline_rounded,
+                    label: 'Delete project',
+                    outlined: true,
+                    danger: true,
+                    onClick: widget.canDelete ? () => _confirm(context) : null,
+                  ),
+                ],
+              ),
+            ),
+          ],
+        ],
+      ),
+    );
+  }
+
+  Widget _configSection(BuildContext context, {bool framed = true}) {
     final p = context.pal;
     final meta = [
       ('Project ID', project.id),
@@ -403,21 +601,25 @@ class _ProjectViewState extends State<ProjectView> {
 
     return Container(
       padding: const EdgeInsets.all(16),
-      decoration: BoxDecoration(
-        color: p.panel,
-        borderRadius: BorderRadius.circular(10),
-        border: Border.all(color: p.border, width: 1),
-      ),
+      decoration: framed
+          ? BoxDecoration(
+              color: p.panel,
+              borderRadius: BorderRadius.circular(10),
+              border: Border.all(color: p.border, width: 1),
+            )
+          : null,
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          const T(
-            'Project Configuration & Properties',
-            size: 14,
-            weight: FontWeight.w600,
-            maxLines: 2,
-          ),
-          const SizedBox(height: 14),
+          if (framed) ...[
+            const T(
+              'Project Configuration & Properties',
+              size: 14,
+              weight: FontWeight.w600,
+              maxLines: 2,
+            ),
+            const SizedBox(height: 14),
+          ],
           T('Description', size: 12, weight: FontWeight.w600, color: p.muted),
           const SizedBox(height: 6),
           CompactTextField(
@@ -684,6 +886,131 @@ class _ToggleRow extends StatelessWidget {
             ),
           ],
         ),
+      ),
+    );
+  }
+}
+
+/// The first steps of a project, ticked off as they are done and gone once all
+/// are. Each says what it is for and does it from here.
+class _GetStarted extends StatelessWidget {
+  const _GetStarted({
+    required this.summary,
+    required this.onImportModel,
+    required this.onTryModel,
+    required this.onAddDataset,
+    required this.onNewEvaluation,
+  });
+
+  final ProjectSummary summary;
+  final VoidCallback? onImportModel;
+  final VoidCallback? onTryModel;
+  final VoidCallback? onAddDataset;
+  final VoidCallback? onNewEvaluation;
+
+  @override
+  Widget build(BuildContext context) {
+    final p = context.pal;
+    final steps = [
+      (
+        'Add a model',
+        'ONNX, TensorFlow Lite, GGUF, PyTorch, SafeTensors or NumPy.',
+        summary.models > 0,
+        'Import model',
+        onImportModel,
+      ),
+      (
+        'Try it',
+        'Run it on a picture, the camera or text in the Playground, or chat '
+            'with a language model.',
+        false,
+        'Open the Playground',
+        summary.models > 0 ? onTryModel : null,
+      ),
+      (
+        'Add a dataset',
+        'COCO, YOLO, Pascal VOC, class folders or CSV. Its files are only read.',
+        summary.datasets > 0,
+        'Add dataset',
+        onAddDataset,
+      ),
+      (
+        'Score the model',
+        'Run it over the dataset for accuracy, mAP, confusion matrices and '
+            'curves.',
+        summary.runs > 0,
+        'New evaluation',
+        summary.models > 0 && summary.datasets > 0 ? onNewEvaluation : null,
+      ),
+    ];
+    return Container(
+      key: const ValueKey('get-started'),
+      padding: const EdgeInsets.all(16),
+      decoration: BoxDecoration(
+        color: p.accent.withValues(alpha: 0.06),
+        borderRadius: BorderRadius.circular(10),
+        border: Border.all(color: p.accent.withValues(alpha: 0.3)),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          const T('Get started', size: 14, weight: FontWeight.w600),
+          const SizedBox(height: 10),
+          for (final (i, (title, detail, done, action, onTap)) in steps.indexed)
+            Padding(
+              padding: EdgeInsets.only(bottom: i == steps.length - 1 ? 0 : 12),
+              child: LayoutBuilder(
+                builder: (context, size) {
+                  // The button goes under the words when there is no room.
+                  final narrow = size.maxWidth < 560;
+                  final words = Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      T(
+                        title,
+                        size: 13,
+                        weight: FontWeight.w600,
+                        color: done ? p.muted : p.text,
+                      ),
+                      T(detail, size: 12, color: p.muted, maxLines: 3),
+                      if (narrow && !done) ...[
+                        const SizedBox(height: 6),
+                        Btn(
+                          label: action,
+                          height: 26,
+                          outlined: true,
+                          onClick: onTap,
+                        ),
+                      ],
+                    ],
+                  );
+                  return Row(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Icon(
+                        done
+                            ? Icons.check_circle_rounded
+                            : Icons.radio_button_unchecked_rounded,
+                        size: 18,
+                        color: done ? p.ok : p.muted,
+                      ),
+                      const SizedBox(width: 10),
+                      Expanded(child: words),
+                      if (!narrow && !done) ...[
+                        const SizedBox(width: 10),
+                        Btn(
+                          label: action,
+                          height: 26,
+                          outlined: true,
+                          onClick: onTap,
+                        ),
+                      ],
+                    ],
+                  );
+                },
+              ),
+            ),
+        ],
       ),
     );
   }

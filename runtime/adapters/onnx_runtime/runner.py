@@ -6,7 +6,7 @@ from pathlib import Path
 import numpy as np
 
 from adapters.base.errors import AdapterError
-from adapters.onnx_runtime import fills, image, outputs, signature, text
+from adapters.onnx_runtime import detection, fills, image, outputs, signature, text
 from adapters.onnx_runtime.common import (
     SCHEMA_VERSION,
     ms,
@@ -76,6 +76,9 @@ def run_image(
     session = loaded.session
     inputs = loaded.inputs()
     start = time.perf_counter() if started is None else started
+    how, model = detection.settings(options), detection.declared(session)
+    if model.fixed_input and how.task != "classification":
+        options = detection.fixed_options(options)
     plan, tensor = image.preprocess(pil_image, options, inputs)
     others = _specs(options, "other_inputs")
     feed = fills.build_feed(
@@ -89,9 +92,23 @@ def run_image(
     results = execute(session, feed)
     ran = time.perf_counter()
     notes = list(loaded.notes) + plan.notes
-    return _assemble(
+    result = _assemble(
         loaded, feed, results, top_k, labels, notes, (start, prepared, ran), light, None
     )
+    size = (plan.width, plan.height)
+    boxes = detection.decode(results, how, model, labels, pil_image.size, size, plan.resize)
+    if boxes is not None:
+        result["predictions"] = [boxes]
+    if not light:
+        if boxes is not None:
+            result["notes"].append("Read as detection.")
+        elif how.task == "detection":
+            result["notes"].append(
+                "The outputs could not be read as boxes. Try another output layout."
+            )
+    if how.task == "detection" and boxes is None:
+        result["predictions"] = []
+    return result
 
 
 def _assemble(loaded, feed, results, top_k, labels, notes, marks, light, tokens) -> dict:

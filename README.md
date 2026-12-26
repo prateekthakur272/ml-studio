@@ -39,11 +39,13 @@ cd desktop && flutter run -d macos   # or linux, windows
 | TensorFlow Lite `.tflite` | graph | constants | yes |
 | PyTorch `.pt` `.pth` `.bin` | weights only | yes | no |
 | SafeTensors `.safetensors` | weights only | yes | no |
-| GGUF `.gguf` | weights only | yes | no |
+| GGUF `.gguf` | weights only | yes | chat |
 | NumPy `.npy` `.npz` | weights only | yes | no |
 
-ML Studio never runs code from a model file. PyTorch files are read without
-unpickling; full pickled models are refused. Details:
+Opening a model never runs code from it. PyTorch files are read without
+unpickling, and full pickled models are refused. You can choose to convert a
+full pickled model to ONNX, which does run its code, after a warning and in a
+sandbox (not on Windows). GGUF files are loaded by llama.cpp, also in a sandbox. Details:
 [formats](docs/architecture/formats.md), [playground](docs/architecture/playground.md).
 
 **Playground:** open a runnable model and choose **Playground** (also in the

@@ -17,6 +17,7 @@ class ModelView extends StatefulWidget {
     super.key,
     required this.controller,
     this.onOpenPlayground,
+    this.onEvaluate,
     this.playgroundReason,
   });
 
@@ -24,6 +25,7 @@ class ModelView extends StatefulWidget {
 
   /// Opens the playground for this model; the button is hidden when null.
   final VoidCallback? onOpenPlayground;
+  final VoidCallback? onEvaluate;
 
   /// Why the model cannot be run; the button is then disabled.
   final String? playgroundReason;
@@ -413,6 +415,7 @@ class _ModelViewState extends State<ModelView> {
               controller: controller,
               onOpenPlayground: widget.onOpenPlayground,
               playgroundReason: widget.playgroundReason,
+              onEvaluate: widget.onEvaluate,
             ),
           ),
           Positioned(

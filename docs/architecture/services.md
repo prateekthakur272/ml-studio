@@ -20,7 +20,7 @@ Related: [system](system.md) · [binder](binder.md) · [IPC](ipc.md) ·
 
 `bin/mlstudio-service --role <name>` (the runtime's own launcher) starts a gRPC server on the address the binder
 gives it, using the same handshake, token interceptor and stdin watch as
-`runtime/worker/server.py` today, then prints the ready line. It also implements
+`runtime/services/server.py` today, then prints the ready line. It also implements
 `ServiceControl`:
 
 | Method | Returns |

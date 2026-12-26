@@ -84,6 +84,27 @@ class ModelsController extends ChangeNotifier {
     }
   }
 
+  /// See [ModelBackend.convertToOnnx]. Needs the user's consent.
+  Future<String> convertToOnnx(
+    String source,
+    String outputDir, {
+    List<int>? inputShape,
+    Future<void>? cancelWhen,
+  }) async {
+    _log.record('info', 'models', 'CONVERSION_STARTED', p.basename(source));
+    try {
+      return await backend.convertToOnnx(
+        source,
+        outputDir,
+        inputShape: inputShape,
+        cancelWhen: cancelWhen,
+      );
+    } on AppError catch (failure) {
+      _logFailure(failure);
+      rethrow;
+    }
+  }
+
   /// How many tensors the file lists (the inspection does not say), or null
   /// when that cannot be found out.
   Future<int?> countTensors(String path) async {
@@ -181,7 +202,7 @@ class ModelsController extends ChangeNotifier {
   }
 
   Future<bool> remove(String projectId, String artifactId) => _run(() async {
-    await _repository.remove(artifactId);
+    await _repository.remove(projectId, artifactId);
     closeViewer(artifactId);
     _byProject[projectId] = await _repository.list(projectId);
   });
