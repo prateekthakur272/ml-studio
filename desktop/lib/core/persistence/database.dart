@@ -129,7 +129,7 @@ Future<void> _migrate(Database db, int from, int to) async {
   }
 }
 
-const projectSchemaVersion = 1;
+const projectSchemaVersion = 2;
 
 /// One list of statements per schema version of a project's database.
 const _projectMigrations = <List<String>>[
@@ -201,6 +201,26 @@ const _projectMigrations = <List<String>>[
     )''',
     'CREATE UNIQUE INDEX artifacts_by_uri ON artifacts(uri)',
     'CREATE UNIQUE INDEX datasets_by_path ON datasets(path)',
+  ],
+  [
+    '''
+    CREATE TABLE training_runs (
+      id TEXT PRIMARY KEY,
+      project_id TEXT NOT NULL,
+      name TEXT NOT NULL,
+      architecture TEXT NOT NULL,
+      dataset_id TEXT NOT NULL,
+      dataset_name TEXT NOT NULL,
+      status TEXT NOT NULL,
+      run_dir TEXT NOT NULL,
+      config_json TEXT NOT NULL,
+      epochs INTEGER NOT NULL,
+      best_epoch INTEGER,
+      best_val_acc REAL,
+      model_name TEXT,
+      error TEXT,
+      created_at INTEGER NOT NULL
+    )''',
   ],
 ];
 

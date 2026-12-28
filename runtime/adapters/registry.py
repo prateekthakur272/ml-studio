@@ -23,6 +23,7 @@ MODULES: dict[str, str] = {
     "tflite": "adapters.tflite_format",
     "gguf": "adapters.gguf_format",
     "numpy": "adapters.numpy_format",
+    "keras": "adapters.keras_format",
     "onnx": "adapters.onnx_format",
 }
 # Which adapter to try first for an extension, so detection imports only that one.
@@ -36,14 +37,17 @@ _EXTENSIONS = {
     ".gguf": "gguf",
     ".npy": "numpy",
     ".npz": "numpy",
+    ".h5": "keras",
+    ".hdf5": "keras",
+    ".keras": "keras",
 }
-_SUPPORTED_TEXT = "ONNX, SafeTensors, PyTorch, TensorFlow Lite, GGUF and NumPy"
+_SUPPORTED_TEXT = "ONNX, SafeTensors, PyTorch, TensorFlow Lite, GGUF, Keras/HDF5 and NumPy"
 
 _PICKLE = (
     "Pickle files run code when they are loaded (executable serialisation), so they are "
     "never opened. Export the weights to SafeTensors or ONNX instead."
 )
-_KERAS = "Keras and HDF5 files are not supported. Export the model to ONNX or TensorFlow Lite."
+_KERAS = "HDF5 support is not installed in the worker."
 _COREML = "Core ML models are not supported."
 _OPENVINO = "OpenVINO models (.xml/.bin) are not supported."
 _TENSORRT = "TensorRT engines are not supported."
@@ -54,9 +58,6 @@ _REFUSED = {
     ".pkl": _PICKLE,
     ".pickle": _PICKLE,
     ".joblib": _PICKLE,
-    ".h5": _KERAS,
-    ".hdf5": _KERAS,
-    ".keras": _KERAS,
     ".mlmodel": _COREML,
     ".mlpackage": _COREML,
     ".engine": _TENSORRT,

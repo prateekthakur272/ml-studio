@@ -1,0 +1,165 @@
+"""Training through the task system, with the real converter environment."""
+
+import json
+import threading
+import time
+
+import numpy as np
+import pytest
+from PIL import Image
+
+from adapters.evaluation import evaluate
+from services import conversion, tasks, training
+
+needs_converter = pytest.mark.skipif(
+    not (conversion.CONVERTER / ".venv").is_dir(),
+    reason="the converter environment is not set up (runtime/dev.py setup)",
+)
+
+
+def folder_dataset(root, per_class=24):
+    """Two classes a model can tell apart at a glance: red and blue pictures."""
+    if root.exists():
+        return str(root)
+    rng = np.random.default_rng(1)
+    for label, channel in (("red", 0), ("blue", 2)):
+        (root / label).mkdir(parents=True)
+        for number in range(per_class):
+            pixels = rng.integers(0, 40, (36, 36, 3)).astype(np.uint8)
+            pixels[:, :, channel] += 180
+            Image.fromarray(pixels).save(root / label / f"{number}.png")
+    return str(root)
+
+
+def config(tmp_path, **changes):
+    base = {
+        "dataset": folder_dataset(tmp_path / "data"),
+        "dataset_options": json.dumps({"split": {"train": 0.7, "val": 0.3, "test": 0, "seed": 3}}),
+        "run_dir": str(tmp_path / "runs" / "one"),
+        "output_dir": str(tmp_path / "models"),
+        "name": "colours",
+        "model": "simple_cnn",
+        "epochs": 3,
+        "batch_size": 8,
+        "image_size": 32,
+        "lr": 0.003,
+        "device": "cpu",
+    }
+    return {**base, **changes}
+
+
+def wait(task, seconds=240):
+    deadline = time.monotonic() + seconds
+    while task.status not in tasks.TERMINAL and time.monotonic() < deadline:
+        time.sleep(0.1)
+    return task
+
+
+def events_of(task, kind):
+    return [json.loads(payload) for event, _, payload in task.events if event == kind]
+
+
+@pytest.mark.parametrize(
+    ("change", "words"),
+    [
+        ({"dataset": "relative"}, "absolute"),
+        ({"model": "vgg"}, "model"),
+        ({"epochs": 0}, "epochs"),
+        ({"epochs": True}, "epochs"),
+        ({"lr": -1}, "lr"),
+        ({"device": "tpu"}, "device"),
+        ({"name": "a/b"}, "name"),
+        ({"augment": {"rotate": 3}}, "augment"),
+        ({"weights": "x.pt"}, "weights"),
+    ],
+)
+def test_bad_requests_are_refused_before_anything_starts(tmp_path, change, words):
+    manager = tasks.TaskManager()
+    with pytest.raises(tasks.TaskError, match=words) as error:
+        manager.start("t", training.TASK_TYPE, json.dumps(config(tmp_path, **change)).encode())
+    assert error.value.reason == "invalid"
+
+
+def test_a_dataset_for_boxes_cannot_train_a_classifier(tmp_path):
+    (tmp_path / "images").mkdir()
+    Image.new("RGB", (8, 8)).save(tmp_path / "images" / "a.png")
+    (tmp_path / "labels").mkdir()
+    (tmp_path / "labels" / "a.txt").write_text("0 0.5 0.5 0.2 0.2\n")
+    (tmp_path / "data.yaml").write_text("names: [thing]\ntrain: images\nval: images\n")
+    manager = tasks.TaskManager()
+    task = manager.start(
+        "t", training.TASK_TYPE, json.dumps(config(tmp_path, dataset=str(tmp_path))).encode()
+    )
+    assert wait(task, 30).status == "failed"
+    assert "classification" in json.loads(task.events[-1][2])["error"]
+
+
+@needs_converter
+def test_training_reports_metrics_and_yields_a_model_that_scores_well(tmp_path):
+    manager = tasks.TaskManager()
+    task = manager.start("t", training.TASK_TYPE, json.dumps(config(tmp_path)).encode())
+    assert wait(task).status == "completed", task.events[-1]
+    last = json.loads(task.events[-1][2])
+    model = last["output"]
+    assert model.endswith("colours.onnx") and last["best_val_acc"] >= 0.9
+    assert last["split_fallback"] is False and last["classes"] == ["blue", "red"]
+
+    rows = events_of(task, "metrics")
+    assert [r["epoch"] for r in rows] == [1, 2, 3]
+    assert {"train_loss", "val_loss", "train_acc", "val_acc", "lr"} <= set(rows[0])
+    run = tmp_path / "runs" / "one"
+    assert len((run / "metrics.jsonl").read_text().splitlines()) == 3
+    assert (run / "best.pt").is_file() and (run / "last.pt").is_file()
+    assert not (run / "model.onnx").exists()  # moved to the project's models
+
+    # The file works with the rest of the product, with default settings.
+    out = tmp_path / "eval.json"
+    result = json.loads(
+        evaluate(
+            {
+                "model": model,
+                "dataset": str(tmp_path / "data"),
+                "output": str(out),
+                "split": "val",
+                "dataset_options": config(tmp_path)["dataset_options"],
+            }
+        ).read_text()
+    )
+    assert result["metrics"]["accuracy"] >= 0.9
+    assert result["model_classes"] == ["blue", "red"] or result["model_classes"] == ["red", "blue"]
+
+
+@needs_converter
+def test_cancelling_keeps_the_checkpoint_and_training_can_resume(tmp_path):
+    manager = tasks.TaskManager()
+    settings = config(tmp_path, epochs=40)
+    task = manager.start("a", training.TASK_TYPE, json.dumps(settings).encode())
+    start = time.monotonic()
+    while not events_of(task, "metrics") and time.monotonic() - start < 120:
+        time.sleep(0.1)
+    assert manager.cancel("a")
+    assert wait(task, 30).status == "cancelled"
+    run = tmp_path / "runs" / "one"
+    assert (run / "last.pt").is_file()
+
+    again = manager.start(
+        "b", training.TASK_TYPE, json.dumps({**settings, "epochs": 3, "resume": True}).encode()
+    )
+    assert wait(again).status == "completed", again.events[-1]
+    assert any("Resumed" in e["text"] for e in events_of(again, "log"))
+
+
+def test_cancel_stops_a_run_that_is_still_preparing(tmp_path, monkeypatch):
+    started = threading.Event()
+
+    def slow(*_):
+        started.set()
+        time.sleep(5)
+        raise conversion.ConversionError("not here")
+
+    monkeypatch.setattr(conversion, "converter", slow)
+    manager = tasks.TaskManager()
+    task = manager.start("c", training.TASK_TYPE, json.dumps(config(tmp_path)).encode())
+    assert started.wait(30)
+    manager.cancel("c")
+    assert wait(task, 30).status in ("failed", "cancelled")

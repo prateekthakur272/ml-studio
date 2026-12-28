@@ -154,4 +154,4 @@ def test_every_service_belongs_to_a_role_and_the_manifest_lists_each_role():
     }
     assert roles == set(ROLES) - {"all"}
     interfaces = [i for service in manifest["services"].values() for i in service["interfaces"]]
-    assert len(interfaces) == len(set(interfaces)) == 6
+    assert len(interfaces) == len(set(interfaces)) == 7

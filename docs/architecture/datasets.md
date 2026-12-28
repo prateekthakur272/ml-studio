@@ -1,6 +1,6 @@
 # Datasets, evaluation and training
 
-**Status: stages 1 (datasets) and 2 (evaluation) are built; training is not.** Covers spec sections 3.6, 3.7, 3.9
+**Status: stages 1 (datasets), 2 (evaluation) and the first part of 3 (training an image classifier, see [training.md](training.md)) are built.** Covers spec sections 3.6, 3.7, 3.9
 and 3.11 (releases R3 and R4).
 
 ## What the user does

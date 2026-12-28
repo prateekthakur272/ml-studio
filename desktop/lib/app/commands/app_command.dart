@@ -28,6 +28,8 @@ abstract final class Cmd {
   static const modelImport = 'model.import';
   static const datasetAdd = 'dataset.add';
   static const evaluationNew = 'evaluation.new';
+  static const trainingNew = 'training.new';
+  static const notebookNew = 'notebook.new';
   static const tabClose = 'tab.close';
 
   static const toggleExplorer = 'view.toggleExplorer';
@@ -240,6 +242,20 @@ final List<CommandSpec> kCommandSpecs = [
     'File',
     Icons.dataset_outlined,
     subtitle: 'COCO, YOLO, Pascal VOC, class folders or CSV',
+  ),
+  CommandSpec(
+    Cmd.notebookNew,
+    'New Notebook',
+    'File',
+    Icons.menu_book_outlined,
+    subtitle: 'A Jupyter notebook in this project',
+  ),
+  CommandSpec(
+    Cmd.trainingNew,
+    'New Training Run…',
+    'Runtime',
+    Icons.model_training_rounded,
+    subtitle: 'Train an image classifier on a dataset',
   ),
   CommandSpec(
     Cmd.evaluationNew,

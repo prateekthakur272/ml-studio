@@ -118,6 +118,79 @@ class Dataset {
   );
 }
 
+/// One training of an image classifier. The per-epoch numbers are in
+/// `<runDir>/metrics.jsonl`; the settings are kept here so a run can be
+/// repeated or resumed.
+class TrainingRun {
+  const TrainingRun({
+    required this.id,
+    required this.projectId,
+    required this.name,
+    required this.architecture,
+    required this.datasetId,
+    required this.datasetName,
+    required this.status,
+    required this.runDir,
+    required this.configJson,
+    required this.epochs,
+    required this.createdAt,
+    this.bestEpoch,
+    this.bestValAcc,
+    this.modelName,
+    this.error,
+  });
+
+  final String id;
+  final String projectId;
+  final String name;
+  final String architecture;
+
+  /// Names are kept, so a run still reads after its dataset is removed.
+  final String datasetId;
+  final String datasetName;
+
+  /// `running`, `completed`, `failed`, `cancelled` or `interrupted`.
+  final String status;
+  final String runDir;
+
+  /// The settings the task was started with.
+  final String configJson;
+  final int epochs;
+  final int? bestEpoch;
+  final double? bestValAcc;
+
+  /// The model this run added to the project.
+  final String? modelName;
+  final String? error;
+  final DateTime createdAt;
+
+  bool get resumable => status == 'cancelled' || status == 'interrupted';
+
+  TrainingRun finished(
+    String status, {
+    int? bestEpoch,
+    double? bestValAcc,
+    String? modelName,
+    String? error,
+  }) => TrainingRun(
+    id: id,
+    projectId: projectId,
+    name: name,
+    architecture: architecture,
+    datasetId: datasetId,
+    datasetName: datasetName,
+    status: status,
+    runDir: runDir,
+    configJson: configJson,
+    epochs: epochs,
+    createdAt: createdAt,
+    bestEpoch: bestEpoch ?? this.bestEpoch,
+    bestValAcc: bestValAcc ?? this.bestValAcc,
+    modelName: modelName ?? this.modelName,
+    error: error ?? this.error,
+  );
+}
+
 /// One evaluation of a model on a dataset. The full result is a file.
 class EvaluationRun {
   const EvaluationRun({

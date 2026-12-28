@@ -181,11 +181,13 @@ class ProjectSummary {
     required this.models,
     required this.datasets,
     required this.runs,
+    this.training = 0,
   });
 
   final int models;
   final int datasets;
   final int runs;
+  final int training;
 
   bool get allDone => models > 0 && datasets > 0 && runs > 0;
 }
@@ -202,6 +204,8 @@ class ProjectView extends StatefulWidget {
     this.onImportModel,
     this.onAddDataset,
     this.onNewEvaluation,
+    this.onNewTraining,
+    this.onNewNotebook,
     this.onTryModel,
   });
 
@@ -218,6 +222,8 @@ class ProjectView extends StatefulWidget {
   final VoidCallback? onImportModel;
   final VoidCallback? onAddDataset;
   final VoidCallback? onNewEvaluation;
+  final VoidCallback? onNewTraining;
+  final VoidCallback? onNewNotebook;
 
   /// Opens a model in the playground, for the guide's "try it" step.
   final VoidCallback? onTryModel;
@@ -446,6 +452,15 @@ class _ProjectViewState extends State<ProjectView> {
                   label: count(summary.datasets, 'dataset', 'datasets'),
                   color: p.accent,
                 ),
+                if (summary.training > 0)
+                  StatusPill(
+                    label: count(
+                      summary.training,
+                      'training run',
+                      'training runs',
+                    ),
+                    color: p.accent,
+                  ),
                 StatusPill(
                   label: count(summary.runs, 'evaluation', 'evaluations'),
                   color: p.accent,
@@ -472,6 +487,22 @@ class _ProjectViewState extends State<ProjectView> {
                 outlined: true,
                 onClick: widget.onAddDataset,
               ),
+              if (widget.onNewNotebook != null)
+                Btn(
+                  key: const ValueKey('overview-notebook'),
+                  icon: Icons.menu_book_outlined,
+                  label: 'New notebook',
+                  outlined: true,
+                  onClick: widget.onNewNotebook,
+                ),
+              if (widget.onNewTraining != null)
+                Btn(
+                  key: const ValueKey('overview-train'),
+                  icon: Icons.model_training_rounded,
+                  label: 'Train a model',
+                  outlined: true,
+                  onClick: widget.onNewTraining,
+                ),
               Tooltip(
                 message: widget.onNewEvaluation == null
                     ? 'Needs a model and a dataset'

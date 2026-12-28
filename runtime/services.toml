@@ -25,6 +25,18 @@ command = ["bin/mlstudio-service", "--role", "camera"]
 instances = "singleton"
 interfaces = ["mlstudio.runtime.v1.CameraService"]
 
+# One process, and so one kernel, for each notebook: `path` is field 2 of every
+# NotebookService request. A kernel holds the notebook's variables, so a quiet
+# notebook is kept for hours, and stopping one to make room loses them.
+[services.notebook]
+command = ["bin/mlstudio-service", "--role", "notebook"]
+instances = "per_key"
+key_field = 2
+max_instances = 4
+idle_timeout = "8h"
+start_timeout = "60s"
+interfaces = ["mlstudio.runtime.v1.NotebookService"]
+
 [services.tasks]
 command = ["bin/mlstudio-service", "--role", "tasks"]
 instances = "singleton"

@@ -21,6 +21,7 @@ calls those that can run models.
 | TensorFlow Lite | `.tflite` | complete | operator graph, tensors, quantization | constant tensors | yes, LiteRT | LiteRT interpreter (flatbuffer) |
 | GGUF | `.gguf` | weights only | metadata, tensor catalog, quantization | yes, lazy (dequantised on request for common types) | chat, by llama.cpp in a sandboxed process | header parser; llama.cpp only to chat |
 | NumPy | `.npy` `.npz` | weights only | arrays | yes, lazy | no | header parser, pickle never allowed |
+| Keras / HDF5 | `.h5` `.hdf5` `.keras` | weights only | arrays, layer list and types, optimizer and loss names | yes, lazy | no | h5py reads the arrays; the configuration is only read as text, never rebuilt into layers |
 
 Not supported, with the reason shown to the user:
 
@@ -33,7 +34,7 @@ Not supported, with the reason shown to the user:
 - TorchScript archives are recognised and reported as `complete` but only
   their stored tensors are listed; the graph and running them are not
   supported.
-- TensorFlow SavedModel directories, Keras `.h5`/`.keras`, CoreML, OpenVINO,
+- TensorFlow SavedModel directories, CoreML, OpenVINO,
   TensorRT engines, JAX/Flax: recognised by name where cheap, reported as
   `UNSUPPORTED_FORMAT` with the format named.
 

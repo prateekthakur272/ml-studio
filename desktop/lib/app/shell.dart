@@ -1,4 +1,4 @@
-import 'dart:io' show Platform;
+import 'dart:io' show Directory, File, FileSystemException, Platform;
 
 import 'package:flutter/foundation.dart';
 import 'package:material_ui/material_ui.dart';
@@ -21,6 +21,14 @@ import '../features/evaluations/evaluation_dialog.dart';
 import '../features/evaluations/evaluation_list.dart';
 import '../features/evaluations/evaluation_view.dart';
 import '../features/evaluations/evaluations_controller.dart';
+import '../components/context_menu.dart';
+import '../features/projects/explorer_target.dart';
+import '../features/notebooks/notebook_view.dart';
+import '../features/notebooks/notebooks_controller.dart';
+import '../features/training/training_controller.dart';
+import '../features/training/training_dialog.dart';
+import '../features/training/training_list.dart';
+import '../features/training/training_view.dart';
 import '../features/files/file_view.dart';
 import '../features/models/import_flow.dart';
 import '../features/models/inspector_widgets.dart';
@@ -67,10 +75,14 @@ class WorkspaceShell extends StatefulWidget {
     required this.windowController,
     this.datasets,
     this.evaluations,
+    this.training,
+    this.notebooks,
   });
 
   final DatasetsController? datasets;
   final EvaluationsController? evaluations;
+  final TrainingController? training;
+  final NotebooksController? notebooks;
 
   final Project project;
   final ProjectsController projects;
@@ -103,6 +115,8 @@ class _WorkspaceShellState extends State<WorkspaceShell> {
   ModelsController get _models => widget.models;
   DatasetsController? get _datasets => widget.datasets;
   EvaluationsController? get _evaluations => widget.evaluations;
+  TrainingController? get _training => widget.training;
+  NotebooksController? get _notebooks => widget.notebooks;
   bool get _isMacDesktop => !kIsWeb && Platform.isMacOS;
 
   late final Preferences _prefs;
@@ -133,6 +147,8 @@ class _WorkspaceShellState extends State<WorkspaceShell> {
       Cmd.modelImport: _importModel,
       Cmd.datasetAdd: _addDataset,
       Cmd.evaluationNew: () => _newEvaluation(),
+      Cmd.trainingNew: () => _newTraining(),
+      Cmd.notebookNew: _newNotebook,
       Cmd.toggleExplorer: () => setState(() => _showLeft = !_showLeft),
       Cmd.toggleInspector: () => _toggleRightPane(_RightPane.inspector),
       Cmd.toggleWarnings: () => _toggleRightPane(_RightPane.warnings),
@@ -148,6 +164,7 @@ class _WorkspaceShellState extends State<WorkspaceShell> {
         _models.load(_project.id);
         _datasets?.load(_project.id);
         _evaluations?.load(_project.id);
+        _training?.load(_project.id);
       }
     });
   }
@@ -197,6 +214,8 @@ class _WorkspaceShellState extends State<WorkspaceShell> {
           _models.load(_project.id);
           _datasets?.load(_project.id);
           _evaluations?.load(_project.id);
+          _training?.load(_project.id);
+          _training?.load(_project.id);
         }
       });
     }
@@ -223,6 +242,11 @@ class _WorkspaceShellState extends State<WorkspaceShell> {
   /// The completed run a tab shows, if it shows one.
   EvaluationRun? _run(String tab) => tab.startsWith(runTabPrefix)
       ? _evaluations?.entry(tab.substring(runTabPrefix.length))
+      : null;
+
+  /// The training run a tab shows, if it shows one.
+  TrainingRun? _trainingRun(String tab) => tab.startsWith(trainingTabPrefix)
+      ? _training?.entry(tab.substring(trainingTabPrefix.length))
       : null;
 
   /// The runs a comparison tab shows; fewer than were chosen if some are gone.
@@ -303,6 +327,8 @@ class _WorkspaceShellState extends State<WorkspaceShell> {
     if (tab == _overviewTab) return 'Overview';
     if (tab == settingsTab) return 'Settings';
     if (_run(tab) case final run?) return 'Run: ${run.modelName}';
+    if (_trainingRun(tab) case final run?) return 'Training: ${run.name}';
+    if (_notebookPath(tab) case final path?) return p.basename(path);
     if (tab.startsWith(compareTabPrefix)) return 'Compare runs';
     if (_datasetId(tab) case final id?) {
       return _datasets?.entry(id)?.name ?? '';
@@ -348,6 +374,7 @@ class _WorkspaceShellState extends State<WorkspaceShell> {
       );
 
   void _closeTab(String tab) {
+    if (_notebookPath(tab) case final path?) _notebooks?.close(path);
     final artifact = _artifactId(tab);
     if (artifact != null) _models.closeViewer(artifact);
     if (_datasetId(tab) case final id?) _datasets?.closeView(id);
@@ -422,8 +449,419 @@ class _WorkspaceShellState extends State<WorkspaceShell> {
     if (path != null) await datasets.add(_project, path);
   }
 
+  Future<bool> _confirm({
+    required String title,
+    required String message,
+    required String action,
+  }) async {
+    final yes = await showDialog<bool>(
+      context: context,
+      builder: (context) => ModalScaffold(
+        title: title,
+        width: 440,
+        onClose: () => Navigator.pop(context, false),
+        actions: [
+          Btn(label: 'Keep', onClick: () => Navigator.pop(context, false)),
+          Btn(
+            key: const ValueKey('confirm-action'),
+            label: action,
+            danger: true,
+            primary: true,
+            onClick: () => Navigator.pop(context, true),
+          ),
+        ],
+        child: T(message, size: 12.5, maxLines: 5),
+      ),
+    );
+    return yes == true;
+  }
+
+  String get _revealLabel => Platform.isMacOS
+      ? 'Reveal in Finder'
+      : Platform.isWindows
+      ? 'Show in Explorer'
+      : 'Show in file manager';
+
+  /// What a right click on a row of the side pane offers.
+  List<MenuAction?> _explorerMenu(ExplorerTarget target) {
+    final services = AppServices.of(context);
+    MenuAction reveal(String path) => MenuAction(
+      _revealLabel,
+      Icons.folder_open_rounded,
+      () => services.reveal(path),
+    );
+    MenuAction copy(String label, String text) => MenuAction(
+      label,
+      Icons.content_copy_rounded,
+      () => services.copyText(text),
+    );
+    final root = _project.rootPath;
+    final hasDatasets = _datasets?.datasetsOf(_project.id)?.isNotEmpty ?? false;
+    final hasModels = _models.modelsOf(_project.id)?.isNotEmpty ?? false;
+    final canImport =
+        _models.canImport && !_models.importing.contains(_project.id);
+
+    switch (target) {
+      case OverviewTarget():
+        return [
+          MenuAction(
+            'Open Overview',
+            Icons.dashboard_outlined,
+            () => _showTab(_overviewTab),
+          ),
+        ];
+      case ProjectTarget():
+        return [
+          MenuAction(
+            'Open Overview',
+            Icons.dashboard_outlined,
+            () => _showTab(_overviewTab),
+          ),
+          menuDivider,
+          MenuAction(
+            'Import model…',
+            Icons.file_open_outlined,
+            canImport ? _importModel : null,
+          ),
+          if (_datasets != null)
+            MenuAction('Add dataset…', Icons.dataset_outlined, _addDataset),
+          if (_notebooks != null)
+            MenuAction('New notebook', Icons.menu_book_outlined, _newNotebook),
+          if (_training != null)
+            MenuAction(
+              'New training run…',
+              Icons.model_training_rounded,
+              hasDatasets ? () => _newTraining() : null,
+            ),
+          if (_evaluations != null)
+            MenuAction(
+              'New evaluation…',
+              Icons.bar_chart_rounded,
+              hasModels && hasDatasets ? () => _newEvaluation() : null,
+            ),
+          menuDivider,
+          reveal(root),
+          copy('Copy path', root),
+        ];
+      case GroupTarget(:final kind):
+        return switch (kind) {
+          'models' => [
+            MenuAction(
+              'Import model…',
+              Icons.file_open_outlined,
+              canImport ? _importModel : null,
+            ),
+          ],
+          'datasets' => [
+            MenuAction('Add dataset…', Icons.dataset_outlined, _addDataset),
+          ],
+          'training' => [
+            MenuAction(
+              'New training run…',
+              Icons.model_training_rounded,
+              hasDatasets ? () => _newTraining() : null,
+            ),
+          ],
+          'evaluations' => [
+            MenuAction(
+              'New evaluation…',
+              Icons.bar_chart_rounded,
+              hasModels && hasDatasets ? () => _newEvaluation() : null,
+            ),
+          ],
+          'notebooks' => [
+            MenuAction('New notebook', Icons.menu_book_outlined, _newNotebook),
+            if (Directory(p.join(root, 'notebooks')).existsSync()) ...[
+              menuDivider,
+              reveal(p.join(root, 'notebooks')),
+            ],
+          ],
+          _ => const [],
+        };
+      case ModelTarget(:final artifact):
+        final path = Uri.parse(artifact.uri).toFilePath();
+        final blocked = _models.playgroundBlocked(artifact);
+        return [
+          MenuAction('Open', Icons.account_tree_rounded, () {
+            _models.open(artifact);
+            _showTab('$modelTabPrefix${artifact.id}');
+          }),
+          MenuAction(
+            blocked == null ? 'Open in Playground' : 'Playground: $blocked',
+            Icons.play_arrow_rounded,
+            blocked == null ? () => _openPlayground(artifact.id) : null,
+          ),
+          if (_evaluations != null)
+            MenuAction(
+              'Evaluate on a dataset…',
+              Icons.bar_chart_rounded,
+              hasDatasets ? () => _newEvaluation(modelId: artifact.id) : null,
+            ),
+          menuDivider,
+          reveal(path),
+          copy('Copy path', path),
+          menuDivider,
+          MenuAction('Remove from project…', Icons.link_off_rounded, () async {
+            final yes = await _confirm(
+              title: 'Remove ${artifact.displayName}?',
+              message: 'Only the reference is removed. No file is deleted.',
+              action: 'Remove',
+            );
+            if (!yes) return;
+            _closeTab('$modelTabPrefix${artifact.id}');
+            await _models.remove(_project.id, artifact.id);
+          }, danger: true),
+        ];
+      case DatasetTarget(:final dataset):
+        return [
+          MenuAction('Open', Icons.table_chart_outlined, () {
+            _datasets?.open(dataset);
+            _showTab('$datasetTabPrefix${dataset.id}');
+          }),
+          if (_training != null && dataset.task == 'classification')
+            MenuAction(
+              'Train a model on it…',
+              Icons.model_training_rounded,
+              () => _newTraining(datasetId: dataset.id),
+            ),
+          if (_evaluations != null)
+            MenuAction(
+              'Evaluate a model on it…',
+              Icons.bar_chart_rounded,
+              hasModels ? () => _newEvaluation(datasetId: dataset.id) : null,
+            ),
+          menuDivider,
+          reveal(dataset.path),
+          copy('Copy path', dataset.path),
+          menuDivider,
+          MenuAction('Remove from project…', Icons.link_off_rounded, () async {
+            final yes = await _confirm(
+              title: 'Remove ${dataset.name}?',
+              message:
+                  'Only the reference is removed. The dataset’s files are '
+                  'not touched.',
+              action: 'Remove',
+            );
+            if (!yes) return;
+            _closeTab('$datasetTabPrefix${dataset.id}');
+            await _datasets?.remove(_project.id, dataset.id);
+          }, danger: true),
+        ];
+      case TrainingTarget(:final run):
+        final training = _training;
+        final settings = TrainingController.settingsOf(run);
+        return [
+          MenuAction(
+            'Open',
+            Icons.model_training_rounded,
+            () => _showTab('$trainingTabPrefix${run.id}'),
+          ),
+          if (run.status == 'running')
+            MenuAction(
+              'Stop',
+              Icons.stop_rounded,
+              training == null ? null : () => training.cancel(run.id),
+            ),
+          if (run.resumable)
+            MenuAction(
+              'Resume',
+              Icons.play_arrow_rounded,
+              training != null && training.canResume(run)
+                  ? () => training.resume(_project, run)
+                  : null,
+            ),
+          if (run.status != 'running' && training != null)
+            MenuAction(
+              'Repeat with changes…',
+              Icons.tune_rounded,
+              settings == null || !training.backend.ready
+                  ? null
+                  : () => showDialog<void>(
+                      context: context,
+                      builder: (context) => TrainingDialog(
+                        project: _project,
+                        training: training,
+                        initialDatasetId: run.datasetId,
+                        initial: settings,
+                      ),
+                    ),
+            ),
+          menuDivider,
+          if (Directory(run.runDir).existsSync()) reveal(run.runDir),
+          copy('Copy name', run.name),
+          menuDivider,
+          MenuAction(
+            'Delete run…',
+            Icons.delete_outline_rounded,
+            run.status == 'running' || training == null
+                ? null
+                : () async {
+                    final yes = await _confirm(
+                      title: 'Delete ${run.name}?',
+                      message:
+                          'Its curves and checkpoints are deleted, so it can '
+                          'no longer be resumed. The model it added to the '
+                          'project stays.',
+                      action: 'Delete run',
+                    );
+                    if (!yes) return;
+                    _closeTab('$trainingTabPrefix${run.id}');
+                    await training.remove(run);
+                  },
+            danger: true,
+          ),
+        ];
+      case EvaluationTarget(:final run):
+        final evaluations = _evaluations;
+        return [
+          MenuAction(
+            'Open',
+            Icons.bar_chart_rounded,
+            run.status == 'completed'
+                ? () => _showTab('$runTabPrefix${run.id}')
+                : null,
+          ),
+          if (run.status == 'running' && evaluations != null)
+            MenuAction(
+              'Stop',
+              Icons.stop_rounded,
+              () => evaluations.cancel(run.id),
+            ),
+          if (run.status == 'completed' && evaluations != null)
+            MenuAction(
+              evaluations.compared.contains(run.id)
+                  ? 'Remove from comparison'
+                  : 'Add to comparison',
+              Icons.compare_arrows_rounded,
+              () {
+                evaluations.toggleCompare(run.id);
+                if (evaluations.compared.length > 1) {
+                  _showTab(
+                    '$compareTabPrefix${evaluations.compared.join(',')}',
+                  );
+                }
+              },
+            ),
+          menuDivider,
+          if (File(run.resultPath).existsSync()) reveal(run.resultPath),
+          menuDivider,
+          MenuAction(
+            'Delete run…',
+            Icons.delete_outline_rounded,
+            run.status == 'running' || evaluations == null
+                ? null
+                : () async {
+                    final yes = await _confirm(
+                      title: 'Delete this run?',
+                      message:
+                          'Its scores and result file are deleted. The model '
+                          'and dataset are not touched.',
+                      action: 'Delete run',
+                    );
+                    if (!yes) return;
+                    _closeTab('$runTabPrefix${run.id}');
+                    await evaluations.remove(run);
+                  },
+            danger: true,
+          ),
+        ];
+      case NotebookTarget(:final path):
+        return [
+          MenuAction(
+            'Open',
+            Icons.menu_book_outlined,
+            () => _showTab('$notebookTabPrefix$path'),
+          ),
+          MenuAction('Duplicate', Icons.copy_all_rounded, () {
+            final copy = _notebooks?.duplicate(path);
+            setState(() {});
+            if (copy != null) _showTab('$notebookTabPrefix$copy');
+          }),
+          menuDivider,
+          reveal(path),
+          copy('Copy path', path),
+          copy('Copy relative path', p.relative(path, from: root)),
+          menuDivider,
+          MenuAction('Delete…', Icons.delete_outline_rounded, () async {
+            final yes = await _confirm(
+              title: 'Delete ${p.basename(path)}?',
+              message:
+                  'The notebook file is deleted from the project folder. '
+                  'This cannot be undone.',
+              action: 'Delete',
+            );
+            if (!yes) return;
+            _closeTab('$notebookTabPrefix$path');
+            try {
+              File(path).deleteSync();
+            } on FileSystemException {
+              // Already gone.
+            }
+            setState(() {});
+          }, danger: true),
+        ];
+      case FileTarget(:final path, :final isDirectory):
+        return [
+          if (!isDirectory)
+            MenuAction(
+              'Open',
+              Icons.description_outlined,
+              () => path.toLowerCase().endsWith('.ipynb') && _notebooks != null
+                  ? _showTab('$notebookTabPrefix$path')
+                  : _showTab('$fileTabPrefix$path'),
+            ),
+          if (!isDirectory) menuDivider,
+          reveal(path),
+          copy('Copy path', path),
+          if (p.isWithin(root, path))
+            copy('Copy relative path', p.relative(path, from: root)),
+        ];
+    }
+  }
+
+  /// Makes an empty notebook in the project and opens it.
+  void _newNotebook() {
+    final notebooks = _notebooks;
+    if (notebooks == null) return;
+    final path = notebooks.create(_project);
+    setState(() {});
+    _showTab('$notebookTabPrefix$path');
+  }
+
+  /// The notebook a tab shows, if it shows one.
+  String? _notebookPath(String? tab) =>
+      tab != null && tab.startsWith(notebookTabPrefix)
+      ? tab.substring(notebookTabPrefix.length)
+      : null;
+
+  /// Opens the training dialog, with a dataset chosen if one is given.
+  Future<void> _newTraining({String? datasetId}) async {
+    final training = _training;
+    if (training == null) return;
+    await showDialog<void>(
+      context: context,
+      builder: (context) => TrainingDialog(
+        project: _project,
+        training: training,
+        initialDatasetId: datasetId,
+      ),
+    );
+  }
+
+  /// Opens a model of this project by its file name, if it is there.
+  void _openModelNamed(String fileName) {
+    for (final (artifact, _)
+        in _models.modelsOf(_project.id) ?? const <ModelEntry>[]) {
+      if (artifact.displayName == fileName) {
+        _models.open(artifact);
+        _showTab('$modelTabPrefix${artifact.id}');
+        return;
+      }
+    }
+  }
+
   /// Opens the evaluation dialog, with a model chosen if one is given.
-  Future<void> _newEvaluation({String? modelId}) async {
+  Future<void> _newEvaluation({String? modelId, String? datasetId}) async {
     final evaluations = _evaluations;
     if (evaluations == null) return;
     await showDialog<void>(
@@ -432,6 +870,7 @@ class _WorkspaceShellState extends State<WorkspaceShell> {
         project: _project,
         evaluations: evaluations,
         initialModelId: modelId,
+        initialDatasetId: datasetId,
       ),
     );
   }
@@ -452,6 +891,8 @@ class _WorkspaceShellState extends State<WorkspaceShell> {
       _models.forget(_project.id);
       _datasets?.forget(_project.id);
       _evaluations?.forget(_project.id);
+      _training?.forget(_project.id);
+      _notebooks?.forgetProject(_project);
       await widget.tasks.refresh();
       _projects.closeActive();
     }
@@ -542,7 +983,15 @@ class _WorkspaceShellState extends State<WorkspaceShell> {
                 _models.open(artifact);
                 _showTab('$modelTabPrefix${artifact.id}');
               },
-              onOpenFile: (path) => _showTab('$fileTabPrefix$path'),
+              onOpenFile: (path) =>
+                  path.toLowerCase().endsWith('.ipynb') && _notebooks != null
+                  ? _showTab('$notebookTabPrefix$path')
+                  : _showTab('$fileTabPrefix$path'),
+              onOpenNotebook: _notebooks == null
+                  ? null
+                  : (path) => _showTab('$notebookTabPrefix$path'),
+              onNewNotebook: _notebooks == null ? null : _newNotebook,
+              menuFor: _explorerMenu,
               onImportModel: _models.canImport && !importing
                   ? _importModel
                   : null,
@@ -555,6 +1004,9 @@ class _WorkspaceShellState extends State<WorkspaceShell> {
               onOpenRun: (run) => _showTab('$runTabPrefix${run.id}'),
               onAddDataset: _datasets == null ? null : _addDataset,
               onNewEvaluation: _evaluations == null ? null : _newEvaluation,
+              training: _training,
+              onOpenTraining: (run) => _showTab('$trainingTabPrefix${run.id}'),
+              onNewTraining: _training == null ? null : _newTraining,
             ),
           ),
           _Handle(
@@ -904,6 +1356,10 @@ class _WorkspaceShellState extends State<WorkspaceShell> {
                           ? Icons.play_circle_outline_rounded
                           : tab.startsWith(datasetTabPrefix)
                           ? Icons.dataset_outlined
+                          : tab.startsWith(notebookTabPrefix)
+                          ? Icons.menu_book_outlined
+                          : tab.startsWith(trainingTabPrefix)
+                          ? Icons.model_training_rounded
                           : tab.startsWith(runTabPrefix) ||
                                 tab.startsWith(compareTabPrefix)
                           ? Icons.bar_chart_rounded
@@ -941,6 +1397,22 @@ class _WorkspaceShellState extends State<WorkspaceShell> {
                 ? DatasetView(
                     key: ValueKey(active),
                     controller: _datasets!.view(_datasetId(active)!)!,
+                  )
+                : _notebookPath(active) != null && _notebooks != null
+                ? NotebookView(
+                    key: ValueKey(active),
+                    controller: _notebooks!.open(
+                      _project,
+                      _notebookPath(active)!,
+                    ),
+                  )
+                : _trainingRun(active) != null
+                ? TrainingView(
+                    key: ValueKey(active),
+                    training: _training!,
+                    runId: _trainingRun(active)!.id,
+                    project: _project,
+                    onOpenModel: _openModelNamed,
                   )
                 : _run(active) != null
                 ? EvaluationView(
@@ -984,6 +1456,7 @@ class _WorkspaceShellState extends State<WorkspaceShell> {
                             _models,
                             ?_datasets,
                             ?_evaluations,
+                            ?_training,
                           ]),
                           builder: (context, _) => ProjectView(
                             key: ValueKey(_project.id),
@@ -1002,7 +1475,20 @@ class _WorkspaceShellState extends State<WorkspaceShell> {
                               runs:
                                   _evaluations?.runsOf(_project.id)?.length ??
                                   0,
+                              training:
+                                  _training?.runsOf(_project.id)?.length ?? 0,
                             ),
+                            onNewNotebook: _notebooks == null
+                                ? null
+                                : _newNotebook,
+                            onNewTraining:
+                                _training == null ||
+                                    (_datasets
+                                            ?.datasetsOf(_project.id)
+                                            ?.isEmpty ??
+                                        true)
+                                ? null
+                                : () => _newTraining(),
                             onImportModel:
                                 _models.canImport &&
                                     !_models.importing.contains(_project.id)
@@ -1070,6 +1556,17 @@ class _WorkspaceShellState extends State<WorkspaceShell> {
                                     },
                                     onRemoved: (id) =>
                                         _closeTab('$datasetTabPrefix$id'),
+                                  ),
+                                ],
+                                if (_training case final training?) ...[
+                                  const SizedBox(height: 14),
+                                  TrainingList(
+                                    project: _project,
+                                    training: training,
+                                    onOpen: (run) =>
+                                        _showTab('$trainingTabPrefix${run.id}'),
+                                    onRemoved: (id) =>
+                                        _closeTab('$trainingTabPrefix$id'),
                                   ),
                                 ],
                                 if (_evaluations case final evaluations?) ...[

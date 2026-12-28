@@ -14,6 +14,9 @@ import '../models/model_list.dart' show formatBytes;
 import '../datasets/datasets_controller.dart';
 import '../evaluations/evaluation_list.dart' show headline;
 import '../evaluations/evaluations_controller.dart';
+import '../../components/context_menu.dart';
+import '../training/training_controller.dart';
+import 'explorer_target.dart';
 import '../models/models_controller.dart';
 
 enum _ExplorerViewMode { project, files }
@@ -32,6 +35,12 @@ class ProjectExplorer extends StatefulWidget {
     required this.onImportModel,
     this.datasets,
     this.evaluations,
+    this.training,
+    this.onOpenTraining,
+    this.onNewTraining,
+    this.onOpenNotebook,
+    this.onNewNotebook,
+    this.menuFor,
     this.onOpenDataset,
     this.onOpenRun,
     this.onAddDataset,
@@ -52,6 +61,18 @@ class ProjectExplorer extends StatefulWidget {
   /// Datasets and evaluation runs, shown beside the models when given.
   final DatasetsController? datasets;
   final EvaluationsController? evaluations;
+
+  /// Training runs, shown between the datasets and the evaluations when given.
+  final TrainingController? training;
+  final ValueChanged<TrainingRun>? onOpenTraining;
+  final VoidCallback? onNewTraining;
+
+  /// Notebooks in the project's `notebooks` folder, shown when these are given.
+  final ValueChanged<String>? onOpenNotebook;
+  final VoidCallback? onNewNotebook;
+
+  /// What the right-click menu of a row offers. No menu when null.
+  final List<MenuAction?> Function(ExplorerTarget target)? menuFor;
   final ValueChanged<Dataset>? onOpenDataset;
   final ValueChanged<EvaluationRun>? onOpenRun;
   final VoidCallback? onAddDataset;
@@ -72,6 +93,8 @@ class _ProjectExplorerState extends State<ProjectExplorer> {
   bool _modelsExpanded = true;
   bool _datasetsExpanded = true;
   bool _runsExpanded = true;
+  bool _trainingExpanded = true;
+  bool _notebooksExpanded = true;
 
   @override
   void initState() {
@@ -178,8 +201,10 @@ class _ProjectExplorerState extends State<ProjectExplorer> {
       widget.models,
       ?widget.datasets,
       ?widget.evaluations,
+      ?widget.training,
     ]),
-    builder: _build,
+    builder: (context, child) =>
+        _MenuScope(menuFor: widget.menuFor, child: _build(context, child)),
   );
 
   Widget _build(BuildContext context, Widget? _) {
@@ -339,6 +364,7 @@ class _ProjectExplorerState extends State<ProjectExplorer> {
         message: widget.project.rootPath,
         child: _TreeRow(
           depth: 0,
+          target: const ProjectTarget(),
           label: widget.project.name,
           icon: _projectExpanded
               ? Icons.folder_open_rounded
@@ -355,6 +381,7 @@ class _ProjectExplorerState extends State<ProjectExplorer> {
         if (_matches('overview'))
           _TreeRow(
             depth: 1,
+            target: const OverviewTarget(),
             label: 'Overview',
             icon: Icons.dashboard_outlined,
             active: widget.activeTab == widget.overviewTabId,
@@ -364,6 +391,7 @@ class _ProjectExplorerState extends State<ProjectExplorer> {
         if (showModelsFolder)
           _TreeRow(
             depth: 1,
+            target: const GroupTarget('models'),
             label: 'models',
             icon: _modelsExpanded
                 ? Icons.folder_open_rounded
@@ -394,6 +422,7 @@ class _ProjectExplorerState extends State<ProjectExplorer> {
             for (final (artifact, model) in entries)
               _TreeRow(
                 depth: 2,
+                target: ModelTarget(artifact),
                 label: artifact.displayName,
                 icon: artifact.availabilityStatus == 'missing'
                     ? Icons.link_off_rounded
@@ -446,6 +475,7 @@ class _ProjectExplorerState extends State<ProjectExplorer> {
               if (_matches(d.name))
                 _TreeRow(
                   depth: 2,
+                  target: DatasetTarget(d),
                   label: d.name,
                   icon: Icons.table_chart_outlined,
                   active: widget.activeTab == 'dataset:${d.id}',
@@ -458,6 +488,72 @@ class _ProjectExplorerState extends State<ProjectExplorer> {
                 ),
           ],
           present: widget.datasets != null,
+        ),
+        ..._group(
+          context,
+          label: 'notebooks',
+          icon: Icons.menu_book_outlined,
+          expanded: _notebooksExpanded,
+          onToggle: () =>
+              setState(() => _notebooksExpanded = !_notebooksExpanded),
+          add: widget.onNewNotebook,
+          addTooltip: 'New notebook',
+          empty: 'No notebooks — New…',
+          rows: [
+            for (final path in _notebookFiles())
+              if (_matches(p.basename(path)))
+                _TreeRow(
+                  depth: 2,
+                  target: NotebookTarget(path),
+                  label: p.basename(path),
+                  icon: Icons.article_outlined,
+                  active: widget.activeTab == 'notebook:$path',
+                  onTap: () => widget.onOpenNotebook?.call(path),
+                ),
+          ],
+          present: widget.onOpenNotebook != null,
+        ),
+        ..._group(
+          context,
+          label: 'training',
+          icon: Icons.model_training_rounded,
+          expanded: _trainingExpanded,
+          onToggle: () =>
+              setState(() => _trainingExpanded = !_trainingExpanded),
+          add: widget.onNewTraining,
+          addTooltip: 'New training run',
+          empty: 'No runs — Train…',
+          rows: [
+            for (final r
+                in widget.training?.runsOf(widget.project.id) ??
+                    const <TrainingRun>[])
+              if (_matches('${r.name} ${r.datasetName}'))
+                _TreeRow(
+                  depth: 2,
+                  target: TrainingTarget(r),
+                  label: r.name,
+                  icon: switch (r.status) {
+                    'completed' => Icons.check_circle_outline_rounded,
+                    'running' => Icons.sync_rounded,
+                    _ => Icons.error_outline_rounded,
+                  },
+                  iconColor: switch (r.status) {
+                    'completed' => pal.ok,
+                    'running' => pal.accent,
+                    _ => pal.warn,
+                  },
+                  active: widget.activeTab == '$trainingTabPrefix${r.id}',
+                  trailing: r.bestValAcc == null
+                      ? null
+                      : MonoText(
+                          '${(r.bestValAcc! * 100).toStringAsFixed(1)}%',
+                          size: 10,
+                          color: pal.muted,
+                        ),
+                  onTap: () => widget.onOpenTraining?.call(r),
+                ),
+          ],
+          present: widget.training != null,
         ),
         ..._group(
           context,
@@ -475,6 +571,7 @@ class _ProjectExplorerState extends State<ProjectExplorer> {
               if (_matches('${r.modelName} ${r.datasetName}'))
                 _TreeRow(
                   depth: 2,
+                  target: EvaluationTarget(r),
                   label: '${r.modelName} on ${r.datasetName}',
                   icon: switch (r.status) {
                     'completed' => Icons.check_circle_outline_rounded,
@@ -505,6 +602,22 @@ class _ProjectExplorerState extends State<ProjectExplorer> {
     ];
   }
 
+  /// The notebooks of the project: files ending in `.ipynb` in its
+  /// `notebooks` folder, by name.
+  List<String> _notebookFiles() {
+    final folder = Directory(p.join(widget.project.rootPath, 'notebooks'));
+    if (!folder.existsSync()) return const [];
+    try {
+      return [
+        for (final entity in folder.listSync(followLinks: false))
+          if (entity is File && entity.path.toLowerCase().endsWith('.ipynb'))
+            entity.path,
+      ]..sort((a, b) => p.basename(a).compareTo(p.basename(b)));
+    } on FileSystemException {
+      return const [];
+    }
+  }
+
   /// 1,234 as `1.2k`, so a count fits the narrow tree.
   static String _short(int n) => n >= 10000
       ? '${(n / 1000).round()}k'
@@ -529,6 +642,7 @@ class _ProjectExplorerState extends State<ProjectExplorer> {
     return [
       _TreeRow(
         depth: 1,
+        target: GroupTarget(label),
         label: label,
         icon: expanded ? Icons.folder_open_rounded : Icons.folder_rounded,
         hasChildren: true,
@@ -577,6 +691,7 @@ class _ProjectExplorerState extends State<ProjectExplorer> {
         message: rootPath,
         child: _TreeRow(
           depth: 0,
+          target: const ProjectTarget(),
           label: widget.project.name,
           icon: rootExpanded ? Icons.folder_open_rounded : Icons.folder_rounded,
           iconColor: pal.accent,
@@ -647,6 +762,7 @@ class _ProjectExplorerState extends State<ProjectExplorer> {
         widgets.add(
           _TreeRow(
             depth: depth,
+            target: FileTarget(node.path, isDirectory: true),
             label: node.name,
             icon: expanded ? Icons.folder_open_rounded : Icons.folder_rounded,
             hasChildren: true,
@@ -671,6 +787,9 @@ class _ProjectExplorerState extends State<ProjectExplorer> {
         widgets.add(
           _TreeRow(
             depth: depth,
+            target: matchedArtifact != null
+                ? ModelTarget(matchedArtifact)
+                : FileTarget(node.path, isDirectory: false),
             label: node.name,
             icon: _fileIcon(node.name),
             active: active,
@@ -872,6 +991,7 @@ class _TreeRow extends StatelessWidget {
     this.bold = false,
     this.muted = false,
     this.onTap,
+    this.target,
   });
 
   final int depth;
@@ -886,10 +1006,22 @@ class _TreeRow extends StatelessWidget {
   final bool active;
   final VoidCallback? onTap;
 
+  /// What a right click on this row is about; none, no menu.
+  final ExplorerTarget? target;
+
   @override
   Widget build(BuildContext context) {
     final pal = context.pal;
+    final menuFor = _MenuScope.of(context);
+    final target = this.target;
     return HoverBuilder(
+      onSecondaryTapUp: target == null || menuFor == null
+          ? null
+          : (details) => showContextMenu(
+              context,
+              details.globalPosition,
+              menuFor(target),
+            ),
       cursor: onTap != null
           ? SystemMouseCursors.click
           : SystemMouseCursors.basic,
@@ -970,4 +1102,18 @@ class _TreeRow extends StatelessWidget {
       },
     );
   }
+}
+
+/// Gives rows the function that says what their menu offers.
+class _MenuScope extends InheritedWidget {
+  const _MenuScope({required this.menuFor, required super.child});
+
+  final List<MenuAction?> Function(ExplorerTarget target)? menuFor;
+
+  static List<MenuAction?> Function(ExplorerTarget target)? of(
+    BuildContext context,
+  ) => context.dependOnInheritedWidgetOfExactType<_MenuScope>()?.menuFor;
+
+  @override
+  bool updateShouldNotify(_MenuScope old) => menuFor != old.menuFor;
 }

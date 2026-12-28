@@ -7,7 +7,7 @@ from collections.abc import Callable, Iterator
 
 from adapters import evaluation
 from adapters.base.errors import AdapterError
-from services import conversion
+from services import conversion, notebook_env, training
 from services.log import log
 
 SELF_TEST = "diagnostics.self_test"
@@ -32,6 +32,8 @@ class Task:
         self.cancel_requested = threading.Event()
         self.changed = threading.Condition()
         self.thread: threading.Thread | None = None
+        # Extra facts a finished task reports with its status.
+        self.result: dict = {}
 
     def _emit(self, event_type: str, payload: dict) -> None:
         # Caller holds self.changed.
@@ -45,6 +47,11 @@ class Task:
                 return
             self.status = status
             self._emit("status", {"status": status, **extra})
+
+    def record(self, event_type: str, payload: dict) -> None:
+        """An event of any kind: metrics, log lines..."""
+        with self.changed:
+            self._emit(event_type, payload)
 
     def progress(self, value: float) -> None:
         with self.changed:
@@ -112,7 +119,51 @@ def _evaluation(config: dict) -> Callable[[Task], None]:
     return run
 
 
+def _training(config: dict) -> Callable[[Task], None]:
+    try:
+        checked = training.request(config)
+    except ValueError as error:
+        raise TaskError("invalid", str(error)) from error
+
+    def run(task: Task) -> None:
+        try:
+            output = training.train(checked, task)
+        except (training.TrainingError, AdapterError) as error:
+            log("warning", "INVALID_REQUEST", "training failed", task.task_id)
+            task.set_status("failed", error=str(error))
+            return
+        if output is None:
+            task.set_status("cancelled")
+        else:
+            task.set_status("completed", output=str(output), **task.result)
+
+    return run
+
+
+def _notebook_env(config: dict) -> Callable[[Task], None]:
+    try:
+        checked = notebook_env.request(config)
+    except ValueError as error:
+        raise TaskError("invalid", str(error)) from error
+
+    def run(task: Task) -> None:
+        try:
+            python = notebook_env.create(checked, task)
+        except notebook_env.SetupError as error:
+            log("warning", "INVALID_REQUEST", "environment failed", task.task_id)
+            task.set_status("failed", error=str(error))
+            return
+        if python is None:
+            task.set_status("cancelled")
+        else:
+            task.set_status("completed", output=str(python))
+
+    return run
+
+
 TASK_TYPES = {
+    notebook_env.TASK_TYPE: _notebook_env,
+    training.TASK_TYPE: _training,
     SELF_TEST: _self_test,
     conversion.TASK_TYPE: _conversion,
     "evaluate.model": _evaluation,

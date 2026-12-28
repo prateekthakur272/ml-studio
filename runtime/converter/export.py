@@ -6,6 +6,7 @@ sandbox, on a copy, after the user's consent (services/conversion.py).
 
 import argparse
 import sys
+from pathlib import Path
 
 
 def fail(message: str) -> None:
@@ -76,6 +77,13 @@ def export(path: str, shape: list[int] | None) -> None:
 
 
 def main() -> None:
+    if sys.argv[1:2] == ["train"]:
+        # The same executable also trains, so it is packaged once (services/training.py).
+        sys.path.insert(0, str(Path(__file__).resolve().parent))
+        import train
+
+        train.main(sys.argv[2:])
+        return
     parser = argparse.ArgumentParser()
     parser.add_argument("--input")
     parser.add_argument("--shape", help="comma-separated; needed by some models")
@@ -86,6 +94,7 @@ def main() -> None:
         import onnxslim  # noqa: F401
         import torch  # noqa: F401
         import torchvision  # noqa: F401
+        import train  # noqa: F401
         import ultralytics  # noqa: F401
 
         print("converter ready")

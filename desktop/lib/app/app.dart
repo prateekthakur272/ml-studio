@@ -8,6 +8,8 @@ import 'package:path/path.dart' as p;
 
 import '../core/log.dart';
 import '../features/evaluations/evaluations_controller.dart';
+import '../features/notebooks/notebooks_controller.dart';
+import '../features/training/training_controller.dart';
 import '../features/datasets/datasets_controller.dart';
 import '../features/dialogs/app_dialogs.dart';
 import '../features/models/model_list.dart';
@@ -43,10 +45,14 @@ class MlStudioApp extends StatefulWidget {
     this.services,
     this.datasets,
     this.evaluations,
+    this.training,
+    this.notebooks,
   });
 
   final DatasetsController? datasets;
   final EvaluationsController? evaluations;
+  final TrainingController? training;
+  final NotebooksController? notebooks;
 
   final ProjectsController projects;
   final TasksController tasks;
@@ -266,6 +272,8 @@ class _MlStudioAppState extends State<MlStudioApp> {
               : WorkspaceShell(
                   datasets: widget.datasets,
                   evaluations: widget.evaluations,
+                  training: widget.training,
+                  notebooks: widget.notebooks,
                   project: activeProject,
                   projects: widget.projects,
                   tasks: widget.tasks,

@@ -6,6 +6,7 @@ import 'dart:convert';
 import 'dart:io';
 import 'dart:ui' as ui;
 
+import 'package:flutter/gestures.dart';
 import 'package:flutter/rendering.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -17,6 +18,8 @@ import 'package:ml_studio_desktop/features/datasets/dataset_backend.dart';
 import 'package:ml_studio_desktop/features/datasets/datasets_controller.dart';
 import 'package:ml_studio_desktop/features/evaluations/evaluation_backend.dart';
 import 'package:ml_studio_desktop/features/evaluations/evaluations_controller.dart';
+import 'package:ml_studio_desktop/features/training/training_backend.dart';
+import 'package:ml_studio_desktop/features/training/training_controller.dart';
 import 'package:ml_studio_desktop/features/models/models_controller.dart';
 import 'package:ml_studio_desktop/features/projects/projects_controller.dart';
 import 'package:ml_studio_desktop/features/tasks/tasks_controller.dart';
@@ -46,6 +49,43 @@ class _Datasets implements DatasetRepository {
   @override
   Future<void> remove(String projectId, String datasetId) async {}
 }
+
+class _Trainings implements TrainingRepository {
+  _Trainings(this.items);
+  final List<TrainingRun> items;
+  @override
+  Future<void> save(TrainingRun run) async {}
+  @override
+  Future<List<TrainingRun>> list(String projectId) async => items;
+  @override
+  Future<void> remove(String projectId, String runId) async {}
+}
+
+class _TrainBackend implements TrainingBackend {
+  @override
+  bool get ready => true;
+  @override
+  Stream<TaskUpdate> run(String taskId, Map<String, Object?> configuration) =>
+      const Stream.empty();
+  @override
+  Future<void> cancel(String taskId) async {}
+}
+
+/// Eight epochs of a run that learns, then flattens.
+String _epochs() => [
+  for (var e = 1; e <= 8; e++)
+    jsonEncode({
+      'event': 'metrics',
+      'epoch': e,
+      'epochs': 8,
+      'train_loss': 1.6 / (1 + 0.6 * e),
+      'train_acc': 0.45 + 0.5 * (1 - 1 / (1 + 0.5 * e)),
+      'val_loss': 1.5 / (1 + 0.5 * e) + (e > 5 ? 0.03 * (e - 5) : 0),
+      'val_acc': 0.4 + 0.5 * (1 - 1 / (1 + 0.45 * e)),
+      'lr': 0.001,
+      'seconds': 41.5,
+    }),
+].join('\n');
 
 class _Runs implements EvaluationRepository {
   _Runs(this.items);
@@ -368,6 +408,60 @@ void main() {
       log,
       readFile: (_) async => jsonEncode(_result()),
     );
+    final training = TrainingController(
+      _Trainings(
+        _empty
+            ? []
+            : [
+                TrainingRun(
+                  id: 't1',
+                  projectId: 'p0',
+                  name: 'pets-resnet18',
+                  architecture: 'resnet18',
+                  datasetId: 'd2',
+                  datasetName: 'pets-classification',
+                  status: 'completed',
+                  runDir: '/p0/runs/train-t1',
+                  configJson: jsonEncode({
+                    'name': 'pets-resnet18',
+                    'architecture': 'resnet18',
+                    'epochs': 8,
+                    'batch_size': 32,
+                    'lr': 0.001,
+                    'optimizer': 'adamw',
+                    'image_size': 224,
+                    'device': 'mps',
+                    'flip': true,
+                    'colour': false,
+                  }),
+                  epochs: 8,
+                  bestEpoch: 8,
+                  bestValAcc: 0.884,
+                  modelName: 'pets-resnet18.onnx',
+                  createdAt: now,
+                ),
+                TrainingRun(
+                  id: 't2',
+                  projectId: 'p0',
+                  name: 'pets-mobilenet',
+                  architecture: 'mobilenet_v3_small',
+                  datasetId: 'd2',
+                  datasetName: 'pets-classification',
+                  status: 'cancelled',
+                  runDir: '/p0/runs/train-t2',
+                  configJson: '{}',
+                  epochs: 20,
+                  createdAt: now,
+                ),
+              ],
+      ),
+      _TrainBackend(),
+      datasets,
+      models,
+      evaluations,
+      log,
+      readFile: (path) async => path.contains('train-t1') ? _epochs() : '',
+    );
     final services = FakeServices().services;
 
     await tester.pumpWidget(
@@ -381,6 +475,7 @@ void main() {
           models: models,
           datasets: datasets,
           evaluations: evaluations,
+          training: training,
           pickModelFile: () async => null,
           themeController: ThemeController(
             _dark ? ThemeMode.dark : ThemeMode.light,
@@ -437,5 +532,26 @@ void main() {
     await tester.sendKeyUpEvent(LogicalKeyboardKey.meta);
     await shot('8-palette');
     await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+
+    // Right-click menus of the side pane.
+    Future<void> menuShot(String row, String name) async {
+      await tester.tap(find.text(row).first, buttons: kSecondaryButton);
+      await tester.pump(const Duration(milliseconds: 500));
+      await shot(name);
+      await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+      await tester.pump(const Duration(milliseconds: 300));
+    }
+
+    await menuShot('yolov8n.onnx', '11-menu-model');
+    await menuShot('street-scenes', '12-menu-dataset');
+    await menuShot('pets-mobilenet', '13-menu-training');
+    await menuShot('Vision', '14-menu-project');
+
+    await tapText('pets-resnet18');
+    await tester.pump(const Duration(seconds: 1));
+    await shot('9-training');
+    await tapText('Repeat with changes…');
+    await tester.pump(const Duration(seconds: 1));
+    await shot('10-train-dialog');
   });
 }

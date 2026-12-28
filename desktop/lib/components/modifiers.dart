@@ -30,6 +30,7 @@ class HoverBuilder extends StatefulWidget {
     this.onTap,
     this.onDoubleTap,
     this.onSecondaryTap,
+    this.onSecondaryTapUp,
     this.opaque = true,
   });
 
@@ -38,6 +39,9 @@ class HoverBuilder extends StatefulWidget {
   final VoidCallback? onTap;
   final VoidCallback? onDoubleTap;
   final VoidCallback? onSecondaryTap;
+
+  /// A right click, with where it was (for a context menu).
+  final GestureTapUpCallback? onSecondaryTapUp;
   final bool opaque;
 
   @override
@@ -59,7 +63,8 @@ class _HoverBuilderState extends State<HoverBuilder> {
 
     if (widget.onTap != null ||
         widget.onDoubleTap != null ||
-        widget.onSecondaryTap != null) {
+        widget.onSecondaryTap != null ||
+        widget.onSecondaryTapUp != null) {
       w = GestureDetector(
         behavior: widget.opaque
             ? HitTestBehavior.opaque
@@ -67,6 +72,7 @@ class _HoverBuilderState extends State<HoverBuilder> {
         onTap: widget.onTap,
         onDoubleTap: widget.onDoubleTap,
         onSecondaryTap: widget.onSecondaryTap,
+        onSecondaryTapUp: widget.onSecondaryTapUp,
         child: w,
       );
     }

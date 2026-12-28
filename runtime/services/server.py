@@ -19,6 +19,7 @@ from mlstudio.runtime.v1 import camera_pb2_grpc as camera_grpc
 from mlstudio.runtime.v1 import dataset_pb2_grpc as dataset_grpc
 from mlstudio.runtime.v1 import inference_pb2_grpc as inference_grpc
 from mlstudio.runtime.v1 import inspector_pb2_grpc as inspector_grpc
+from mlstudio.runtime.v1 import notebook_pb2_grpc as notebook_grpc
 from mlstudio.runtime.v1 import tasks_pb2_grpc as tasks_grpc
 
 from adapters import llm
@@ -30,6 +31,7 @@ from services.inference import Inference
 from services.inspector import Inspector
 from services.log import log
 from services.manager import ServiceManager
+from services.notebook import Notebook
 from services.task_service import Tasks
 from services.tasks import TaskManager
 
@@ -60,6 +62,16 @@ def _camera(server, camera_backend, tasks):
     camera_grpc.add_CameraServiceServicer_to_server(Camera(camera_backend), server)
 
 
+# Services with processes of their own to end at shutdown.
+_closers: list = []
+
+
+def _notebook(server, camera_backend, tasks):
+    service = Notebook()
+    _closers.append(service.shutdown)
+    notebook_grpc.add_NotebookServiceServicer_to_server(service, server)
+
+
 def _tasks(server, camera_backend, tasks):
     tasks_grpc.add_TaskServiceServicer_to_server(Tasks(tasks), server)
 
@@ -71,6 +83,7 @@ ROLES = {
     "datasets": [_datasets],
     "inference": [_inference],
     "camera": [_camera],
+    "notebook": [_notebook],
     "tasks": [_tasks],
 }
 ROLES["all"] = [register for role in list(ROLES.values()) for register in role]
@@ -141,7 +154,7 @@ def main(argv: list[str] | None = None) -> int:
 
     stop.wait()
     # Each step must run even if the one before fails, or the process hangs.
-    for step in (tasks.cancel_all, llm.shutdown):
+    for step in (tasks.cancel_all, llm.shutdown, *_closers):
         try:
             step()
         except Exception as error:

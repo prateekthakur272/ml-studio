@@ -54,8 +54,6 @@ def test_content_wins_over_extension(tmp_path, source, name, format_id):
         ("m.pkl", "executable serialisation"),
         ("m.pickle", "executable serialisation"),
         ("m.joblib", "executable serialisation"),
-        ("m.h5", "Keras"),
-        ("m.keras", "Keras"),
         ("m.mlmodel", "Core ML"),
         ("m.xml", "OpenVINO"),
         ("m.engine", "TensorRT"),
@@ -81,7 +79,9 @@ def test_refused_folders_and_content(tmp_path):
     pickled = write(tmp_path, "what.dat", b"\x80\x04}q\x00.")
     coded(lambda: registry.detect(pickled), "UNSUPPORTED_FORMAT")
     hdf = write(tmp_path, "what.weights", b"\x89HDF\r\n\x1a\n" + bytes(20))
-    coded(lambda: registry.detect(hdf), "UNSUPPORTED_FORMAT", "HDF5")
+    found = registry.detect(hdf)  # HDF5 magic: the Keras/HDF5 adapter, which then finds it broken
+    assert found.id == "keras"
+    coded(lambda: found.inspect(hdf), "ARTIFACT_CORRUPT")
     coded(lambda: registry.detect(str(tmp_path / "missing.gguf")), "ARTIFACT_NOT_FOUND")
 
 

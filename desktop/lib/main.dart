@@ -21,6 +21,10 @@ import 'core/storage/preferences.dart';
 import 'core/updates/update_checker.dart';
 import 'features/evaluations/evaluation_backend.dart';
 import 'features/evaluations/evaluations_controller.dart';
+import 'features/notebooks/notebook_backend.dart';
+import 'features/notebooks/notebooks_controller.dart';
+import 'features/training/training_backend.dart';
+import 'features/training/training_controller.dart';
 import 'features/datasets/dataset_backend.dart';
 import 'features/datasets/datasets_controller.dart';
 import 'features/models/model_formats.dart';
@@ -115,6 +119,19 @@ Future<void> _start() async {
     models,
     log,
   );
+  final training = TrainingController(
+    SqliteTrainingRepository(databases),
+    WorkerTrainingBackend(worker),
+    datasets,
+    models,
+    evaluations,
+    log,
+  );
+  final notebooks = NotebooksController(
+    WorkerNotebookBackend(worker),
+    log,
+    environmentFolder: p.join(support.path, 'notebook-env'),
+  );
   final themeController = ThemeController(preferences.settings.themeMode);
   themeController.addListener(
     () => preferences.updateSettings(
@@ -154,6 +171,8 @@ Future<void> _start() async {
     MlStudioApp(
       datasets: datasets,
       evaluations: evaluations,
+      training: training,
+      notebooks: notebooks,
       windowController: windowController,
       projects: projects,
       tasks: tasks,

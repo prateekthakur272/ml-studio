@@ -43,6 +43,15 @@ abstract interface class DatasetRepository {
   Future<void> remove(String projectId, String datasetId);
 }
 
+abstract interface class TrainingRepository {
+  Future<void> save(TrainingRun run);
+
+  /// Newest first.
+  Future<List<TrainingRun>> list(String projectId);
+
+  Future<void> remove(String projectId, String runId);
+}
+
 abstract interface class EvaluationRepository {
   Future<void> save(EvaluationRun run);
 

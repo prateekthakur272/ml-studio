@@ -595,3 +595,63 @@ class SqliteEvaluationRepository implements EvaluationRepository {
     await db.delete('evaluations', where: 'id = ?', whereArgs: [runId]);
   }
 }
+
+class SqliteTrainingRepository implements TrainingRepository {
+  SqliteTrainingRepository(this._dbs);
+
+  final ProjectDatabases _dbs;
+
+  @override
+  Future<void> save(TrainingRun r) async {
+    final db = await _dbs.forProject(r.projectId);
+    await db.insert('training_runs', {
+      'id': r.id,
+      'project_id': r.projectId,
+      'name': r.name,
+      'architecture': r.architecture,
+      'dataset_id': r.datasetId,
+      'dataset_name': r.datasetName,
+      'status': r.status,
+      'run_dir': r.runDir,
+      'config_json': r.configJson,
+      'epochs': r.epochs,
+      'best_epoch': r.bestEpoch,
+      'best_val_acc': r.bestValAcc,
+      'model_name': r.modelName,
+      'error': r.error,
+      'created_at': r.createdAt.millisecondsSinceEpoch,
+    }, conflictAlgorithm: ConflictAlgorithm.replace);
+  }
+
+  @override
+  Future<List<TrainingRun>> list(String projectId) async {
+    final db = await _dbs.forProject(projectId);
+    final rows = await db.query('training_runs', orderBy: 'created_at DESC');
+    return [
+      for (final r in rows)
+        TrainingRun(
+          id: r['id'] as String,
+          projectId: projectId,
+          name: r['name'] as String,
+          architecture: r['architecture'] as String,
+          datasetId: r['dataset_id'] as String,
+          datasetName: r['dataset_name'] as String,
+          status: r['status'] as String,
+          runDir: r['run_dir'] as String,
+          configJson: r['config_json'] as String,
+          epochs: r['epochs'] as int,
+          bestEpoch: r['best_epoch'] as int?,
+          bestValAcc: (r['best_val_acc'] as num?)?.toDouble(),
+          modelName: r['model_name'] as String?,
+          error: r['error'] as String?,
+          createdAt: _time(r['created_at']),
+        ),
+    ];
+  }
+
+  @override
+  Future<void> remove(String projectId, String runId) async {
+    final db = await _dbs.forProject(projectId);
+    await db.delete('training_runs', where: 'id = ?', whereArgs: [runId]);
+  }
+}

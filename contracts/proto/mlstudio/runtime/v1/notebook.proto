@@ -1,0 +1,67 @@
+syntax = "proto3";
+
+package mlstudio.runtime.v1;
+
+// Running notebook cells (docs/architecture/notebooks.md). Each notebook has a
+// Python kernel of its own, in a process of its own. `path`, the notebook file,
+// must stay field 2 of every request: it decides which process serves the call.
+//
+// The notebook file itself is read and written by the app. This service only
+// runs code.
+service NotebookService {
+  // Starts the notebook's kernel with the given Python, unless it is running.
+  rpc StartKernel(StartKernelRequest) returns (KernelInfo);
+  // Runs code and streams what it prints and shows, until it finishes. If the
+  // client cancels the call the kernel is interrupted.
+  rpc Execute(ExecuteRequest) returns (stream ExecuteEvent);
+  rpc Interrupt(KernelRequest) returns (KernelInfo);
+  // Stops the kernel and starts a new one, which forgets every variable.
+  rpc Restart(StartKernelRequest) returns (KernelInfo);
+  rpc Stop(KernelRequest) returns (KernelInfo);
+  rpc GetKernel(KernelRequest) returns (KernelInfo);
+}
+
+message KernelRequest {
+  string request_id = 1;
+  string path = 2;
+}
+
+message StartKernelRequest {
+  string request_id = 1;
+  string path = 2;
+  // The Python that runs the kernel; it needs the ipykernel package.
+  string python = 3;
+  // The kernel's working folder; the notebook's own when empty.
+  string working_dir = 4;
+  // Extra environment variables, a JSON object of text to text. Only names
+  // starting with MLSTUDIO_ are accepted.
+  string env_json = 5;
+}
+
+message KernelInfo {
+  // none, starting, idle, busy or dead.
+  string state = 1;
+  string python = 2;
+  string python_version = 3;
+  // Why the kernel is dead or could not start, when it is.
+  string problem = 4;
+}
+
+message ExecuteRequest {
+  string request_id = 1;
+  string path = 2;
+  string code = 3;
+}
+
+message ExecuteEvent {
+  // One JSON object. "type" is one of:
+  //   input    {execution_count}
+  //   stream   {name: stdout|stderr, text}
+  //   display  {data: {mime: value}, display_id?, update?}
+  //   result   {data: {mime: value}, execution_count}
+  //   error    {ename, evalue, traceback: [text]}
+  //   clear    {wait}
+  //   truncated {}                  further output was dropped (too much)
+  //   done     {status: ok|error|aborted|dead, execution_count}
+  string event_json = 1;
+}

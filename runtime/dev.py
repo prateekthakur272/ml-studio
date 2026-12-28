@@ -24,6 +24,8 @@ DIST = RUNTIME / "build" / "dist"
 METADATA = (
     "ai-edge-litert",
     "grpcio",
+    "h5py",
+    "jupyter-client",
     "llama-cpp-python",
     "numpy",
     "onnx",
@@ -93,9 +95,13 @@ def build(with_converter=True):
     work = RUNTIME / "build" / "pyinstaller"
     # Adapters and services are imported by name, so PyInstaller cannot see them.
     options = ["--paths", RUNTIME, "--paths", RUNTIME / "generated"]
-    for package in ("adapters", "services", "mlstudio", "ai_edge_litert"):
+    for package in ("adapters", "services", "mlstudio", "ai_edge_litert", "h5py"):
         options += ["--collect-submodules", package]
     options += ["--collect-all", "llama_cpp"]  # its native libraries
+    # Notebook kernels: found through entry points and loaded by name.
+    for package in ("jupyter_client", "jupyter_core", "traitlets"):
+        options += ["--collect-submodules", package]
+    options += ["--collect-all", "zmq"]
     for distribution in METADATA:
         options += ["--copy-metadata", distribution]
     run(

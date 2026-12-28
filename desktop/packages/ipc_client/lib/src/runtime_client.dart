@@ -12,9 +12,11 @@ import 'generated/mlstudio/runtime/v1/camera.pbgrpc.dart' as pb;
 import 'generated/mlstudio/runtime/v1/dataset.pbgrpc.dart' as pb;
 import 'generated/mlstudio/runtime/v1/inference.pbgrpc.dart' as pb;
 import 'generated/mlstudio/runtime/v1/inspector.pbgrpc.dart' as pb;
+import 'generated/mlstudio/runtime/v1/notebook.pbgrpc.dart' as pb;
 import 'generated/mlstudio/runtime/v1/tasks.pbgrpc.dart' as pb;
 import 'dataset_models.dart';
 import 'llm_models.dart';
+import 'notebook_models.dart';
 import 'playground_models.dart';
 import 'tensor_models.dart';
 
@@ -87,7 +89,15 @@ class ArtifactInspection {
 
 /// Either a status change or a progress value.
 class TaskUpdate {
-  const TaskUpdate({this.status, this.progress, this.error, this.output});
+  const TaskUpdate({
+    this.status,
+    this.progress,
+    this.error,
+    this.output,
+    this.metrics,
+    this.log,
+    this.details,
+  });
 
   final TaskStatus? status;
   final double? progress;
@@ -95,6 +105,15 @@ class TaskUpdate {
 
   /// The file a finished task made.
   final String? output;
+
+  /// One row of numbers a task reports as it goes (an epoch of training).
+  final Map<String, Object?>? metrics;
+
+  /// A line of text a task reports as it goes.
+  final String? log;
+
+  /// What a finished task reports besides its file (the best epoch, ...).
+  final Map<String, Object?>? details;
 }
 
 /// Typed client for one worker. Generated types do not leave this package.
@@ -108,6 +127,7 @@ class RuntimeClient {
       _inference = pb.InferenceServiceClient(_channel, options: options),
       _camera = pb.CameraServiceClient(_channel, options: options),
       _datasets = pb.DatasetServiceClient(_channel, options: options),
+      _notebooks = pb.NotebookServiceClient(_channel, options: options),
       _tasks = pb.TaskServiceClient(_channel, options: options);
 
   static CallOptions _auth(String token) =>
@@ -119,6 +139,7 @@ class RuntimeClient {
   final pb.InferenceServiceClient _inference;
   final pb.CameraServiceClient _camera;
   final pb.DatasetServiceClient _datasets;
+  final pb.NotebookServiceClient _notebooks;
   final pb.TaskServiceClient _tasks;
 
   static const _timeout = Duration(seconds: 10);
@@ -406,6 +427,88 @@ class RuntimeClient {
     }
   }
 
+  KernelState _kernelState(pb.KernelInfo info) => KernelState(
+    state: info.state,
+    python: info.python,
+    pythonVersion: info.pythonVersion,
+    problem: info.problem,
+  );
+
+  /// Starts the notebook's kernel, with the given Python, unless it runs.
+  Future<KernelState> startKernel(
+    String notebook, {
+    required String python,
+    String workingDir = '',
+    Map<String, String> environment = const {},
+  }) => _guard(
+    () async => _kernelState(
+      await _notebooks.startKernel(
+        pb.StartKernelRequest(
+          requestId: _requestId(),
+          path: notebook,
+          python: python,
+          workingDir: workingDir,
+          envJson: jsonEncode(environment),
+        ),
+        options: CallOptions(timeout: const Duration(minutes: 2)),
+      ),
+    ),
+  );
+
+  /// Runs code and reports what it prints and shows, ending with `done`.
+  /// Cancelling the listener interrupts the cell.
+  Stream<CellEvent> execute(String notebook, String code) async* {
+    final events = _notebooks.execute(
+      pb.ExecuteRequest(requestId: _requestId(), path: notebook, code: code),
+    );
+    try {
+      await for (final event in events) {
+        yield CellEvent.parse(event.eventJson);
+      }
+    } on GrpcError catch (error) {
+      throw _translate(error, null);
+    } finally {
+      unawaited(events.cancel());
+    }
+  }
+
+  Future<KernelState> interruptKernel(String notebook) => _guard(
+    () async => _kernelState(
+      await _notebooks.interrupt(
+        pb.KernelRequest(requestId: _requestId(), path: notebook),
+        options: _deadline,
+      ),
+    ),
+  );
+
+  /// A fresh kernel: every variable is forgotten.
+  Future<KernelState> restartKernel(String notebook) => _guard(
+    () async => _kernelState(
+      await _notebooks.restart(
+        pb.StartKernelRequest(requestId: _requestId(), path: notebook),
+        options: CallOptions(timeout: const Duration(minutes: 2)),
+      ),
+    ),
+  );
+
+  Future<KernelState> stopKernel(String notebook) => _guard(
+    () async => _kernelState(
+      await _notebooks.stop(
+        pb.KernelRequest(requestId: _requestId(), path: notebook),
+        options: _deadline,
+      ),
+    ),
+  );
+
+  Future<KernelState> kernelState(String notebook) => _guard(
+    () async => _kernelState(
+      await _notebooks.getKernel(
+        pb.KernelRequest(requestId: _requestId(), path: notebook),
+        options: _deadline,
+      ),
+    ),
+  );
+
   static T _parse<T>(T Function() parse, String what) {
     try {
       return parse();
@@ -526,6 +629,9 @@ class RuntimeClient {
           progress: (payload['progress'] as num?)?.toDouble(),
           error: payload['error'] as String?,
           output: payload['output'] as String?,
+          metrics: event.eventType == 'metrics' ? payload : null,
+          log: event.eventType == 'log' ? payload['text'] as String? : null,
+          details: event.eventType == 'status' ? payload : null,
         );
       }
     } on GrpcError catch (error) {

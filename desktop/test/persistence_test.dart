@@ -224,6 +224,42 @@ void main() {
     },
   );
 
+  test('training runs are kept in the project and survive reopening', () async {
+    final project = await SqliteProjectRepository(db)
+        .create(name: 'T', rootPath: directory.path);
+    var databases = ProjectDatabases(db);
+    await SqliteTrainingRepository(databases).save(
+      TrainingRun(
+        id: 'r1',
+        projectId: project.id,
+        name: 'pets-net',
+        architecture: 'resnet18',
+        datasetId: 'd',
+        datasetName: 'pets',
+        status: 'completed',
+        runDir: '${directory.path}/runs/train-r1',
+        configJson: '{"epochs": 3}',
+        epochs: 3,
+        bestEpoch: 2,
+        bestValAcc: 0.875,
+        modelName: 'pets-net.onnx',
+        createdAt: DateTime.utc(2026, 2),
+      ),
+    );
+    await databases.close();
+    databases = ProjectDatabases(db);
+    final found = (await SqliteTrainingRepository(databases).list(project.id))
+        .single;
+    expect(found.name, 'pets-net');
+    expect(found.bestValAcc, 0.875);
+    expect(found.bestEpoch, 2);
+    expect(found.modelName, 'pets-net.onnx');
+    expect(found.configJson, '{"epochs": 3}');
+    await SqliteTrainingRepository(databases).remove(project.id, 'r1');
+    expect(await SqliteTrainingRepository(databases).list(project.id), isEmpty);
+    await databases.close();
+  });
+
   test('unfinished tasks are interrupted when first loaded', () async {
     final databases = ProjectDatabases(db);
     final tasks = SqliteTaskRepository(databases);

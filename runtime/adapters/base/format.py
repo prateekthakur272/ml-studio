@@ -9,7 +9,7 @@ from collections.abc import Iterator
 from typing import Any, Protocol, runtime_checkable
 
 # Format ids used everywhere (proto, IR, capabilities).
-FORMAT_IDS = ("onnx", "safetensors", "pytorch", "tflite", "gguf", "numpy")
+FORMAT_IDS = ("onnx", "safetensors", "pytorch", "tflite", "gguf", "numpy", "keras")
 
 
 @runtime_checkable

@@ -76,6 +76,9 @@ class EvaluationsController extends ChangeNotifier {
     List<int?>? mapping,
     double confidence = 0.25,
     double overlap = 0.45,
+
+    /// Replaces the dataset's own options (a split chosen elsewhere).
+    String? optionsOverride,
   }) async {
     final id = newId();
     var run = EvaluationRun(
@@ -96,7 +99,7 @@ class EvaluationsController extends ChangeNotifier {
       await for (final update in backend.run(id, {
         'model': Uri.parse(model.uri).toFilePath(),
         'dataset': dataset.path,
-        'dataset_options': optionsOf(dataset),
+        'dataset_options': optionsOverride ?? optionsOf(dataset),
         'split': split,
         'options': options,
         'mapping': ?mapping,
