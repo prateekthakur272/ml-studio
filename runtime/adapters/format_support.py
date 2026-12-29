@@ -1,7 +1,7 @@
 """Helpers shared by the file-based format adapters (safetensors, numpy, gguf).
 
 Everything here reads lazily with seeks: no function loads a whole file, and
-every allocation is bounded by a limit from docs/architecture/formats.md before
+every allocation is bounded by a limit of the format before
 it happens. Messages never contain bytes taken from the file.
 """
 

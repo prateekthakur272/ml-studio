@@ -1,7 +1,7 @@
 """Helpers shared by every format adapter: tensor records, bounded slices,
 JSON-safe values and exact chunked statistics.
 
-Limits come from docs/architecture/formats.md.
+Limits come from the format.
 """
 
 import math

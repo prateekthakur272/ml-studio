@@ -1,6 +1,6 @@
 """The GGUF container (versions 2 and 3, little-endian): header, metadata and
 tensor table. Every count, length and offset is checked against the file size
-and the limits of docs/architecture/formats.md before it is used."""
+and the format limits before it is used."""
 
 import struct
 from dataclasses import dataclass

@@ -1,5 +1,5 @@
 """Trains an image classifier in a child process and hands back an ONNX model
-(docs/architecture/training.md).
+.
 
 The child is `scripts/train.py`, run by the project's own Python (it needs
 torch, torchvision, onnx and Pillow there) inside the sandbox: no network, and it writes only in
@@ -67,6 +67,11 @@ def request(config: dict) -> dict:
         value = config.get(key)
         if not isinstance(value, str) or not Path(value).is_absolute():
             raise ValueError(f"'{key}' must be an absolute path.")
+    interpreter = config.get("python")
+    if interpreter is not None and (
+        not isinstance(interpreter, str) or not Path(interpreter).is_absolute()
+    ):
+        raise ValueError("'python' must be an absolute path.")
     weights = config.get("weights")
     if weights is not None and (not isinstance(weights, str) or not Path(weights).is_absolute()):
         raise ValueError("'weights' must be an absolute path.")
@@ -208,7 +213,7 @@ def train(config: dict, task) -> Path | None:
     try:
         # Our script, on the project's own Python: it needs torch there.
         program, readable = conversion.project_interpreter(
-            config["project"], ["torch", "torchvision", "PIL", "onnx"]
+            config["project"], ["torch", "torchvision", "PIL", "onnx"], python=config.get("python")
         )
     except conversion.ConversionError as error:
         raise TrainingError(str(error)) from error

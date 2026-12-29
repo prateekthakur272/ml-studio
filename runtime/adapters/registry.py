@@ -1,4 +1,4 @@
-"""The format registry: which adapter reads a file (docs/architecture/formats.md).
+"""The format registry: which adapter reads a file.
 
 Adapter packages are imported on first use, so the worker starts without them
 and keeps working when one is missing or broken. Detection never trusts the
@@ -33,6 +33,7 @@ _EXTENSIONS = {
     ".pt": "pytorch",
     ".pth": "pytorch",
     ".bin": "pytorch",
+    ".ckpt": "pytorch",
     ".tflite": "tflite",
     ".gguf": "gguf",
     ".npy": "numpy",

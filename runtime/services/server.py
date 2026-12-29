@@ -1,5 +1,5 @@
 """Hosts some of the runtime's services in one process, on a Unix socket or
-loopback. The binder starts one process per role (services.toml), so a crash
+loopback. The host starts one process per role, so a crash
 or a runaway model takes down only its own role. `all` hosts everything, for
 tests and for running the runtime on its own.
 """
@@ -20,6 +20,7 @@ from mlstudio.runtime.v1 import dataset_pb2_grpc as dataset_grpc
 from mlstudio.runtime.v1 import inference_pb2_grpc as inference_grpc
 from mlstudio.runtime.v1 import inspector_pb2_grpc as inspector_grpc
 from mlstudio.runtime.v1 import notebook_pb2_grpc as notebook_grpc
+from mlstudio.runtime.v1 import table_pb2_grpc as table_grpc
 from mlstudio.runtime.v1 import tasks_pb2_grpc as tasks_grpc
 
 from adapters import llm
@@ -32,6 +33,7 @@ from services.inspector import Inspector
 from services.log import log
 from services.manager import ServiceManager
 from services.notebook import Notebook
+from services.tables import Tables
 from services.task_service import Tasks
 from services.tasks import TaskManager
 
@@ -52,6 +54,10 @@ def _inspector(server, camera_backend, tasks):
 
 def _datasets(server, camera_backend, tasks):
     dataset_grpc.add_DatasetServiceServicer_to_server(Datasets(), server)
+
+
+def _tables(server, camera_backend, tasks):
+    table_grpc.add_TableServiceServicer_to_server(Tables(), server)
 
 
 def _inference(server, camera_backend, tasks):
@@ -81,6 +87,7 @@ ROLES = {
     "manager": [_manager],
     "inspector": [_inspector],
     "datasets": [_datasets],
+    "tables": [_tables],
     "inference": [_inference],
     "camera": [_camera],
     "notebook": [_notebook],

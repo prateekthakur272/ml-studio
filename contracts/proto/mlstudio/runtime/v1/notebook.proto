@@ -2,7 +2,7 @@ syntax = "proto3";
 
 package mlstudio.runtime.v1;
 
-// Running notebook cells (docs/architecture/notebooks.md). Each notebook has a
+// Running notebook cells. Each notebook has a
 // Python kernel of its own, in a process of its own. `path`, the notebook file,
 // must stay field 2 of every request: it decides which process serves the call.
 //

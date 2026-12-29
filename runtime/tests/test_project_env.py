@@ -23,7 +23,7 @@ args = sys.argv[1:]
 seen = {{k: v for k, v in os.environ.items() if k.startswith("UV_")}}
 open({str(log_file)!r}, "a").write(json.dumps([args, seen, os.getcwd()]) + "\\n")
 if args[0] == "sync":
-    folder = os.path.join(args[args.index("--project") + 1], ".venv")
+    folder = os.environ["UV_PROJECT_ENVIRONMENT"]  # as real uv does: the app names the environment
     os.makedirs(folder + "/bin", exist_ok=True)
     if not os.path.exists(folder + "/bin/python"):
         os.symlink({sys.executable!r}, folder + "/bin/python")
@@ -119,16 +119,16 @@ def test_sync_makes_the_projects_own_files_and_environment(fake_uv, project):
     assert (folder / "uv.toml").is_file()
     install, sync, listing = calls(fake_uv)
     assert listing[0][:2] == ["pip", "list"]
-    assert install[0] == ["python", "install", "3.12"]
+    assert install[0] == ["python", "install", "3.12", "--no-bin"]
     assert sync[0][:4] == ["sync", "--python", "3.12", "--project"]
     # uv is told to use this project's settings and environment, and no other's.
     seen = sync[1]
     assert seen["UV_CONFIG_FILE"] == str(folder / "uv.toml")
-    assert seen["UV_PROJECT_ENVIRONMENT"] == str(folder / ".venv")
+    assert seen["UV_PROJECT_ENVIRONMENT"] == str(project / ".venv")
     assert seen["UV_PYTHON_PREFERENCE"] == "only-managed"
     assert seen["UV_PYTHON_INSTALL_DIR"] == str(project.parent / "pythons")
     assert "UV_NO_CONFIG" not in seen
-    assert last["ready"] is True and last["python"] == str(folder / ".venv" / "bin" / "python")
+    assert last["ready"] is True and last["python"] == str(project / ".venv" / "bin" / "python")
     assert last["python_version"] == "3.12.9"
     assert {p["name"]: p["direct"] for p in last["packages"]} == {
         "numpy": True,
@@ -187,7 +187,7 @@ def test_two_projects_do_not_share_anything(fake_uv, tmp_path):
     do(pe.SYNC, one)
     do(pe.SYNC, two)
     ones = {c[1]["UV_PROJECT_ENVIRONMENT"] for c in calls(fake_uv) if c[0][0] == "sync"}
-    assert ones == {str(one / ".mlstudio/python/.venv"), str(two / ".mlstudio/python/.venv")}
+    assert ones == {str(one / ".venv"), str(two / ".venv")}
     assert (one / ".mlstudio/python/pyproject.toml") != (two / ".mlstudio/python/pyproject.toml")
     do(pe.ADD, one, requirements=["six"])
     # Only the first project's file was handed to uv for the change.

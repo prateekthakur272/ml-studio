@@ -1,9 +1,9 @@
-"""NotebookService: a Python kernel for a notebook (docs/architecture/notebooks.md).
+"""NotebookService: a Python kernel for a notebook.
 
-The binder starts one of these processes for each notebook, so this process
+The host starts one of these processes for each notebook, so this process
 holds one kernel. The kernel is a separate process again, started with the
 Python the user chose. It is confined by the project's policy
-(docs/architecture/sandbox.md): it may change only the project's folder, read
+: it may change only the project's folder, read
 only what the project allows besides its own Python, and reach the network
 only if the project says so. Running a notebook still runs code, which is why
 the app asks first.
@@ -89,10 +89,10 @@ class Policy:
 
     @property
     def protected(self) -> list[Path]:
-        """The app's own files inside a writable project: its policy, the
-        notebooks it trusts, the project's database and Python environment.
+        """The app's own files inside a writable project: its configuration (`.mlstudio`) and the
+        project's Python environment (`.venv`, changed in the Packages screen, not from a cell).
         Code that could change them could undo the sandbox for the next run."""
-        return [folder / ".mlstudio" for folder in self.writable]
+        return [folder / name for folder in self.writable for name in (".mlstudio", ".venv")]
 
 
 MAX_FOLDERS = 64

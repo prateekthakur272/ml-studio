@@ -70,9 +70,7 @@ def _create(path: str):
 
 
 def probe_command(path: str) -> list[str]:
-    """How to start the trial run: a built runtime is its own interpreter."""
-    if getattr(sys, "frozen", False):
-        return [sys.executable, PROBE_FLAG, path]
+    """How to start the trial run."""
     return [sys.executable, "-I", "-c", PROBE_SCRIPT, path]
 
 

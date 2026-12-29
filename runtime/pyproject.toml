@@ -5,6 +5,7 @@ description = "ML Studio Python worker"
 requires-python = ">=3.11,<3.14"
 dependencies = [
     "ai-edge-litert>=2.4.1",
+    "duckdb>=2.0.1",
     "grpcio",
     "h5py>=3.16.0",
     "jupyter-client>=8.10.0",
@@ -14,6 +15,7 @@ dependencies = [
     "opencv-python-headless>=5.1.0.95",
     "pillow>=13.0.0",
     "protobuf",
+    "pyarrow>=27.0.0",
     "pycocotools>=2.0.11",
     "pyyaml>=6.0.5",
     "tokenizers>=1.0.0",
@@ -26,7 +28,6 @@ dev = [
     "ruff",
     "cmake",
     "ninja",
-    "pyinstaller>=6.22.3",
     "ipykernel>=7.4.0",
 ]
 
@@ -61,3 +62,8 @@ extend-exclude = ["generated"]
 
 [tool.ruff.lint]
 select = ["E", "F", "I", "B", "UP"]
+
+[tool.ruff.lint.per-file-ignores]
+# Long SQL strings read better whole.
+"adapters/tables/__init__.py" = ["E501"]
+"tests/test_tables.py" = ["E501"]

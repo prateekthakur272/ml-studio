@@ -1,4 +1,4 @@
-"""The libraries ML Studio's own services need (docs/architecture/packages.md).
+"""The libraries ML Studio's own services need.
 
 The services run on each project's own Python, so these are installed into the
 project's environment, in a block of its `pyproject.toml` that ML Studio owns.

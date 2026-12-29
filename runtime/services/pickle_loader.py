@@ -1,5 +1,5 @@
 """Loads a pickled model file in a sandbox and keeps its contents as data
-(docs/architecture/sandbox.md).
+.
 
 A pickle runs code when it is loaded, which is why such files are refused
 unless the user says yes. With that yes they are loaded here: in a child
@@ -39,6 +39,11 @@ def request(config: dict) -> tuple[Path, Path, Path]:
         if not isinstance(value, str) or not Path(value).is_absolute():
             raise ValueError(f"{key} must be an absolute path")
         paths.append(Path(value))
+    interpreter = config.get("python")
+    if interpreter is not None and (
+        not isinstance(interpreter, str) or not Path(interpreter).is_absolute()
+    ):
+        raise ValueError("python must be an absolute path")
     return paths[0], paths[1], paths[2]
 
 
@@ -50,7 +55,9 @@ def _free_name(folder: Path, stem: str) -> Path:
     return target
 
 
-def load(source: Path, output_dir: Path, cancelled, project: Path) -> Path | None:
+def load(
+    source: Path, output_dir: Path, cancelled, project: Path, python: str | None = None
+) -> Path | None:
     """The new SafeTensors file, or None when cancelled. It runs on the
     project's interpreter: a PyTorch file needs torch there, others numpy."""
     if not source.is_file():
@@ -59,7 +66,9 @@ def load(source: Path, output_dir: Path, cancelled, project: Path) -> Path | Non
         raise LoadError("Only PyTorch checkpoints and pickle files can be loaded this way.")
     try:
         needs = ["torch"] if source.suffix.lower() in {".pt", ".pth", ".bin", ".ckpt"} else []
-        program, readable = conversion.project_interpreter(project, ["numpy", *needs], "export.py")
+        program, readable = conversion.project_interpreter(
+            project, ["numpy", *needs], "export.py", python=python
+        )
     except conversion.ConversionError as error:
         raise LoadError(str(error)) from error
     with tempfile.TemporaryDirectory(prefix="mlstudio-load-") as directory:

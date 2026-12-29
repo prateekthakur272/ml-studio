@@ -19,7 +19,7 @@ def torch_project():
     from services import conversion, project_env, tasks
 
     root = Path(tempfile.gettempdir()) / "mlstudio-test-project"
-    python = root / ".mlstudio" / "python" / ".venv" / "bin" / "python"
+    python = root / ".venv" / "bin" / "python"
 
     def works() -> bool:
         if not python.is_file():

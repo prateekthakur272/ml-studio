@@ -1,11 +1,11 @@
-"""A project's own Python environment and packages (docs/architecture/packages.md).
+"""A project's own Python environment and packages.
 
-Each project has a small uv project in `<project>/.mlstudio/python/`:
+Each project's environment is `<project>/.venv`, defined by a small uv project in
+`<project>/.mlstudio/python/` (which holds configuration files only):
 
     pyproject.toml   the packages the project asked for (its direct dependencies)
     uv.lock          the exact versions, so the environment can be remade
     uv.toml          the project's own uv settings (package sources)
-    .venv/           the environment itself
 
 so two projects never share packages, and a project can be opened elsewhere and
 given the same environment again with a sync. Python itself is one of uv's
@@ -13,7 +13,7 @@ managed builds, kept in a folder of the app's and shared: it is only the
 interpreter. Everything runs with the `uv` shipped with the app.
 
 Kernels of the project run on this environment and may not change it: the
-`.mlstudio` folder is read-only to them (services/notebook.py).
+`.mlstudio` folder and `.venv` are read-only to them (services/notebook.py).
 """
 
 import json
@@ -143,7 +143,7 @@ class Environment:
         self.project = Path(project)
         self.python_dir = python_dir
         self.folder = self.project / ".mlstudio" / "python"
-        self.venv = self.folder / ".venv"
+        self.venv = self.project / ".venv"
         self.python = self.venv / ("Scripts/python.exe" if os.name == "nt" else "bin/python")
 
     @property
@@ -304,7 +304,13 @@ def run_change(task_type: str, config: dict, task) -> None:
             environment.write_runtime_block()
             if not environment.exists:
                 task.record("log", {"text": f"Getting Python {PYTHON_VERSION}…"})
-                run_uv([uv, "python", "install", PYTHON_VERSION], task, cancelled, deadline, env)
+                run_uv(
+                    [uv, "python", "install", PYTHON_VERSION, "--no-bin"],
+                    task,
+                    cancelled,
+                    deadline,
+                    env,
+                )
             task.progress(0.2)
             task.record("log", {"text": "Setting up the packages…"})
             run_uv(

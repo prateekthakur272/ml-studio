@@ -1,4 +1,4 @@
-"""Boxes from any object detector's outputs (docs/architecture/playground.md).
+"""Boxes from any object detector's outputs.
 
 Layouts are recognised, not model families:
 

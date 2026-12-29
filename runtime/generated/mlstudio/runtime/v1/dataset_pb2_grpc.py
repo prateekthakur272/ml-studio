@@ -26,7 +26,7 @@ if _version_not_supported:
 
 
 class DatasetServiceStub:
-    """Read-only access to a dataset on disk (docs/architecture/datasets.md).
+    """Read-only access to a dataset on disk.
     Payloads are JSON described there. `options_json` is
     {"split": {"train", "val", "test", "seed"}?, "target": column?}.
     """
@@ -55,7 +55,7 @@ class DatasetServiceStub:
 
 
 class DatasetServiceServicer:
-    """Read-only access to a dataset on disk (docs/architecture/datasets.md).
+    """Read-only access to a dataset on disk.
     Payloads are JSON described there. `options_json` is
     {"split": {"train", "val", "test", "seed"}?, "target": column?}.
     """
@@ -105,7 +105,7 @@ def add_DatasetServiceServicer_to_server(servicer, server):
 
  # This class is part of an EXPERIMENTAL API.
 class DatasetService:
-    """Read-only access to a dataset on disk (docs/architecture/datasets.md).
+    """Read-only access to a dataset on disk.
     Payloads are JSON described there. `options_json` is
     {"split": {"train", "val", "test", "seed"}?, "target": column?}.
     """

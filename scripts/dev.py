@@ -1,66 +1,114 @@
 #!/usr/bin/env python3
-"""Developer tasks for the whole product: setup | gen | format | lint | test | build | package.
+"""Developer tasks for every project: setup | gen | format | lint | test | build  [project ...]
+                                   run                                (the app, with hot reload)
 
-`package` makes the release app with the binder and runtime inside it.
+    python3 scripts/dev.py test                  all projects, libraries first
+    python3 scripts/dev.py test crates/supervisor desktop-experimental
 
-Only calls each component's own `dev.py` (desktop's is in desktop/scripts/); it knows nothing about their insides.
+All developer scripts live here; the projects themselves contain none. Each project is built and
+tested on its own, with only what it declares as a dependency beside it (scripts/check_boundaries.py).
 """
 
-import platform
-import shutil
 import subprocess
 import sys
 from pathlib import Path
 
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+
 ROOT = Path(__file__).resolve().parents[1]
 
-# (component, its command) in order. System tests need the binder built.
-STEPS = {
-    "setup": [(c, "setup") for c in ("runtime", "binder", "desktop", "tests/system")],
-    "gen": [("runtime", "gen"), ("desktop", "gen")],
-    "format": [(c, "format") for c in ("runtime", "binder", "desktop", "tests/system")],
-    "lint": [(c, "lint") for c in ("runtime", "binder", "desktop", "tests/system")],
-    "test": [
-        ("runtime", "test"),
-        ("binder", "test"),
-        ("binder", "build"),
-        ("desktop", "test"),
-        ("tests/system", "test"),
+CRATE = {
+    "setup": [["cargo", "fetch"]],
+    # The tests write the TypeScript types into packages/shared-types.
+    "gen": [["cargo", "test", "--quiet"]],
+    "format": [["cargo", "fmt"]],
+    "lint": [["cargo", "fmt", "--check"], ["cargo", "clippy", "--all-targets", "--", "-D", "warnings"]],
+    "test": [["cargo", "test"]],
+    "build": [["cargo", "build"]],
+}
+TYPES = {
+    "setup": [["pnpm", "install"]],
+    "gen": [],  # src/generated is written by the crates' `gen`, never by hand
+    "format": [],
+    "lint": [["pnpm", "typecheck"]],
+    "test": [["pnpm", "test"]],
+    "build": [["pnpm", "typecheck"]],
+}
+# Tauri project: pnpm at its root, cargo in src-tauri/.
+DESKTOP = {
+    "setup": [(".", ["pnpm", "install"]), (".", ["pnpm", "build:web"])],
+    "gen": [("src-tauri", ["cargo", "test", "--quiet"])],
+    "format": [("src-tauri", ["cargo", "fmt"])],
+    "lint": [
+        ("src-tauri", ["cargo", "fmt", "--check"]),
+        ("src-tauri", ["cargo", "clippy", "--all-targets", "--", "-D", "warnings"]),
+        (".", ["pnpm", "typecheck"]),
     ],
-    "build": [("runtime", "build"), ("binder", "build"), ("desktop", "build")],
+    "test": [("src-tauri", ["cargo", "test"]), (".", ["pnpm", "test"])],
+    "build": [(".", ["pnpm", "build"])],
 }
 
+# In dependency order: libraries and integrations before the app that uses them. `runtime` runs its own tasks.
+PROJECTS = {
+    "runtime": None,
+    "crates/supervisor": {k: [(".", c) for c in v] for k, v in CRATE.items()},
+    "crates/studio-core": {k: [(".", c) for c in v] for k, v in CRATE.items()},
+    "integrations/runtime-manager": {k: [(".", c) for c in v] for k, v in CRATE.items()},
+    "crates/workers": {k: [(".", c) for c in v] for k, v in CRATE.items()},
+    "crates/files": {k: [(".", c) for c in v] for k, v in CRATE.items()},
+    "crates/monitor": {k: [(".", c) for c in v] for k, v in CRATE.items()},
+    "crates/workflows": {k: [(".", c) for c in v] for k, v in CRATE.items()},
+    "crates/registry": {k: [(".", c) for c in v] for k, v in CRATE.items()},
+    "crates/projectfile": {k: [(".", c) for c in v] for k, v in CRATE.items()},
+    "crates/sandbox": {k: [(".", c) for c in v] for k, v in CRATE.items()},
+    "integrations/git": {k: [(".", c) for c in v] for k, v in CRATE.items()},
+    "integrations/devtools": {k: [(".", c) for c in v] for k, v in CRATE.items()},
+    "packages/shared-types": {k: [(".", c) for c in v] for k, v in TYPES.items()},
+    "crates/studio-host": {k: [(".", c) for c in v] for k, v in CRATE.items()},
+    "crates/studio-bridge": {k: [(".", c) for c in v] for k, v in CRATE.items()},
+    "desktop-experimental": DESKTOP,
+}
+COMMANDS = ("setup", "gen", "format", "lint", "test", "build")
 
-def run(*arguments) -> None:
-    result = subprocess.run([sys.executable, *map(str, arguments)], check=False)
-    if result.returncode:
-        sys.exit(result.returncode)
+
+def run_project(project: str, command: str) -> None:
+    print(f"== {project}: {command}", flush=True)
+    steps = PROJECTS[project]
+    if steps is None:
+        import runtime_tasks
+
+        try:
+            runtime_tasks.COMMANDS[command]()
+        except subprocess.CalledProcessError as error:
+            sys.exit(error.returncode)
+        return
+    for folder, args in steps[command]:
+        print("+", " ".join(args), flush=True)
+        if subprocess.run(args, cwd=ROOT / project / folder, check=False).returncode:
+            sys.exit(1)
 
 
-def script(component: str) -> Path:
-    folder = ROOT / component
-    return (folder / "scripts" if component == "desktop" else folder) / "dev.py"
+def run_app() -> None:
+    """The app with hot reload, told where the runtime's code is (the app never searches for it)."""
+    import os
 
-
-def package(*runtime_options) -> None:
-    """Builds the binder and runtime, hands them to the app, builds the release."""
-    run(script("runtime"), "build", *runtime_options)
-    run(script("binder"), "build")
-    bundle = ROOT / "desktop" / "bundle"
-    shutil.rmtree(bundle, ignore_errors=True)
-    binder = "mlstudio-binder" + (".exe" if platform.system() == "Windows" else "")
-    shutil.copytree(ROOT / "runtime" / "build" / "dist", bundle / "runtime", symlinks=True)
-    shutil.copy2(ROOT / "binder" / "build" / binder, bundle / binder)
-    run(script("desktop"), "release")
+    env = {**os.environ, "ML_STUDIO_RUNTIME": str(ROOT / "runtime")}
+    # The app's own Python (the services' libraries), made by `scripts/dev.py setup runtime`; not a project's.
+    venv_python = ROOT / "runtime" / ".venv" / ("Scripts/python.exe" if os.name == "nt" else "bin/python")
+    if venv_python.is_file():
+        env.setdefault("ML_STUDIO_PYTHON", str(venv_python))
+    sys.exit(subprocess.run(["pnpm", "dev"], cwd=ROOT / "desktop-experimental", env=env, check=False).returncode)
 
 
 if __name__ == "__main__":
-    if sys.argv[1:2] == ["package"]:
-        package(*sys.argv[2:])
-        sys.exit()
-    if len(sys.argv) != 2 or sys.argv[1] not in STEPS:
-        sys.exit(__doc__)
-    if sys.argv[1] == "lint":
-        run(ROOT / "scripts" / "check_boundaries.py")
-    for component, command in STEPS[sys.argv[1]]:
-        run(script(component), command)
+    if sys.argv[1:] == ["run"]:
+        run_app()
+    command, *chosen = sys.argv[1:] or [""]
+    unknown = [p for p in chosen if p not in PROJECTS]
+    if command not in COMMANDS or unknown:
+        sys.exit(__doc__ + (f"\nunknown project: {', '.join(unknown)}\n" if unknown else ""))
+    if command == "lint" and not chosen:
+        if subprocess.run([sys.executable, str(ROOT / "scripts" / "check_boundaries.py")]).returncode:
+            sys.exit(1)
+    for project in chosen or PROJECTS:
+        run_project(project, command)

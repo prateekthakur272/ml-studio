@@ -11,6 +11,13 @@ tuple, list, `PDict` and the placeholder classes below. No user class is ever
 created. Keys are never hashed (`PDict` is a flat list), so hostile keys cannot
 cause recursion or collisions. Structures may be shared or cyclic; whoever walks
 the result must be iterative and cycle-aware (see catalog.py).
+
+"Structure" mode (`read_structure`) is for a whole pickled model such as an
+Ultralytics checkpoint. Every name that is not on the allow-list becomes an inert
+`Opaque` record, exactly like a TorchScript class: it is never imported, looked up
+or called, so reading still executes nothing. What the file refers to is kept so it
+can be shown, and names that would be dangerous if the file were loaded with
+`torch.load` (`os.system`, `builtins.eval`, ...) are collected separately.
 """
 
 import re
@@ -36,6 +43,24 @@ MAX_NUMEL = 2**47
 MAX_OFFENDERS = 5
 
 UNSAFE = "UNSAFE_FORMAT_REQUIRES_CONSENT"
+MAX_CLASSES = 200
+MAX_RISKY = 20
+# Modules whose use inside a pickle means "run something". Only names: nothing is ever imported.
+RISKY_MODULES = frozenset(
+    {
+        "os", "posix", "nt", "subprocess", "sys", "shutil", "socket", "ctypes", "importlib", "pty",
+        "runpy", "marshal", "pickle", "_pickle", "webbrowser", "urllib", "urllib.request", "http",
+        "http.client", "ftplib", "smtplib", "multiprocessing", "code", "pdb", "tempfile",
+        "torch.hub",
+    }
+)  # fmt: skip
+RISKY_BUILTINS = frozenset(
+    {
+        "eval", "exec", "compile", "open", "__import__", "getattr", "setattr", "delattr", "input",
+        "breakpoint", "globals", "locals", "vars",
+    }
+)  # fmt: skip
+RISKY_GLOBALS = frozenset({("torch", "load"), ("torch.jit", "load"), ("numpy", "load")})
 _KEY = re.compile(r"[A-Za-z0-9_.\-]{1,100}\Z")
 _UNPRINTABLE = re.compile(r"[^A-Za-z0-9_.<>\-]")
 _STOP = object()
@@ -133,7 +158,7 @@ class TensorRef:
         return self.max_index < limit
 
 
-# (module, name) -> (kind, dtype). Exactly docs/architecture/formats.md, plus inert
+# (module, name) -> (kind, dtype). The formats' own table, plus inert
 # relatives (older and newer tensor rebuilds, a few more storage and dtype names)
 # and `_codecs.encode`, which protocol 2 uses to spell bytes.
 def _allow_list() -> dict[tuple[str, str], Global]:
@@ -176,13 +201,17 @@ class PickleReader:
     """Reads one pickle from `data`. `lenient` is for TorchScript archives only:
     their `__torch__` classes become `Opaque` records instead of being refused."""
 
-    def __init__(self, data: bytes, *, lenient: bool = False):
+    def __init__(self, data: bytes, *, lenient: bool = False, structure: bool = False):
         if len(data) > MAX_PICKLE_BYTES:
             raise AdapterError("RESOURCE_EXHAUSTED", "The checkpoint's pickle data is too large.")
         self.data = data
         self.end = len(data)
         self.pos = 0
         self.lenient = lenient
+        self.structure = structure
+        # Structure mode: names the file refers to (name -> times), and those that would run code.
+        self.classes: dict[str, int] = {}
+        self.risky: list[str] = []
         self.stack: list = []
         self.marks: list[int] = []
         self.memo: list = []
@@ -259,8 +288,26 @@ class PickleReader:
             return found
         if self.lenient and _is_script_global(module):
             return Opaque(module, name)
+        if self.structure:
+            self._note(module, name)
+            return Opaque(module, name)
         self._refuse(module, name)
         return _UNSAFE_VALUE
+
+    def _note(self, module: str, name: str) -> None:
+        """Structure mode: remembers a name the file refers to, and if loading would run code."""
+        shown = clean_name(f"{module[:80]}.{name[:80]}")
+        if shown in self.classes or len(self.classes) < MAX_CLASSES:
+            self.classes[shown] = self.classes.get(shown, 0) + 1
+        top = module.split(".")[0]
+        dangerous = (
+            module in RISKY_MODULES
+            or top in RISKY_MODULES
+            or (module in ("builtins", "__builtin__") and name in RISKY_BUILTINS)
+            or (module, name) in RISKY_GLOBALS
+        )
+        if dangerous and shown not in self.risky and len(self.risky) < MAX_RISKY:
+            self.risky.append(shown)
 
     # -- stack ------------------------------------------------------------
 
@@ -447,6 +494,9 @@ class PickleReader:
 
     def _container(self, kind):
         target = self._top()
+        if self.structure and isinstance(target, Opaque):
+            # Items added to an object of a class we do not know: recorded nowhere, nothing runs.
+            return kind()
         if not isinstance(target, kind):
             raise corrupt("items are added to the wrong kind of object")
         return target
@@ -497,12 +547,20 @@ class PickleReader:
         name = self._line()
         self._pop_mark()
         found = self._resolve(module, name)
+        if isinstance(found, Opaque) and self.structure:
+            self._made()
+            self._push(Opaque(found.module, found.name))
+            return
         if found is not _UNSAFE_VALUE:
             raise corrupt("an old-style object instruction is not supported")
         self._push(found)
 
     def _obj(self) -> None:
         items = self._pop_mark()
+        if self.structure and items and isinstance(items[0], Opaque):
+            self._made()
+            self._push(Opaque(items[0].module, items[0].name))
+            return
         if not items or items[0] is not _UNSAFE_VALUE:
             raise corrupt("an old-style object instruction is not supported")
         self._push(_UNSAFE_VALUE)
@@ -655,3 +713,12 @@ class PickleReader:
 
 def read_pickle(data: bytes, *, lenient: bool = False):
     return PickleReader(data, lenient=lenient).read()
+
+
+def read_structure(data: bytes):
+    """(object, classes, risky) for a pickle of whole Python objects. Nothing is imported or run:
+    classes become inert `Opaque` records. `classes` maps each name the file refers to to how often;
+    `risky` lists names that would run code if the file were loaded with `torch.load`."""
+    reader = PickleReader(data, structure=True)
+    root = reader.read()
+    return root, dict(reader.classes), list(reader.risky)

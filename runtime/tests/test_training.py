@@ -70,6 +70,7 @@ def events_of(task, kind):
         ({"augment": {"rotate": 3}}, "augment"),
         ({"weights": "x.pt"}, "weights"),
         ({"project": "relative"}, "project"),
+        ({"python": "python3"}, "python"),
     ],
 )
 def test_bad_requests_are_refused_before_anything_starts(tmp_path, change, words):
@@ -151,7 +152,7 @@ def test_cancelling_keeps_the_checkpoint_and_training_can_resume(tmp_path, torch
 def test_cancel_stops_a_run_that_is_still_preparing(tmp_path, monkeypatch):
     started = threading.Event()
 
-    def slow(*_):
+    def slow(*_, **__):
         started.set()
         time.sleep(5)
         raise conversion.ConversionError("not here")
@@ -176,10 +177,34 @@ def test_a_project_missing_torch_is_told_which_packages_to_add(tmp_path, monkeyp
     monkeypatch.setattr(
         conversion,
         "project_python",
-        lambda project: Path(sys.executable),  # a Python that has no torch
+        lambda project, python=None: Path(sys.executable),  # a Python that has no torch
     )
     manager = tasks.TaskManager()
     task = manager.start("m", training.TASK_TYPE, json.dumps(config(tmp_path)).encode())
     assert wait(task, 60).status == "failed"
     error = json.loads(task.events[-1][2])["error"]
     assert "missing" in error and "torch" in error and "Python packages" in error
+
+
+def test_the_interpreter_the_app_names_is_used_instead_of_the_projects_managed_folder(tmp_path):
+    # No environment in the project folder, but the app names the interpreter the project uses.
+    fake = tmp_path / "py" / "python"
+    fake.parent.mkdir()
+    fake.write_text("")
+    assert conversion.project_python(tmp_path, fake) == fake
+    program, _ = conversion.project_interpreter(tmp_path, [], python=sys.executable)
+    assert program[0] == sys.executable
+
+
+def test_a_named_interpreter_that_is_missing_or_relative_is_an_error_not_a_fallback(tmp_path):
+    managed = tmp_path / ".venv" / "bin"
+    managed.mkdir(parents=True)
+    (managed / "python").write_text("")
+    with pytest.raises(conversion.ConversionError, match="was not found"):
+        conversion.project_python(tmp_path, tmp_path / "gone" / "python")
+    with pytest.raises(conversion.ConversionError, match="was not found"):
+        conversion.project_python(tmp_path, "python3")
+    # Nothing named: the managed folder, as before.
+    assert conversion.project_python(tmp_path) == managed / "python"
+    with pytest.raises(conversion.ConversionError, match="no Python environment"):
+        conversion.project_python(tmp_path / "other")

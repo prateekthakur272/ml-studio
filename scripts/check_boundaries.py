@@ -1,8 +1,9 @@
 #!/usr/bin/env python3
-"""Fails when a component reaches outside itself and contracts/.
+"""Fails when a component reaches into another one it does not declare a dependency on.
 
-See docs/architecture/components.md. A component may name files inside itself
-and in contracts/; tests/system may use any component.
+Components are separate projects. Each may name files inside itself
+and in contracts/; a dependency on another component must be listed in ALLOWED below, and appears in
+its manifest (Cargo.toml `path`, package.json `link:`).
 """
 
 import re
@@ -11,11 +12,51 @@ import sys
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
-COMPONENTS = ("desktop", "runtime", "binder")
-SOURCES = {".dart", ".py", ".yaml", ".toml", ".txt", ".go", ".cmake"}
-# A quoted or bare relative path that climbs, or one that names a component.
+COMPONENTS = (
+    "desktop-experimental",
+    "runtime",
+    "crates/studio-core",
+    "crates/studio-host",
+    "crates/studio-bridge",
+    "crates/supervisor",
+    "integrations/runtime-manager",
+    "crates/workers",
+    "crates/files",
+    "crates/monitor",
+    "crates/workflows",
+    "crates/registry",
+    "crates/projectfile",
+    "crates/sandbox",
+    "integrations/git",
+    "integrations/devtools",
+    "packages/shared-types",
+)
+# component -> other components it may depend on (besides contracts/)
+ALLOWED = {
+    "desktop-experimental": {"crates/studio-host", "packages/shared-types"},
+    "crates/studio-core": {"crates/supervisor"},
+    # The crates' tests write their TypeScript types into the package.
+    "crates/supervisor": {"packages/shared-types"},
+}
+ALLOWED["crates/studio-core"] = ALLOWED["crates/studio-core"] | {"packages/shared-types"}
+ALLOWED["integrations/runtime-manager"] = {"crates/supervisor", "packages/shared-types"}
+ALLOWED["crates/workers"] = {"crates/supervisor", "crates/sandbox", "packages/shared-types"}
+ALLOWED["crates/files"] = {"packages/shared-types"}
+ALLOWED["crates/monitor"] = {"packages/shared-types"}
+ALLOWED["crates/workflows"] = {"packages/shared-types"}
+ALLOWED["crates/registry"] = {"packages/shared-types"}
+ALLOWED["crates/projectfile"] = {"packages/shared-types"}
+ALLOWED["crates/sandbox"] = set()
+ALLOWED["crates/studio-host"] = {"crates/studio-core", "crates/supervisor", "integrations/runtime-manager", "crates/workers", "crates/files", "crates/monitor", "crates/workflows", "crates/registry", "crates/projectfile", "crates/sandbox", "integrations/git", "integrations/devtools", "packages/shared-types"}
+ALLOWED["crates/studio-bridge"] = {"crates/studio-host"}
+ALLOWED["integrations/git"] = {"crates/supervisor", "packages/shared-types"}
+ALLOWED["integrations/devtools"] = {"crates/supervisor"}
+SOURCES = {".py", ".rs", ".ts", ".tsx", ".yaml", ".toml", ".json", ".txt", ".cmake"}
+SKIP_NAMES = {"uv.lock", "Cargo.lock", "pnpm-lock.yaml", "package-lock.json"}
+# A relative path that climbs.
 CLIMBS = re.compile(r"(?<![\w.])((?:\.\./)+[\w./-]*)")
-NAMES = re.compile(r"""["'](desktop|runtime|binder|tests/system)/""")
+# A quoted path naming another component from the repository root.
+NAMES = re.compile(r"""["'](desktop-experimental|desktop-stable|runtime|crates/\w[\w-]*|packages/\w[\w-]*)/""")
 
 
 def tracked() -> list[Path]:
@@ -28,27 +69,33 @@ def tracked() -> list[Path]:
     return [ROOT / name for name in listed.split("\0") if name]
 
 
+def component_of(relative: Path) -> str | None:
+    text = relative.as_posix()
+    return next((c for c in COMPONENTS if text == c or text.startswith(c + "/")), None)
+
+
 def problems_in(path: Path) -> list[str]:
     relative = path.relative_to(ROOT)
-    component = relative.parts[0]
-    if component not in COMPONENTS or path.suffix not in SOURCES or not path.is_file():
+    component = component_of(relative)
+    if component is None or path.suffix not in SOURCES or not path.is_file():
         return []
-    if "generated" in relative.parts or path.name in ("uv.lock", "pubspec.lock"):
+    if "generated" in relative.parts or path.name in SKIP_NAMES:
         return []
+    allowed = ALLOWED.get(component, set())
     found = []
     for number, line in enumerate(path.read_text(errors="ignore").splitlines(), 1):
-        if line.lstrip().startswith(("#", "//", '"""')):
+        if line.lstrip().startswith(("#", "//", '"""', "*", "/*")):
             continue  # prose may mention other components
         for match in CLIMBS.finditer(line):
             target = (path.parent / match.group(1)).resolve()
             if not target.is_relative_to(ROOT):
                 continue
-            top = target.relative_to(ROOT).parts[:1]
+            other = component_of(target.relative_to(ROOT))
             # Only other components: `../secret` in a security test is not one.
-            if top and top[0] in (*COMPONENTS, "tests") and top[0] != component:
-                found.append(f"{relative}:{number}: climbs into {top[0]}/")
+            if other and other != component and other not in allowed:
+                found.append(f"{relative}:{number}: reaches into {other}/ (not a declared dependency)")
         for match in NAMES.finditer(line):
-            if match.group(1) != component:
+            if match.group(1) != component and match.group(1) not in allowed:
                 found.append(f"{relative}:{number}: names a path in {match.group(1)}/")
     return found
 

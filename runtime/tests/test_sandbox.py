@@ -57,3 +57,15 @@ def test_the_child_cannot_reach_files_or_the_network():
             "write-work allowed",
         ], done.stderr
         assert Path(secret.name).read_text() == "secret"
+
+
+def test_a_process_already_inside_the_projects_sandbox_passes_it_on_instead_of_wrapping_again(
+    tmp_path, monkeypatch
+):
+    command = ["/bin/echo", "hi"]
+    monkeypatch.setenv("MLSTUDIO_CONFINED", "1")
+    same, confined = confine(command, tmp_path, [], services=True)
+    assert same == command and confined is True
+    monkeypatch.delenv("MLSTUDIO_CONFINED")
+    wrapped, _ = confine(command, tmp_path, [], services=True)
+    assert wrapped != command or not sys.platform == "darwin"

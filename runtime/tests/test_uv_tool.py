@@ -7,28 +7,6 @@ from services import conversion
 from services.uv_tool import explain
 
 
-def test_the_uv_shipped_with_the_app_is_preferred(tmp_path, monkeypatch):
-    dist = tmp_path / "dist"
-    (dist / "bin").mkdir(parents=True)
-    (dist / "uv").mkdir()
-    shipped = dist / "uv" / ("uv.exe" if os.name == "nt" else "uv")
-    shipped.write_text("")
-    monkeypatch.delenv("ML_STUDIO_UV", raising=False)
-    monkeypatch.setattr(sys, "frozen", True, raising=False)
-    monkeypatch.setattr(sys, "executable", str(dist / "bin" / "mlstudio-service"))
-    assert conversion.bundled_uv() == shipped.resolve()
-    assert conversion.find_uv() == str(shipped.resolve())
-
-
-def test_a_built_app_without_uv_falls_back_to_the_machines(tmp_path, monkeypatch):
-    (tmp_path / "dist" / "bin").mkdir(parents=True)
-    monkeypatch.delenv("ML_STUDIO_UV", raising=False)
-    monkeypatch.setattr(sys, "frozen", True, raising=False)
-    monkeypatch.setattr(sys, "executable", str(tmp_path / "dist" / "bin" / "mlstudio-service"))
-    assert conversion.bundled_uv() is None
-    assert conversion.find_uv() != str(tmp_path / "dist" / "uv" / "uv")
-
-
 def test_an_override_wins_and_a_missing_one_is_ignored(tmp_path, monkeypatch):
     mine = tmp_path / "my-uv"
     mine.write_text("")

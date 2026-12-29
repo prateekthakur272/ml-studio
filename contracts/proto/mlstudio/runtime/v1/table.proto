@@ -1,0 +1,48 @@
+syntax = "proto3";
+
+package mlstudio.runtime.v1;
+
+// Looking at tabular data files (CSV, TSV, Parquet, JSON, JSON Lines, Arrow) without loading them into
+// memory: the file is queried in place and only a page of rows comes back. Read-only; no query text is
+// accepted from the client, only structured sort and filters that the worker checks against the schema.
+// `path`, the file, is field 2 of every request.
+service TableService {
+  rpc DescribeTable(DescribeTableRequest) returns (DescribeTableResponse);
+  rpc ReadPage(ReadPageRequest) returns (ReadPageResponse);
+  rpc ProfileTable(ProfileTableRequest) returns (ProfileTableResponse);
+}
+
+message DescribeTableRequest {
+  string request_id = 1;
+  string path = 2;
+}
+
+message DescribeTableResponse {
+  // {format, sizeBytes, rowCount, columns: [{name, type}]}
+  string description_json = 1;
+}
+
+message ReadPageRequest {
+  string request_id = 1;
+  string path = 2;
+  // {offset, limit (1-1000), sort: {column, descending}?, search: text?,
+  //  filters: [{column, op: eq|ne|lt|le|gt|ge|contains|startswith|isnull|notnull, value}]}
+  string query_json = 3;
+}
+
+message ReadPageResponse {
+  // {columns: [{name, type}], rows: [[value]], total (rows matching), offset}
+  string page_json = 1;
+}
+
+message ProfileTableRequest {
+  string request_id = 1;
+  string path = 2;
+  // {columns: [name]?}: all columns (at most 200) when absent.
+  string query_json = 3;
+}
+
+message ProfileTableResponse {
+  // {rowCount, duplicateRows, columns: [{name, type, count, nulls, distinct, ...}]}
+  string profile_json = 1;
+}

@@ -85,7 +85,9 @@ def _conversion(config: dict) -> Callable[[Task], None]:
 
     def run(task: Task) -> None:
         try:
-            output = conversion.convert(source, output_dir, task.cancel_requested, shape, project)
+            output = conversion.convert(
+                source, output_dir, task.cancel_requested, shape, project, config.get("python")
+            )
         except conversion.ConversionError as error:
             log("warning", "INVALID_REQUEST", "conversion failed", task.task_id)
             task.set_status("failed", error=str(error))
@@ -148,7 +150,9 @@ def _pickle_load(config: dict) -> Callable[[Task], None]:
 
     def run(task: Task) -> None:
         try:
-            output = pickle_loader.load(source, output_dir, task.cancel_requested, project)
+            output = pickle_loader.load(
+                source, output_dir, task.cancel_requested, project, config.get("python")
+            )
         except pickle_loader.LoadError as error:
             log("warning", "INVALID_REQUEST", "loading a pickled file failed", task.task_id)
             task.set_status("failed", error=str(error))

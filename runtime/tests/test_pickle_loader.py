@@ -23,7 +23,7 @@ confining = pytest.mark.skipif(
 
 def make(tmp_path: Path, code: str, project: Path) -> None:
     """Runs [code] in the project's Python, in a folder."""
-    python = project / ".mlstudio" / "python" / ".venv" / "bin" / "python"
+    python = project / ".venv" / "bin" / "python"
     done = subprocess.run(
         [str(python), "-I", "-c", code],
         cwd=tmp_path,
@@ -63,7 +63,9 @@ def test_it_needs_consent_and_absolute_paths(tmp_path):
 
 
 @confining
-def test_a_training_checkpoint_with_arguments_is_loaded_as_data(tmp_path, torch_project):
+def test_a_training_checkpoint_with_arguments_is_read_in_place_and_can_be_loaded_as_data(
+    tmp_path, torch_project
+):
     """The kind of file that cannot be read without running code: a checkpoint
     that kept its argparse.Namespace."""
     make(
@@ -81,9 +83,18 @@ torch.save({
         torch_project,
     )
     source = tmp_path / "checkpoint.pth"
-    # Read in place, the registry refuses it and says what can be done.
-    with pytest.raises(Exception, match="code"):
-        registry.detect(str(source)).inspect(str(source))
+    # Read in place, nothing is run: the Namespace stays an inert record, its tensors are listed,
+    # and the result says what the file refers to.
+    summary = registry.detect(str(source)).inspect(str(source))
+    assert summary["support_level"] == "partial"
+    assert any("argparse.Namespace" in w and "not loaded or run" in w for w in summary["warnings"])
+    names = {
+        t["name"]
+        for t in registry.detect(str(source)).convert(str(source))[0]["model"]["graphs"][0][
+            "initializers"
+        ]
+    }
+    assert {"model.backbone.weight", "model.head.bias", "model.steps"} <= names
 
     task, last = run(tmp_path, source, torch_project)
     assert task.status == "completed", last

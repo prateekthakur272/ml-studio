@@ -367,7 +367,6 @@ def test_torchscript():
 @pytest.mark.parametrize(
     "fixture,code,words",
     [
-        ("full_model.pt", "UNSAFE_FORMAT_REQUIRES_CONSENT", "full pickled model"),
         ("legacy.pt", "UNSUPPORTED_FORMAT", "legacy"),
         ("truncated.pt", "ARTIFACT_CORRUPT", "truncated"),
         ("bomb_claim.pt", "RESOURCE_EXHAUSTED", "too large"),
@@ -455,6 +454,9 @@ def test_through_the_registry(tmp_path):
     assert registry.detect(SCRIPT).id == "pytorch"
     renamed = shutil.copy(STATE, tmp_path / "weights.ckpt")
     found = registry.resolve(str(renamed))
+    assert found.adapter.id == "pytorch" and found.note is None, ".ckpt is a known extension"
+    odd = shutil.copy(STATE, tmp_path / "weights.model")
+    found = registry.resolve(str(odd))
     assert found.adapter.id == "pytorch" and "extension" in found.note
     fails("UNSUPPORTED_FORMAT", lambda: registry.runner_for(STATE))
 
@@ -477,7 +479,6 @@ def test_over_rpc(stub):  # noqa: F811
     assert json.loads(stats.stats_json)["mean"] == 11.5
     for request, code in (
         (str(FIXTURES / "malicious_system.pt"), "UNSAFE_FORMAT_REQUIRES_CONSENT"),
-        (str(FIXTURES / "full_model.pt"), "UNSAFE_FORMAT_REQUIRES_CONSENT"),
         (str(FIXTURES / "legacy.pt"), "UNSUPPORTED_FORMAT"),
     ):
         with pytest.raises(grpc.RpcError) as error:
@@ -486,3 +487,26 @@ def test_over_rpc(stub):  # noqa: F811
     with pytest.raises(grpc.RpcError) as error:
         call(stub.DescribeModel, pb.DescribeModelRequest(path=STATE))
     assert (ERROR_HEADER, "UNSUPPORTED_FORMAT") in error.value.trailing_metadata()
+
+
+def test_a_full_model_is_read_without_importing_its_classes():
+    path = str(FIXTURES / "full_model.pt")  # a real torch.save of an nn.Module defined in __main__
+    summary = ADAPTER.inspect(path)
+    assert summary["support_level"] == "partial" and summary["artifact_kind"] == "weights_only"
+    assert (
+        "not loaded or run" in summary["warnings"][0]
+        and "__main__.TinyNet" in summary["warnings"][0]
+    )
+    ir, _ = ADAPTER.convert(path)
+    model = ir["model"]
+    assert model["format_details"]["layout"] == "pickled_model"
+    assert "torch.nn.modules.linear.Linear" in model["format_details"]["classes"]
+    found = {t["name"]: t["shape"] for t in model["graphs"][0]["initializers"]}
+    # Layer names are the module's, not the pickle's `_modules` and `_parameters` plumbing.
+    assert found["fc1.weight"] == [3, 4] and found["norm.running_mean"] == [3]
+    assert not any("_modules" in name or "_parameters" in name for name in found)
+    # Values and statistics come from the file's own storage, as for any checkpoint.
+    stats = ADAPTER.tensor_stats(path, "fc1.bias")
+    assert stats["element_count"] == 3
+    assert len(ADAPTER.read_tensor_slice(path, "fc1.weight", [], [])["values"]) == 12
+    assert "risky_references" not in model["format_details"]

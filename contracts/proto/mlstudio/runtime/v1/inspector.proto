@@ -7,7 +7,7 @@ service InspectorService {
   rpc InspectArtifact(InspectArtifactRequest) returns (InspectArtifactResponse);
   // The model IR is sent in chunks so large graphs are not one message.
   rpc GetGraph(GetGraphRequest) returns (stream GraphChunk);
-  // Bounded, lazy tensor access for any format (docs/architecture/formats.md).
+  // Bounded, lazy tensor access for any format.
   rpc ReadTensorSlice(ReadTensorSliceRequest) returns (ReadTensorSliceResponse);
   rpc GetTensorStats(GetTensorStatsRequest) returns (GetTensorStatsResponse);
 }

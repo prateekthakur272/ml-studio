@@ -23,9 +23,6 @@ _current: "Child | None" = None
 
 def command() -> tuple[list[str], list[Path]]:
     """How to start the worker, and what it must be able to read to start."""
-    if getattr(sys, "frozen", False):  # a built runtime is its own interpreter
-        folder = Path(sys.executable).resolve().parent
-        return [sys.executable, "--llm-worker"], [folder]
     script = Path(__file__).resolve().parents[2] / "run_service.py"
     readable = [script.parent, Path(sys.prefix).resolve(), Path(sys.base_prefix).resolve()]
     return [sys.executable, "-I", str(script), "--llm-worker"], readable

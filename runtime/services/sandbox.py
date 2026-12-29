@@ -6,14 +6,18 @@ works, the command runs unconfined and the caller is told so.
 
 A project's own code (a notebook's kernel) is confined the same way, with the
 project's policy: its folder is writable, and the project may allow network
-access and name more folders to read (docs/architecture/sandbox.md).
+access and name more folders to read.
 """
 
+import os
 import shutil
 import subprocess
 import sys
 from collections.abc import Sequence
 from pathlib import Path
+
+# Set by the app in the environment of a service it started inside the project's sandbox.
+INHERITED = "MLSTUDIO_CONFINED"
 
 _PROFILE = """(version 1)
 (allow default)
@@ -104,10 +108,17 @@ def confine(
 ) -> tuple[list[str], bool]:
     """`(command to run, whether it is confined)`. Paths must be resolved.
 
+    A process the app started inside the project's sandbox (it says so in `MLSTUDIO_CONFINED`)
+    cannot confine its child again (macOS refuses a second sandbox) and does not need to: the
+    child inherits the sandbox it runs in, which is the project's. The command comes back
+    unchanged and confined.
+
     `writable` are more folders it may change, besides `work`; `network` lets it
     use the network; `local_sockets` lets it use Unix sockets without the rest
     of the network; `protected` are places inside those folders it still may not
     change."""
+    if os.environ.get(INHERITED) == "1":
+        return command, True
     if sys.platform == "darwin":
         wrapped = _macos(
             command, work, readable, services, writable, network, local_sockets, protected

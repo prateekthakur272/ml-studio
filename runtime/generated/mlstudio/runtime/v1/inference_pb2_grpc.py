@@ -26,7 +26,7 @@ if _version_not_supported:
 
 
 class InferenceServiceStub:
-    """Running a model (docs/architecture/playground.md). `path` must stay field 2
+    """Running a model. `path` must stay field 2
     of every request: it decides which process serves the call.
     """
 
@@ -59,7 +59,7 @@ class InferenceServiceStub:
 
 
 class InferenceServiceServicer:
-    """Running a model (docs/architecture/playground.md). `path` must stay field 2
+    """Running a model. `path` must stay field 2
     of every request: it decides which process serves the call.
     """
 
@@ -84,7 +84,7 @@ class InferenceServiceServicer:
 
     def Generate(self, request, context):
         """A language model's answer, token by token, until it ends or the client
-        cancels (docs/architecture/playground.md, "Chat").
+        cancels.
         """
         context.set_code(grpc.StatusCode.UNIMPLEMENTED)
         context.set_details('Method not implemented!')
@@ -122,7 +122,7 @@ def add_InferenceServiceServicer_to_server(servicer, server):
 
  # This class is part of an EXPERIMENTAL API.
 class InferenceService:
-    """Running a model (docs/architecture/playground.md). `path` must stay field 2
+    """Running a model. `path` must stay field 2
     of every request: it decides which process serves the call.
     """
 

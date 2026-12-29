@@ -2,7 +2,7 @@ syntax = "proto3";
 
 package mlstudio.runtime.v1;
 
-// Running a model (docs/architecture/playground.md). `path` must stay field 2
+// Running a model. `path` must stay field 2
 // of every request: it decides which process serves the call.
 service InferenceService {
   rpc DescribeModel(DescribeModelRequest) returns (DescribeModelResponse);
@@ -10,7 +10,7 @@ service InferenceService {
   // Frames and results until the client cancels the call.
   rpc StreamCamera(StreamCameraRequest) returns (stream CameraFrame);
   // A language model's answer, token by token, until it ends or the client
-  // cancels (docs/architecture/playground.md, "Chat").
+  // cancels.
   rpc Generate(GenerateRequest) returns (stream GenerateEvent);
 }
 

@@ -1,4 +1,4 @@
-"""Running `uv` for a project's environment (docs/architecture/packages.md).
+"""Running `uv` for a project's environment.
 
 The tool that makes a project's Python environment and installs its packages
 is `uv`: the one shipped with the app, with a Python of its own that it

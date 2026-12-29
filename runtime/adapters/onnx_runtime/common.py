@@ -7,7 +7,7 @@ from adapters.base.errors import AdapterError
 
 SCHEMA_VERSION = "1.0"
 
-# Limits from docs/architecture/playground.md.
+# Limits of the playground.
 MAX_IMAGE_BYTES = 25 * 1024 * 1024
 MAX_IMAGE_PIXELS = 64_000_000
 MAX_TEXT_BYTES = 1024 * 1024

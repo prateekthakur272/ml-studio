@@ -3,7 +3,7 @@
 The .npy header is parsed by hand and values are read with seeks. Pickled
 (object) arrays are refused and `numpy.load` is never used, so no pickle can
 ever run. An .npz is read with `zipfile`, one named member at a time, under the
-zip safety limits of docs/architecture/formats.md.
+zip safety limits.
 """
 
 import re

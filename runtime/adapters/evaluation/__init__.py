@@ -1,5 +1,5 @@
 """Runs an ONNX model over a dataset and scores it
-(docs/architecture/datasets.md)."""
+."""
 
 import json
 import math

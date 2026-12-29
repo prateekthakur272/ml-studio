@@ -1,0 +1,20 @@
+# Operating system and editors
+.DS_Store
+Thumbs.db
+*.swp
+.idea/
+*.iml
+.vscode/*
+!.vscode/extensions.json
+!.vscode/settings.json
+
+# Secrets and local settings (never commit)
+.env
+.env.*
+!.env.example
+*.pem
+*.key
+
+node_modules/
+*.tsbuildinfo
+# src/generated IS committed: it is written by the Rust crates' tests and CI checks it is current.

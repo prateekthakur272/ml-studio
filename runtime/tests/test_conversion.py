@@ -110,7 +110,7 @@ def test_the_task_needs_consent_and_reports_the_new_file(tmp_path, monkeypatch):
 
 def _environment_with(tmp_path, modules):
     """A project whose interpreter is this test's, with only these modules importable."""
-    folder = tmp_path / "project" / ".mlstudio" / "python" / ".venv" / "bin"
+    folder = tmp_path / "project" / ".venv" / "bin"
     folder.mkdir(parents=True)
     wrapper = folder / "python"
     wrapper.write_text(f'#!/bin/sh\nexec "{sys.executable}" "$@"\n')
@@ -130,7 +130,7 @@ def test_a_project_without_the_libraries_is_told_which(tmp_path):
 def test_the_scripts_run_on_the_projects_interpreter(tmp_path):
     project = _environment_with(tmp_path, [])
     program, readable = conversion.project_interpreter(project, ["json"])
-    assert program[0] == str(project / ".mlstudio/python/.venv/bin/python")
+    assert program[0] == str(project / ".venv/bin/python")
     assert program[1:2] == ["-I"] and program[2].endswith("scripts/export.py")
     assert conversion.scripts_dir().resolve() in readable
     assert Path(program[2]).is_file()

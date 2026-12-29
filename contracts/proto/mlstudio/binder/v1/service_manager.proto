@@ -3,7 +3,7 @@ syntax = "proto3";
 package mlstudio.binder.v1;
 
 // What a client asks about the system as a whole. Served by the runtime until
-// the binder exists (docs/architecture/migration.md).
+// the binder exists.
 service ServiceManager {
   rpc GetHealth(HealthRequest) returns (HealthResponse);
   rpc GetCapabilities(CapabilitiesRequest) returns (CapabilitiesResponse);

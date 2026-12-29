@@ -22,7 +22,6 @@ from pathlib import Path
 
 from adapters.base.errors import AdapterError
 from adapters.pytorch_format.catalog import CACHE
-from adapters.pytorch_format.pickle_reader import FULL_MODEL_MESSAGE
 from services.log import log
 from services.sandbox import confine, python_roots
 
@@ -46,6 +45,11 @@ def request(config: dict) -> tuple[Path, Path, list[int] | None, Path]:
         if not isinstance(value, str) or not Path(value).is_absolute():
             raise ValueError(f"{key} must be an absolute path")
         paths.append(Path(value))
+    interpreter = config.get("python")
+    if interpreter is not None and (
+        not isinstance(interpreter, str) or not Path(interpreter).is_absolute()
+    ):
+        raise ValueError("python must be an absolute path")
     shape = config.get("input_shape")
     if shape is not None:
         positive = isinstance(shape, list) and all(type(d) is int and d > 0 for d in shape)
@@ -61,22 +65,15 @@ def check_convertible(source: Path) -> None:
     if source.suffix.lower() not in _SUFFIXES:
         raise ConversionError("Only .pt and .pth files can be converted.")
     try:
-        CACHE.get(str(source))
+        catalog = CACHE.get(str(source))
     except AdapterError as error:
-        # A file that asks for something else (os.system, ...) is not a model.
-        refused = error.code == "UNSAFE_FORMAT_REQUIRES_CONSENT"
-        if refused and str(error).startswith(FULL_MODEL_MESSAGE):
-            return
         raise ConversionError("This file is not a model that can be converted.") from error
-    raise ConversionError("This file holds only weights; it can be imported as it is.")
-
-
-def bundled_uv() -> Path | None:
-    """The `uv` shipped with a built app: dist/bin/mlstudio-service -> dist/uv/."""
-    if not getattr(sys, "frozen", False):
-        return None
-    found = Path(sys.executable).resolve().parents[1] / "uv" / _uv_name()
-    return found if found.is_file() else None
+    details = catalog.details
+    if details.get("layout") != "pickled_model":
+        raise ConversionError("This file holds only weights; it can be imported as it is.")
+    if details.get("risky_references"):
+        # A file that also asks for os.system, eval, ... is not a model.
+        raise ConversionError("This file is not a model that can be converted.")
 
 
 def _uv_name() -> str:
@@ -84,13 +81,11 @@ def _uv_name() -> str:
 
 
 def find_uv() -> str | None:
-    """The `uv` to use: the one this app ships, else one on the machine. An app
-    started from the desktop has a short PATH, so look further."""
+    """The `uv` to use: `ML_STUDIO_UV`, else one on the machine. An app started
+    from the desktop has a short PATH, so look further."""
     chosen = os.environ.get("ML_STUDIO_UV")  # a developer's or tester's own
     if chosen and Path(chosen).is_file():
         return chosen
-    if (shipped := bundled_uv()) is not None:
-        return str(shipped)
     name = _uv_name()
     places = [
         Path.home() / ".local" / "bin",
@@ -114,9 +109,7 @@ def _commit_files(folder: Path) -> list[Path]:
 
 def scripts_dir() -> Path:
     """ML Studio's own scripts for work that needs a project's Python: next to
-    the runtime's code, or beside the built runtime (dist/bin -> dist/scripts)."""
-    if getattr(sys, "frozen", False):
-        return Path(sys.executable).resolve().parents[1] / "scripts"
+    the runtime's code."""
     return Path(__file__).resolve().parents[1] / "scripts"
 
 
@@ -128,9 +121,17 @@ _FIND = (
 )
 
 
-def project_python(project: str | Path) -> Path:
-    """The project's own interpreter, or ConversionError saying how to get one."""
-    python = Path(project) / ".mlstudio" / "python" / ".venv"
+def project_python(project: str | Path, python: str | Path | None = None) -> Path:
+    """The project's own interpreter, or ConversionError saying how to get one.
+
+    The app passes the one the project uses (`python`); without it, the environment the app
+    makes in the project (`.venv`)."""
+    if python:
+        given = Path(python)
+        if not given.is_absolute() or not given.is_file():
+            raise ConversionError(f"The project's Python was not found at {python}.")
+        return given
+    python = Path(project) / ".venv"
     python = python / ("Scripts/python.exe" if os.name == "nt" else "bin/python")
     if not python.is_file():
         raise ConversionError(
@@ -140,13 +141,16 @@ def project_python(project: str | Path) -> Path:
 
 
 def project_interpreter(
-    project: str | Path, needs: list[str], script: str = "export.py"
+    project: str | Path,
+    needs: list[str],
+    script: str = "export.py",
+    python: str | Path | None = None,
 ) -> tuple[list[str], list[Path]]:
     """The command that runs one of our scripts on the project's interpreter,
     and the folders it has to read. The runtime owns the scripts; the project
     owns the interpreter and the libraries (torch, scikit-learn...) it imports.
     If a library is missing the error says which, and how to add it."""
-    python = project_python(project)
+    python = project_python(project, python)
     try:
         done = subprocess.run(
             [str(python), "-I", "-c", _FIND, *needs],
@@ -174,11 +178,11 @@ def project_interpreter(
 
 
 def _environment(work: Path | None) -> dict[str, str]:
-    # A frozen runtime points the loader at its own libraries; the child must not.
+    # The child runs on the project's Python: nothing of this process's environment may steer it.
     env = {
         k: v
         for k, v in os.environ.items()
-        if not k.startswith(("PYTHON", "_PYI", "LD_LIBRARY", "DYLD_", "VIRTUAL_ENV"))
+        if not k.startswith(("PYTHON", "LD_LIBRARY", "DYLD_", "VIRTUAL_ENV"))
     }
     if work is not None:
         env["YOLO_AUTOINSTALL"] = "False"
@@ -220,11 +224,12 @@ def convert(
     cancelled: threading.Event,
     shape: list[int] | None = None,
     project: Path | None = None,
+    python: str | None = None,
 ) -> Path | None:
     """The new ONNX file, or None when cancelled. The source is never changed.
     It runs on the project's interpreter, so that needs torch and onnx."""
     check_convertible(source)
-    program, readable = project_interpreter(project, ["torch", "onnx"])
+    program, readable = project_interpreter(project, ["torch", "onnx"], python=python)
     arguments = ["--input", "model.pt"]
     if shape is not None:
         arguments += ["--shape", ",".join(map(str, shape))]

@@ -1,4 +1,4 @@
-"""Describing, listing and showing a dataset (docs/architecture/datasets.md)."""
+"""Describing, listing and showing a dataset."""
 
 import hashlib
 import io

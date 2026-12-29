@@ -1,5 +1,5 @@
 """TensorFlow Lite models: the operator graph, constant tensors and, through
-LiteRT, running them. See docs/architecture/formats.md.
+LiteRT, running them.
 
 Nothing heavy is imported here; numpy and ai-edge-litert are imported by the
 modules the methods load on first use.

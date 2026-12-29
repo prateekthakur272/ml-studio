@@ -1,0 +1,31 @@
+[package]
+name = "studio-host"
+version = "0.1.0"
+edition = "2021"
+description = "ML Studio's application layer without a window: the commands a UI calls, their rules and their state. Wrapped by the Tauri app and by the Flutter bridge."
+
+[dependencies]
+studio-core = { path = "../studio-core" }
+runtime-manager = { path = "../../integrations/runtime-manager" }
+projectfile = { path = "../projectfile" }
+registry = { path = "../registry" }
+workflows = { path = "../workflows" }
+async-trait = "0.1"
+workers = { path = "../workers" }
+sandbox = { path = "../sandbox" }
+files = { path = "../files" }
+git = { path = "../../integrations/git" }
+devtools = { path = "../../integrations/devtools" }
+monitor = { path = "../monitor" }
+tonic = "0.12"
+tokio-util = "0.7"
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+tokio = { version = "1", features = ["rt-multi-thread", "macros", "sync"] }
+supervisor = { path = "../supervisor" }
+base64 = "0.22"
+ts-rs = { version = "10", features = ["serde-json-impl"] }
+tracing = "0.1"
+
+[dev-dependencies]
+tempfile = "3"

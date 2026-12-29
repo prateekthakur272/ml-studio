@@ -1,0 +1,7 @@
+{
+  "$schema": "../gen/schemas/desktop-schema.json",
+  "identifier": "default",
+  "description": "What the UI windows may do: call our own commands, listen to events, pick a folder.",
+  "windows": ["launcher", "project-*"],
+  "permissions": ["core:default", "core:window:allow-set-title", "dialog:allow-open"]
+}

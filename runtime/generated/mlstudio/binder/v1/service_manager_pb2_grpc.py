@@ -27,7 +27,7 @@ if _version_not_supported:
 
 class ServiceManagerStub:
     """What a client asks about the system as a whole. Served by the runtime until
-    the binder exists (docs/architecture/migration.md).
+    the binder exists.
     """
 
     def __init__(self, channel):
@@ -50,7 +50,7 @@ class ServiceManagerStub:
 
 class ServiceManagerServicer:
     """What a client asks about the system as a whole. Served by the runtime until
-    the binder exists (docs/architecture/migration.md).
+    the binder exists.
     """
 
     def GetHealth(self, request, context):
@@ -88,7 +88,7 @@ def add_ServiceManagerServicer_to_server(servicer, server):
  # This class is part of an EXPERIMENTAL API.
 class ServiceManager:
     """What a client asks about the system as a whole. Served by the runtime until
-    the binder exists (docs/architecture/migration.md).
+    the binder exists.
     """
 
     @staticmethod

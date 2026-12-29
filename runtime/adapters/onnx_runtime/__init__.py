@@ -1,4 +1,4 @@
-"""ONNX Runtime adapter for the model playground (docs/architecture/playground.md).
+"""ONNX Runtime adapter for the model playground.
 
 Nothing heavy is imported here: onnxruntime, numpy, Pillow, tokenizers and
 OpenCV are imported inside the functions that need them, so the worker starts

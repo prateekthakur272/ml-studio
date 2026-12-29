@@ -75,7 +75,7 @@ class InspectorServiceServicer:
         raise NotImplementedError('Method not implemented!')
 
     def ReadTensorSlice(self, request, context):
-        """Bounded, lazy tensor access for any format (docs/architecture/formats.md).
+        """Bounded, lazy tensor access for any format.
         """
         context.set_code(grpc.StatusCode.UNIMPLEMENTED)
         context.set_details('Method not implemented!')

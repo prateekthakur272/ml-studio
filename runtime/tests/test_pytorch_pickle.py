@@ -9,12 +9,14 @@ import time
 import zipfile
 from pathlib import Path
 
+import numpy as np
 import pytest
 from pytorch_support import (
     FIXTURES,
     checkpoint,
     empty_ordered_dict,
     glob,
+    integer,
     ints,
     persistent,
     proto,
@@ -536,3 +538,87 @@ def test_a_torchscript_lookalike_cannot_smuggle_calls(tmp_path):
 def test_state_dict_helper_round_trip(tmp_path):
     path = checkpoint(tmp_path / "a.pt", state_dict(w=tensor((2, 2), (2, 1))), {"0": b"\0" * 16})
     assert ADAPTER.read_tensor_slice(path, "w", [], [])["values"] == [0.0] * 4
+
+
+# -- whole objects, structure only -----------------------------------------
+
+
+def obj(module: str, name: str, state: bytes) -> bytes:
+    """An instance of a class we do not know: GLOBAL, NEWOBJ (no arguments), BUILD (its state)."""
+    return glob(module, name) + b")\x81" + state + b"b"
+
+
+def named(**items: bytes) -> bytes:
+    return b"}(" + b"".join(text(k) + v for k, v in items.items()) + b"u"
+
+
+def pickled_model(extra: bytes = b"") -> bytes:
+    layer = obj(
+        "vendor.layers",
+        "Linear",
+        named(_parameters=named(weight=tensor([2, 2], [2, 1], numel=4)), training=b"\x88"),
+    )
+    net = obj("vendor.net", "Net", named(_modules=named(fc=layer), _parameters=named()))
+    return proto(b"}(" + text("model") + net + text("epoch") + integer(3) + extra + b"u")
+
+
+def test_a_pickled_model_lists_its_tensors_under_the_layer_names_and_runs_nothing(tmp_path):
+    path = checkpoint(tmp_path / "net.pt", pickled_model(), storages={"0": np.zeros(4, np.float32)})
+    ADAPTER_SUMMARY = ADAPTER.inspect(path)
+    assert ADAPTER_SUMMARY["support_level"] == "partial"
+    ir, _ = ADAPTER.convert(path)
+    model = ir["model"]
+    assert [t["name"] for t in model["graphs"][0]["initializers"]] == ["model.fc.weight"]
+    assert model["format_details"]["classes"] == {"vendor.net.Net": 1, "vendor.layers.Linear": 1}
+    assert "risky_references" not in model["format_details"]
+    assert "vendor.net.Net" in model["warnings"][0] and "not loaded or run" in model["warnings"][0]
+    assert model["format_details"]["non_tensor_entries"]["epoch"] == 3
+
+
+def test_a_file_with_tensors_and_a_dangerous_reference_is_listed_with_a_loud_warning(tmp_path):
+    marker = tmp_path / "marker"
+    evil = text("hook") + payload("system", marker)[2:-1]  # the REDUCE, without its pickle frame
+    path = checkpoint(
+        tmp_path / "mixed.pt", pickled_model(evil), storages={"0": np.zeros(4, np.float32)}
+    )
+    ir, _ = ADAPTER.convert(path)
+    model = ir["model"]
+    assert [t["name"] for t in model["graphs"][0]["initializers"]] == ["model.fc.weight"]
+    assert model["format_details"]["risky_references"] == ["os.system"]
+    warning = " ".join(model["warnings"])
+    assert "os.system" in warning and "would run code" in warning and "Do not load it" in warning
+    time.sleep(0.2)
+    assert not marker.exists(), "reading it ran nothing"
+
+
+def test_a_file_that_is_only_a_dangerous_reference_is_still_refused(tmp_path):
+    marker = tmp_path / "marker"
+    path = checkpoint(tmp_path / "evil.pt", payload("eval", marker))
+    with pytest.raises(AdapterError) as error:
+        ADAPTER.inspect(path)
+    assert error.value.code == UNSAFE and "eval" in str(error.value)
+    time.sleep(0.2)
+    assert not marker.exists()
+
+
+def test_python_two_builtins_are_dangerous_too(tmp_path):
+    body = glob("__builtin__", "eval") + text("1") + b"\x85R"
+    data = proto(b"}(" + text("t") + tensor([2], [1], numel=2) + text("e") + body + b"u")
+    path = checkpoint(tmp_path / "py2.pt", data, storages={"0": np.zeros(2, np.float32)})
+    ir, _ = ADAPTER.convert(path)
+    assert ir["model"]["format_details"]["risky_references"] == ["__builtin__.eval"]
+
+
+def test_structure_mode_never_calls_what_the_file_names():
+    from adapters.pytorch_format.pickle_reader import Opaque, read_structure
+
+    # An unknown callable with arguments, an old-style object, and items added to an unknown object.
+    body = (
+        text("a") + glob("pkg", "make") + ints([1, 2]) + b"R"
+        + text("b") + b"(" + glob("pkg", "Old") + b"o"
+        + text("c") + glob("pkg", "Bag") + b")\x81" + text("k") + text("v") + b"s"
+    )  # fmt: skip
+    root, classes, risky = read_structure(proto(b"}(" + body + b"u"))
+    values = dict(root.pairs())
+    assert all(isinstance(v, Opaque) for v in values.values())
+    assert classes == {"pkg.make": 1, "pkg.Old": 1, "pkg.Bag": 1} and risky == []

@@ -26,7 +26,7 @@ if _version_not_supported:
 
 
 class NotebookServiceStub:
-    """Running notebook cells (docs/architecture/notebooks.md). Each notebook has a
+    """Running notebook cells. Each notebook has a
     Python kernel of its own, in a process of its own. `path`, the notebook file,
     must stay field 2 of every request: it decides which process serves the call.
 
@@ -73,7 +73,7 @@ class NotebookServiceStub:
 
 
 class NotebookServiceServicer:
-    """Running notebook cells (docs/architecture/notebooks.md). Each notebook has a
+    """Running notebook cells. Each notebook has a
     Python kernel of its own, in a process of its own. `path`, the notebook file,
     must stay field 2 of every request: it decides which process serves the call.
 
@@ -163,7 +163,7 @@ def add_NotebookServiceServicer_to_server(servicer, server):
 
  # This class is part of an EXPERIMENTAL API.
 class NotebookService:
-    """Running notebook cells (docs/architecture/notebooks.md). Each notebook has a
+    """Running notebook cells. Each notebook has a
     Python kernel of its own, in a process of its own. `path`, the notebook file,
     must stay field 2 of every request: it decides which process serves the call.
 

@@ -13,7 +13,15 @@ from pathlib import Path
 from adapters.base.errors import AdapterError
 from adapters.base.tensors import MAX_TENSORS
 from adapters.pytorch_format.archive import Archive, resolve_file
-from adapters.pytorch_format.pickle_reader import Opaque, PDict, TensorRef, corrupt, read_pickle
+from adapters.pytorch_format.pickle_reader import (
+    UNSAFE,
+    Opaque,
+    PDict,
+    TensorRef,
+    corrupt,
+    read_pickle,
+    read_structure,
+)
 
 MAX_VISITS = 5_000_000
 MAX_NESTING = 200
@@ -37,6 +45,17 @@ CHECKPOINT_KEYS = frozenset(
         "state_dict",
         "step",
     }
+)
+# Attributes of a pickled torch module that hold its layers and tensors: not part of a name.
+MODULE_PARTS = frozenset({"_modules", "_parameters", "_buffers"})
+MAX_SHOWN_CLASSES = 12
+PICKLED_MODEL_WARNING = (
+    "This file stores whole Python objects ({classes}). They were not loaded or run: only its "
+    "structure and tensors are listed, and the model cannot be run from it."
+)
+RISKY_WARNING = (
+    "It refers to {names}. Loading this file with torch.load would run code from it. "
+    "Do not load it unless you trust where it came from."
 )
 TORCHSCRIPT_WARNING = (
     "This is a TorchScript archive. Only its stored tensors are listed: the graph is not shown "
@@ -73,7 +92,9 @@ def _children(value):
 
 
 class _Walker:
-    def __init__(self):
+    def __init__(self, module_tree: bool = False):
+        # A pickled model: `model._modules.0._parameters.weight` is shown as `model.0.weight`.
+        self.module_tree = module_tree
         self.tensors: dict[str, TensorRef] = {}
         self.omitted = 0
         self.visits = 0
@@ -117,7 +138,8 @@ class _Walker:
                 top = label
             if not isinstance(value, TensorRef | PDict | list | tuple | Opaque):
                 continue
-            name = f"{path}.{label}" if path else label
+            skip = self.module_tree and label in MODULE_PARTS
+            name = path if skip else (f"{path}.{label}" if path else label)
             if len(name) > MAX_NAME:
                 raise corrupt("a tensor name is implausibly long")
             if isinstance(value, TensorRef):
@@ -218,8 +240,24 @@ def build(path: str) -> Catalog:
     with Archive(path) as archive:
         if archive.torchscript:
             return _read_torchscript(archive)
-        root = read_pickle(archive.read_pickle_bytes("data.pkl"))
-        walker = _Walker()
+        data = archive.read_pickle_bytes("data.pkl")
+        classes: dict[str, int] = {}
+        risky: list[str] = []
+        first_refusal: AdapterError | None = None
+        try:
+            root = read_pickle(data)
+        except AdapterError as error:
+            if error.code != UNSAFE:
+                raise
+            # Whole Python objects (a full model, an Ultralytics checkpoint). Reading their
+            # structure runs nothing: unknown classes are inert records. If that fails too,
+            # the first refusal stands.
+            first_refusal = error
+            try:
+                root, classes, risky = read_structure(data)
+            except AdapterError:
+                raise error from None
+        walker = _Walker(module_tree=bool(classes))
         counts: dict = {}
         walker.walk(root, "", counts)
         keys, entries = [], {}
@@ -231,7 +269,23 @@ def build(path: str) -> Catalog:
                 if not isinstance(value, TensorRef) and len(entries) < MAX_LISTED:
                     entries[label] = _summary(value, counts.get(_label(key), 0))
         details = {"layout": _layout(root), "top_level_keys": keys, "non_tensor_entries": entries}
-        return _finish(archive, walker, details)
+        if classes:
+            details["layout"] = "pickled_model"
+            details["classes"] = dict(sorted(classes.items(), key=lambda kv: -kv[1])[:MAX_LISTED])
+            if risky:
+                details["risky_references"] = risky
+        if classes and risky and not walker.tensors:
+            # Nothing to show but a request to run code: that is refused, with the names.
+            raise first_refusal
+        catalog = _finish(archive, walker, details)
+        if classes:
+            shown = list(classes)[:MAX_SHOWN_CLASSES]
+            more = len(classes) - len(shown)
+            names = ", ".join(shown) + (f" and {more} more" if more > 0 else "")
+            catalog.warnings.insert(0, PICKLED_MODEL_WARNING.format(classes=names))
+            if risky:
+                catalog.warnings.insert(1, RISKY_WARNING.format(names=", ".join(risky)))
+        return catalog
 
 
 class CatalogCache:

@@ -4,114 +4,62 @@
 
 | Tool | Version | Pinned by |
 |------|---------|-----------|
-| Flutter (stable) | 3.50.0 | CI workflow |
-| Dart | 3.14.0 | `desktop/pubspec.yaml` (`^3.14.0`), `desktop/pubspec.lock` |
-| Python | 3.12 (allowed: 3.11 to 3.13; only 3.12 tested) | `runtime/pyproject.toml` |
-| Runtime packages, CMake, Ninja | see lock file | `runtime/uv.lock` |
-| protoc and ruff used by the UI | `grpcio-tools` 1.86.0, `ruff` 0.17.7 | `desktop/scripts/dev.py` |
-| Go | 1.26 | `binder/go.mod` |
-| C++ | C++20 | `runtime/native/CMakeLists.txt` |
+| Rust (stable) | current stable | `rust-version` is not pinned; CI uses stable |
+| Node and pnpm | Node 24, pnpm | `desktop-experimental/package.json`, `packages/shared-types/package.json` |
+| Python | 3.12 (only 3.12 tested) | `runtime/pyproject.toml` |
+| uv | current | used for every Python environment (the app's and each project's) |
+| Flutter / Dart | stable / 3.14 | `desktop-stable/pubspec.yaml`, CI (only for the Flutter app) |
 
-Verified on macOS (arm64) with Xcode 27.2. CMake, Ninja and protoc come from the
-Python environment, so they need no separate install.
-
-Platform toolchains: Xcode and CocoaPods (macOS); clang, GTK 3 development
-headers and pkg-config (Linux); Visual Studio C++ tools (Windows, run commands
-from a developer prompt).
+Verified on macOS (arm64). Linux and Windows build in CI but have not been run by hand; the sandbox is real on
+macOS (`sandbox-exec`), written but not run on Linux (bubblewrap), and absent on Windows.
 
 ## Commands
 
-Each component has its own script; the one at the root runs them all
-(`python` on Windows).
+Each project is built alone; `scripts/dev.py` at the root runs them (`python3.12 scripts/dev.py <command> [project...]`):
 
-| Command | `runtime/dev.py` | `binder/dev.py` | `desktop/scripts/dev.py` |
-|---------|------------------|-----------------|------------------|
-| `setup` | creates `runtime/.venv` | downloads Go modules | fetches Dart packages |
-| `gen` | Python bindings | none | Dart bindings |
-| `format`, `lint` | ruff | gofmt, go vet | Dart format, `flutter analyze`, ruff |
-| `test` | C++ and Python tests | Go tests | Dart and Flutter tests |
-| `build` | `runtime/build/dist/` (standalone executable) | `binder/build/mlstudio-binder` | debug desktop build |
+| Command | What it does |
+|---------|--------------|
+| `setup` | `cargo fetch` per crate, `pnpm install` for the UI projects, `runtime/.venv` for the runtime |
+| `gen` | regenerates the TypeScript types in `packages/shared-types` (the Rust tests write them) |
+| `format`, `lint` | `cargo fmt`, `cargo clippy -D warnings`, `pnpm typecheck`, `ruff` |
+| `test` | `cargo test` (the real-runtime tests are `#[ignore]`), `vitest`, `pytest` |
+| `build` | `cargo build`, the frontend build |
+| `run` | the Tauri app with hot reload, told where `runtime/` and its Python are |
 
-`python3.12 scripts/dev.py <command>` runs them all, then `tests/system/`; its
-`lint` also checks that no component reaches into another.
+Projects, in dependency order: `runtime`, `crates/supervisor`, `crates/studio-core`, `integrations/runtime-manager`,
+`crates/workers`, `crates/files`, `crates/monitor`, `crates/workflows`, `crates/registry`, `crates/projectfile`,
+`crates/sandbox`, `integrations/git`, `integrations/devtools`, `packages/shared-types`, `crates/studio-host`,
+`crates/studio-bridge`, `desktop-experimental`. `python3.12 scripts/check_boundaries.py` fails when a project reaches into one it
+does not declare.
 
-Generated code is committed; do not edit it by hand.
+The Flutter app has its own script: `python3 desktop-stable/scripts/dev.py setup | format | lint | test | build | run
+| release`. `run` builds `crates/studio-bridge` and starts the app against the repository's runtime.
 
-## Looking at the screens
+Generated TypeScript (`packages/shared-types/src/generated`) is written by tests; do not edit it by hand.
 
-`integration_test/settings_shots_test.dart` renders Settings with a stand-in worker
-in each state (stopped, ready, failed, starting).
+## How the apps reach the runtime
 
-`integration_test/app_shots_test.dart` does the same for the whole app with sample
-data (start screen, overview, a model, a dataset, an evaluation); it takes the
-same `SCREENSHOT_DIR` and `DARK` options.
+Neither UI starts Python. The Rust host (`crates/studio-host`) does, inside the app's process, and speaks gRPC to each
+service over a private socket.
 
-`desktop/integration_test/playground_shots_test.dart` draws the playground's
-states (empty, a picture, a detection result, text, tensors, a load error, chat)
-in a real window with the real theme and fonts, and saves them as PNGs:
+- The host finds the app's Python at `ML_STUDIO_PYTHON`, then `resources/python`, then (debug builds) `runtime/.venv`.
+- It finds the runtime's code at `ML_STUDIO_RUNTIME`, then `resources/runtime`, then (debug builds) `runtime/`.
+- The Flutter app loads the host as a library: `ML_STUDIO_BRIDGE`, then beside the app, then (debug builds)
+  `crates/studio-bridge/target/{release,debug}/`. Build it first (`cargo build` in `crates/studio-bridge`) or use
+  `desktop-stable/scripts/dev.py run`.
 
-```sh
-cd desktop && flutter test integration_test/playground_shots_test.dart -d macos \
-  --dart-define=SCREENSHOT_DIR=/some/folder [--dart-define=DARK=true]
-```
+Nothing is installed or changed globally.
 
-Widget tests cannot do this: they draw text as blocks.
+## Tests that use the real runtime
+
+Ignored by default. They need the scratch environments and sample files named in each test's doc comment, for example
+`ML_STUDIO_TEST_PYTHON`, `ML_STUDIO_TEST_RUNTIME`, `ML_STUDIO_TEST_MODEL` (`cargo test -- --include-ignored` in
+`crates/studio-host`). The Flutter backends have their own (`desktop-stable/test/host_backends_test.dart`, set
+`ML_STUDIO_BRIDGE`, `ML_STUDIO_PYTHON`, `ML_STUDIO_RUNTIME`; `ML_STUDIO_TEST_ENV=1` and `ML_STUDIO_TEST_TRAIN=1` add the
+slower ones that build a project environment with uv).
 
 ## Release build
 
-`python3.12 scripts/dev.py package` builds the runtime and binder, copies them
-into `desktop/bundle/` and runs the Flutter release build, which puts them in the
-app (macOS: `desktop/scripts/bundle_macos.sh`; Windows and Linux: the install
-rules in their `CMakeLists.txt`). A release build fails if `bundle/` is empty;
-debug builds ignore it. Each system, and each processor type, is built on itself.
-The result is signed for local use only. Verified on macOS arm64.
-
-## How the app reaches the runtime
-
-The app starts one thing, the **binder**, and talks only to it. The binder reads
-the runtime's `services.toml` and starts what it lists. **Build the binder
-before running the app** (`python3.12 scripts/dev.py build`); `flutter run`
-does not build it.
-
-- The app looks for the binder at `ML_STUDIO_BINDER`, then beside itself, then
-  (debug builds only) at `binder/build/` in a parent folder.
-- The binder looks for the manifest at `ML_STUDIO_SERVICES`, then in the
-  `runtime/` folder beside it.
-- The runtime's launcher uses `runtime/.venv`, or `ML_STUDIO_PYTHON`.
-
-Nothing is ever installed or changed globally.
-
-## Local data
-
-The application id is `io.github.prateekthakur272.mlstudio`. Local data lives
-in the OS application-support folder named after it, on macOS
-`~/Library/Application Support/io.github.prateekthakur272.mlstudio/`:
-
-| File | Holds |
-|------|-------|
-| `metadata.db` | Which projects the app has opened (SQLite); nothing else about them |
-| `settings.json` | Settings: theme, reopen last project, update check |
-| `state.json` | Remembered UI state: panel sizes and visibility, window frame, last project, dismissed update |
-| `logs/app.log` | Rotating structured log |
-
-A project's own data is in **its folder**, not here: `.mlstudio/project.db`
-holds its models, datasets, evaluation runs and task history, `.mlstudio/config.json`
-its settings and `runs/` its evaluation results. Losing the application data
-loses only the list of projects; **Open folder** on a project folder brings it
-back with everything in it. Keep `.mlstudio/project.db` out of version control,
-or commit it on purpose. A project folder copied elsewhere works the same way.
-
-`.mlstudio/playground.json` remembers each model's detection settings (threshold,
-NMS overlap, classes, how boxes are drawn).
-
-A project made by an earlier build had this data in `metadata.db`; it is moved
-into the project's own database the first time the project is opened.
-
-Earlier builds used the id `dev.mlstudio.mlStudioDesktop`. On first launch with
-the new id, the old folder is copied over (the database as a consistent SQLite
-snapshot). The old folder is never changed or deleted. This runs only when the
-new folder has no database. On Windows the data folder is chosen from the
-company and product names, so no migration is attempted there.
-
-macOS asks again for access to folders such as Documents, because permissions
-belong to the application id.
+Not done end to end. The Flutter bundling steps (macOS Xcode phase, Linux and Windows CMake) expect `bundle/` with
+`libmlstudio_bridge` and the runtime; the app's own Python for release (`resources/python`) is not produced yet, and no
+release was built after the move to the shared host.

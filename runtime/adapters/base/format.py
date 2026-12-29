@@ -1,6 +1,6 @@
 """The interface every model-format adapter implements.
 
-See docs/architecture/formats.md. An adapter lives in its own package that
+An adapter lives in its own package that
 exposes `ADAPTER`, an object with these members. Nothing here imports heavy
 packages; adapters import theirs lazily inside methods.
 """

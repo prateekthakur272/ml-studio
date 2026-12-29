@@ -1,0 +1,27 @@
+@import "tailwindcss";
+
+:root {
+  --bg: #ffffff; --panel: #f5f6f8; --line: #dfe2e8; --text: #1b1f27; --muted: #667085;
+  --accent: #2b6cf0; --danger: #c0352b;
+}
+:root[data-theme="dark"] {
+  --bg: #14161a; --panel: #1b1e24; --line: #2c3038; --text: #e6e8ec; --muted: #98a2b3;
+  --accent: #6b9bff; --danger: #ff7b72;
+}
+html, body, #root { height: 100%; margin: 0; }
+body { background: var(--bg); color: var(--text); font: 13px/1.45 system-ui, sans-serif; overflow: hidden; }
+button { cursor: pointer; }
+.btn { border: 1px solid var(--line); background: var(--panel); color: var(--text); border-radius: 6px; padding: 5px 12px; }
+.btn:hover:not(:disabled) { border-color: var(--accent); }
+.btn:disabled { opacity: .5; cursor: default; }
+.btn-primary { background: var(--accent); border-color: var(--accent); color: #fff; }
+.input { border: 1px solid var(--line); background: var(--bg); color: var(--text); border-radius: 6px; padding: 5px 8px; }
+.muted { color: var(--muted); }
+
+/* Editor margin: breakpoints, the debugger's line, and change bars against the last commit. */
+.ml-breakpoint { background: #d33; border-radius: 50%; width: 10px !important; height: 10px !important; margin: 5px 0 0 4px; }
+.ml-debug-arrow { border-left: 9px solid #e8b400; border-top: 5px solid transparent; border-bottom: 5px solid transparent; margin: 5px 0 0 4px; width: 0 !important; height: 0 !important; }
+.ml-debug-line { background: rgba(232, 180, 0, 0.22); }
+.ml-diff-added { border-left: 3px solid #2e9e57; margin-left: 3px; }
+.ml-diff-modified { border-left: 3px solid #2b6cf0; margin-left: 3px; }
+.ml-diff-deleted { border-left: 3px solid #c0352b; margin-left: 3px; }

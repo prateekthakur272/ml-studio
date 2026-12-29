@@ -2,7 +2,7 @@ syntax = "proto3";
 
 package mlstudio.runtime.v1;
 
-// Read-only access to a dataset on disk (docs/architecture/datasets.md).
+// Read-only access to a dataset on disk.
 // Payloads are JSON described there. `options_json` is
 // {"split": {"train", "val", "test", "seed"}?, "target": column?}.
 service DatasetService {

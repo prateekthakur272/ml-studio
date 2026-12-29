@@ -2,7 +2,7 @@
 
 The pickle inside the archive is read by `pickle_reader`, never by `pickle` or
 `torch`. numpy is imported only when tensor values are asked for. See
-docs/architecture/formats.md.
+the limits in `format_support`.
 """
 
 import re
