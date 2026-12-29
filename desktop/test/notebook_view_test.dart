@@ -28,8 +28,10 @@ void main() {
   late FakeNotebookBackend backend;
   late MemoryNotebookSettings store;
   late NotebooksController notebooks;
+  var openedPackages = 0;
 
   setUp(() {
+    openedPackages = 0;
     root = Directory.systemTemp.createTempSync('mls-nbv');
     project = Project(
       id: 'p',
@@ -46,7 +48,6 @@ void main() {
     notebooks = NotebooksController(
       backend,
       LogStore(),
-      environmentFolder: p.join(root.path, 'env'),
       store: store,
       autosaveDelay: const Duration(milliseconds: 30),
     );
@@ -68,7 +69,13 @@ void main() {
     final controller = notebooks.open(project, path);
     await tester.runAsync(controller.load);
     await tester.pumpWidget(
-      withServices(FakeServices(), NotebookView(controller: controller)),
+      withServices(
+        FakeServices(),
+        NotebookView(
+          controller: controller,
+          onManagePackages: () => openedPackages++,
+        ),
+      ),
     );
     await tester.pump();
     return controller;
@@ -251,7 +258,12 @@ void main() {
       await tester.pumpAndSettle();
       expect(find.text('Python for notebooks'), findsOneWidget);
       expect(find.textContaining('No Python is set up'), findsOneWidget);
-      expect(find.byKey(const ValueKey('kernel-create')), findsOneWidget);
+      expect(find.textContaining('no Python environment yet'), findsOneWidget);
+      // The way forward is the package manager, which opens from here.
+      await tester.tap(find.byKey(const ValueKey('kernel-packages')));
+      await tester.pumpAndSettle();
+      expect(openedPackages, 1);
+      expect(find.text('Python for notebooks'), findsNothing);
     },
   );
 

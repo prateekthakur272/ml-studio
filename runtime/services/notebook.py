@@ -2,8 +2,11 @@
 
 The binder starts one of these processes for each notebook, so this process
 holds one kernel. The kernel is a separate process again, started with the
-Python the user chose, and it runs the notebook's code with the user's own
-rights: running a notebook runs code, which is why the app asks first.
+Python the user chose. It is confined by the project's policy
+(docs/architecture/sandbox.md): it may change only the project's folder, read
+only what the project allows besides its own Python, and reach the network
+only if the project says so. Running a notebook still runs code, which is why
+the app asks first.
 
 Kernels talk to this process over Unix sockets in a folder only this user can
 enter (loopback TCP on Windows).
@@ -26,6 +29,7 @@ from mlstudio.runtime.v1 import notebook_pb2_grpc as pb_grpc
 from adapters.base.errors import AdapterError
 from services.common import abort, adapt, dump
 from services.log import log
+from services.sandbox import confine, python_roots
 
 STARTUP_SECONDS = 60
 MAX_OUTPUT_BYTES = 8 * 1024 * 1024  # per run; beyond it output is dropped
@@ -75,6 +79,79 @@ def _environment(extra: dict[str, str], with_path: bool = False) -> dict[str, st
     return env
 
 
+class Policy:
+    """How a project confines its code: what it may read, change and reach."""
+
+    def __init__(self, network: bool, readable: list[Path], writable: list[Path]):
+        self.network = network
+        self.readable = readable
+        self.writable = writable
+
+    @property
+    def protected(self) -> list[Path]:
+        """The app's own files inside a writable project: its policy, the
+        notebooks it trusts, the project's database and Python environment.
+        Code that could change them could undo the sandbox for the next run."""
+        return [folder / ".mlstudio" for folder in self.writable]
+
+
+MAX_FOLDERS = 64
+
+
+def parse_policy(text: str, notebook_folder: str) -> Policy:
+    """The policy in `sandbox_json`; the notebook's own folder is writable when
+    the project names none. Folders are resolved, so links cannot widen them."""
+    try:
+        found = json.loads(text) if text else {}
+    except ValueError as error:
+        raise _problem("INVALID_REQUEST", "sandbox_json is not valid JSON.") from error
+    if not isinstance(found, dict) or not isinstance(found.get("network", False), bool):
+        raise _problem(
+            "INVALID_REQUEST", "sandbox_json must be an object with a true/false network."
+        )
+
+    def folders(key: str) -> list[Path]:
+        listed = found.get(key, [])
+        if (
+            not isinstance(listed, list)
+            or len(listed) > MAX_FOLDERS
+            or not all(
+                isinstance(f, str) and Path(f).is_absolute() and "\x00" not in f for f in listed
+            )
+        ):
+            raise _problem("INVALID_REQUEST", f"sandbox_json '{key}' must list absolute folders.")
+        return [Path(f).resolve() for f in listed if Path(f).exists()]
+
+    writable = folders("writable") or [Path(notebook_folder).resolve()]
+    return Policy(bool(found.get("network", False)), folders("readable"), writable)
+
+
+def kernel_environment(python: str, home: Path, extra: dict[str, str]) -> dict[str, str]:
+    """A kernel gets a small environment, not the whole of ours: a user's tokens
+    and keys must not reach code that was not written for them. Its home and
+    caches are in its own folder, so nothing is written elsewhere."""
+    env = {
+        "PATH": os.pathsep.join(
+            [str(Path(python).parent), "/usr/bin", "/bin", "/usr/sbin", "/sbin"]
+        ),
+        "LANG": os.environ.get("LANG", "en_US.UTF-8"),
+        "HOME": str(home),
+        "TMPDIR": str(home),
+        "IPYTHONDIR": str(home / "ipython"),
+        "JUPYTER_RUNTIME_DIR": str(home / "runtime"),
+        "MPLCONFIGDIR": str(home / "matplotlib"),
+        "XDG_CACHE_HOME": str(home / "cache"),
+        "XDG_CONFIG_HOME": str(home / "config"),
+        "XDG_DATA_HOME": str(home / "data"),
+        "PYTHONDONTWRITEBYTECODE": "1",
+    }
+    for name in ("TZ", "SYSTEMROOT", "LC_ALL", "LC_CTYPE"):
+        if name in os.environ:
+            env[name] = os.environ[name]
+    env.update(extra)
+    return env
+
+
 def parse_env(text: str) -> dict[str, str]:
     if not text:
         return {}
@@ -102,6 +179,8 @@ class Kernel:
         self.python_version = ""
         self.working_dir = ""
         self.env: dict[str, str] = {}
+        self.sandbox_text = ""
+        self.policy_text = ""
         self.state = "none"
         self.problem = ""
         self._folder: str | None = None
@@ -118,6 +197,7 @@ class Kernel:
             python=self.python,
             python_version=self.python_version,
             problem=self.problem,
+            sandbox=self.sandbox_text,
         )
 
     def _alive(self) -> bool:
@@ -126,7 +206,9 @@ class Kernel:
         except Exception:
             return False
 
-    def start(self, python: str, working_dir: str, env: dict[str, str]) -> None:
+    def start(
+        self, python: str, working_dir: str, env: dict[str, str], policy_text: str = ""
+    ) -> None:
         with self._lock:
             if self.manager is not None and self._alive():
                 return
@@ -134,9 +216,11 @@ class Kernel:
             version = check_python(python)
             self.python, self.python_version = python, version
             self.working_dir, self.env = working_dir, env
+            self.policy_text = policy_text
+            policy = parse_policy(policy_text, working_dir)
             self.state, self.problem = "starting", ""
             try:
-                self._launch()
+                self._launch(policy)
             except Exception as error:
                 self._teardown()
                 self.state = "dead"
@@ -144,27 +228,47 @@ class Kernel:
                 raise _problem("INTERNAL_ERROR", self.problem) from error
             self.state = "idle"
 
-    def _launch(self) -> None:
+    def _launch(self, policy: Policy) -> None:
         from jupyter_client.kernelspec import KernelSpec
         from jupyter_client.manager import KernelManager
 
         windows = sys.platform == "win32"
         # A short, private folder: Unix socket paths are limited to about 100 characters.
-        self._folder = tempfile.mkdtemp(prefix="mlk")
+        self._folder = str(Path(tempfile.mkdtemp(prefix="mlk")).resolve())
         manager = KernelManager(transport="tcp" if windows else "ipc")
         manager.connection_file = str(Path(self._folder) / "k.json")
         # The spec, not `kernel_cmd`, decides which Python runs: jupyter_client
         # ignores `kernel_cmd` and would use the runtime's own.
+        argv = [self.python, "-m", "ipykernel_launcher", "-f", "{connection_file}"]
+        cwd = self.working_dir if Path(self.working_dir).is_dir() else None
+        folder = Path(self._folder)
+        readable = [*python_roots(self.python), *policy.readable, *policy.writable]
+        if cwd:
+            readable.append(Path(cwd).resolve())
+        argv, confined = confine(
+            argv,
+            folder,
+            readable,
+            services=True,
+            writable=policy.writable,
+            network=policy.network,
+            local_sockets=True,
+            protected=policy.protected,
+        )
+        if confined:
+            self.sandbox_text = "confined, network allowed" if policy.network else "confined"
+        else:
+            self.sandbox_text = "none: this system cannot confine programs"
+            log("warning", "INVALID_REQUEST", "no sandbox here: the kernel runs unconfined")
         manager._kernel_spec = KernelSpec(
-            argv=[self.python, "-m", "ipykernel_launcher", "-f", "{connection_file}"],
+            argv=argv,
             display_name="Python",
             language="python",
             env={},
             metadata={},
             interrupt_mode="signal",
         )
-        cwd = self.working_dir if Path(self.working_dir).is_dir() else None
-        manager.start_kernel(cwd=cwd, env=_environment(self.env))
+        manager.start_kernel(cwd=cwd, env=kernel_environment(self.python, folder, self.env))
         client = manager.client()
         client.start_channels()
         try:
@@ -315,7 +419,7 @@ class Notebook(pb_grpc.NotebookServiceServicer):
         def start() -> pb.KernelInfo:
             kernel = self._kernel(request.path)
             folder = request.working_dir or str(Path(request.path).parent)
-            kernel.start(request.python, folder, parse_env(request.env_json))
+            kernel.start(request.python, folder, parse_env(request.env_json), request.sandbox_json)
             return kernel.info()
 
         return adapt(context, start)
@@ -353,6 +457,7 @@ class Notebook(pb_grpc.NotebookServiceServicer):
                     request.python or kernel.python,
                     folder,
                     parse_env(request.env_json) or kernel.env,
+                    request.sandbox_json or kernel.policy_text,
                 )
             return kernel.info()
 

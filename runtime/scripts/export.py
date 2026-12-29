@@ -84,14 +84,23 @@ def main() -> None:
 
         train.main(sys.argv[2:])
         return
+    if sys.argv[1:2] == ["load"]:
+        sys.path.insert(0, str(Path(__file__).resolve().parent))
+        import load_pickle
+
+        load_pickle.main(sys.argv[2:])
+        return
     parser = argparse.ArgumentParser()
     parser.add_argument("--input")
     parser.add_argument("--shape", help="comma-separated; needed by some models")
     parser.add_argument("--self-check", action="store_true", help="import everything and stop")
     args = parser.parse_args()
     if args.self_check:
+        import joblib  # noqa: F401
+        import load_pickle  # noqa: F401
         import onnx  # noqa: F401
         import onnxslim  # noqa: F401
+        import sklearn  # noqa: F401
         import torch  # noqa: F401
         import torchvision  # noqa: F401
         import train  # noqa: F401

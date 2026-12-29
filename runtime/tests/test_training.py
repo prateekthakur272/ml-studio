@@ -1,8 +1,10 @@
-"""Training through the task system, with the real converter environment."""
+"""Training through the task system, on a project's own Python (with torch)."""
 
 import json
+import sys
 import threading
 import time
+from pathlib import Path
 
 import numpy as np
 import pytest
@@ -10,11 +12,6 @@ from PIL import Image
 
 from adapters.evaluation import evaluate
 from services import conversion, tasks, training
-
-needs_converter = pytest.mark.skipif(
-    not (conversion.CONVERTER / ".venv").is_dir(),
-    reason="the converter environment is not set up (runtime/dev.py setup)",
-)
 
 
 def folder_dataset(root, per_class=24):
@@ -31,8 +28,9 @@ def folder_dataset(root, per_class=24):
     return str(root)
 
 
-def config(tmp_path, **changes):
+def config(tmp_path, project=None, **changes):
     base = {
+        "project": str(project or tmp_path / "project"),
         "dataset": folder_dataset(tmp_path / "data"),
         "dataset_options": json.dumps({"split": {"train": 0.7, "val": 0.3, "test": 0, "seed": 3}}),
         "run_dir": str(tmp_path / "runs" / "one"),
@@ -71,6 +69,7 @@ def events_of(task, kind):
         ({"name": "a/b"}, "name"),
         ({"augment": {"rotate": 3}}, "augment"),
         ({"weights": "x.pt"}, "weights"),
+        ({"project": "relative"}, "project"),
     ],
 )
 def test_bad_requests_are_refused_before_anything_starts(tmp_path, change, words):
@@ -94,10 +93,11 @@ def test_a_dataset_for_boxes_cannot_train_a_classifier(tmp_path):
     assert "classification" in json.loads(task.events[-1][2])["error"]
 
 
-@needs_converter
-def test_training_reports_metrics_and_yields_a_model_that_scores_well(tmp_path):
+def test_training_reports_metrics_and_yields_a_model_that_scores_well(tmp_path, torch_project):
     manager = tasks.TaskManager()
-    task = manager.start("t", training.TASK_TYPE, json.dumps(config(tmp_path)).encode())
+    task = manager.start(
+        "t", training.TASK_TYPE, json.dumps(config(tmp_path, torch_project)).encode()
+    )
     assert wait(task).status == "completed", task.events[-1]
     last = json.loads(task.events[-1][2])
     model = last["output"]
@@ -121,7 +121,7 @@ def test_training_reports_metrics_and_yields_a_model_that_scores_well(tmp_path):
                 "dataset": str(tmp_path / "data"),
                 "output": str(out),
                 "split": "val",
-                "dataset_options": config(tmp_path)["dataset_options"],
+                "dataset_options": config(tmp_path, torch_project)["dataset_options"],
             }
         ).read_text()
     )
@@ -129,10 +129,9 @@ def test_training_reports_metrics_and_yields_a_model_that_scores_well(tmp_path):
     assert result["model_classes"] == ["blue", "red"] or result["model_classes"] == ["red", "blue"]
 
 
-@needs_converter
-def test_cancelling_keeps_the_checkpoint_and_training_can_resume(tmp_path):
+def test_cancelling_keeps_the_checkpoint_and_training_can_resume(tmp_path, torch_project):
     manager = tasks.TaskManager()
-    settings = config(tmp_path, epochs=40)
+    settings = config(tmp_path, torch_project, epochs=40)
     task = manager.start("a", training.TASK_TYPE, json.dumps(settings).encode())
     start = time.monotonic()
     while not events_of(task, "metrics") and time.monotonic() - start < 120:
@@ -157,9 +156,30 @@ def test_cancel_stops_a_run_that_is_still_preparing(tmp_path, monkeypatch):
         time.sleep(5)
         raise conversion.ConversionError("not here")
 
-    monkeypatch.setattr(conversion, "converter", slow)
+    monkeypatch.setattr(conversion, "project_interpreter", slow)
     manager = tasks.TaskManager()
     task = manager.start("c", training.TASK_TYPE, json.dumps(config(tmp_path)).encode())
     assert started.wait(30)
     manager.cancel("c")
     assert wait(task, 30).status in ("failed", "cancelled")
+
+
+def test_a_project_without_an_environment_is_told_to_make_one(tmp_path):
+    manager = tasks.TaskManager()
+    config_ = config(tmp_path, tmp_path / "bare-project")
+    task = manager.start("n", training.TASK_TYPE, json.dumps(config_).encode())
+    assert wait(task, 60).status == "failed"
+    assert "no Python environment yet" in json.loads(task.events[-1][2])["error"]
+
+
+def test_a_project_missing_torch_is_told_which_packages_to_add(tmp_path, monkeypatch):
+    monkeypatch.setattr(
+        conversion,
+        "project_python",
+        lambda project: Path(sys.executable),  # a Python that has no torch
+    )
+    manager = tasks.TaskManager()
+    task = manager.start("m", training.TASK_TYPE, json.dumps(config(tmp_path)).encode())
+    assert wait(task, 60).status == "failed"
+    error = json.loads(task.events[-1][2])["error"]
+    assert "missing" in error and "torch" in error and "Python packages" in error

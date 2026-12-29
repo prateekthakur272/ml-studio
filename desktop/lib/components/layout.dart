@@ -332,9 +332,12 @@ class ModalScaffold extends StatelessWidget {
                       horizontal: 16,
                       vertical: 12,
                     ),
-                    child: Row(
-                      mainAxisAlignment: MainAxisAlignment.end,
+                    // Wraps rather than overflows when there are many buttons.
+                    child: Wrap(
+                      alignment: WrapAlignment.end,
+                      crossAxisAlignment: WrapCrossAlignment.center,
                       spacing: 8,
+                      runSpacing: 8,
                       children: actions,
                     ),
                   ),

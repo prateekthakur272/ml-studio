@@ -206,6 +206,9 @@ class ProjectView extends StatefulWidget {
     this.onNewEvaluation,
     this.onNewTraining,
     this.onNewNotebook,
+    this.onRename,
+    this.onOpenPackages,
+    this.sandbox,
     this.onTryModel,
   });
 
@@ -224,6 +227,15 @@ class ProjectView extends StatefulWidget {
   final VoidCallback? onNewEvaluation;
   final VoidCallback? onNewTraining;
   final VoidCallback? onNewNotebook;
+
+  /// Opens the project's package manager; no button when null.
+  final VoidCallback? onOpenPackages;
+
+  /// The project's sandbox settings, shown in its settings when given.
+  final Widget? sandbox;
+
+  /// Asks for a new name for the project; no pencil when null.
+  final VoidCallback? onRename;
 
   /// Opens a model in the playground, for the guide's "try it" step.
   final VoidCallback? onTryModel;
@@ -389,11 +401,29 @@ class _ProjectViewState extends State<ProjectView> {
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    T(
-                      project.name,
-                      size: 19,
-                      weight: FontWeight.w700,
-                      color: p.text,
+                    Row(
+                      children: [
+                        Flexible(
+                          child: T(
+                            project.name,
+                            size: 19,
+                            weight: FontWeight.w700,
+                            color: p.text,
+                          ),
+                        ),
+                        if (widget.onRename != null)
+                          Padding(
+                            padding: const EdgeInsets.only(left: 4),
+                            child: IconBtn(
+                              key: const ValueKey('rename-project'),
+                              tooltip: 'Rename the project',
+                              icon: Icons.drive_file_rename_outline_rounded,
+                              size: 24,
+                              iconSize: 14,
+                              onClick: widget.onRename,
+                            ),
+                          ),
+                      ],
                     ),
                     const SizedBox(height: 3),
                     Row(
@@ -487,6 +517,14 @@ class _ProjectViewState extends State<ProjectView> {
                 outlined: true,
                 onClick: widget.onAddDataset,
               ),
+              if (widget.onOpenPackages != null)
+                Btn(
+                  key: const ValueKey('overview-packages'),
+                  icon: Icons.inventory_2_outlined,
+                  label: 'Python packages',
+                  outlined: true,
+                  onClick: widget.onOpenPackages,
+                ),
               if (widget.onNewNotebook != null)
                 Btn(
                   key: const ValueKey('overview-notebook'),
@@ -575,6 +613,10 @@ class _ProjectViewState extends State<ProjectView> {
               padding: const EdgeInsets.fromLTRB(2, 0, 2, 2),
               child: _configSection(context, framed: false),
             ),
+            if (widget.sandbox case final sandbox?) ...[
+              Divider(height: 1, color: p.border),
+              sandbox,
+            ],
             Divider(height: 1, color: p.border),
             Padding(
               padding: const EdgeInsets.all(16),

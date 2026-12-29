@@ -18,6 +18,7 @@ import 'package:ml_studio_desktop/features/datasets/dataset_backend.dart';
 import 'package:ml_studio_desktop/features/datasets/datasets_controller.dart';
 import 'package:ml_studio_desktop/features/evaluations/evaluation_backend.dart';
 import 'package:ml_studio_desktop/features/evaluations/evaluations_controller.dart';
+import 'package:ml_studio_desktop/features/projects/project_explorer.dart';
 import 'package:ml_studio_desktop/features/training/training_backend.dart';
 import 'package:ml_studio_desktop/features/training/training_controller.dart';
 import 'package:ml_studio_desktop/features/models/models_controller.dart';
@@ -535,7 +536,15 @@ void main() {
 
     // Right-click menus of the side pane.
     Future<void> menuShot(String row, String name) async {
-      await tester.tap(find.text(row).first, buttons: kSecondaryButton);
+      await tester.tap(
+        find
+            .descendant(
+              of: find.byType(ProjectExplorer),
+              matching: find.text(row),
+            )
+            .first,
+        buttons: kSecondaryButton,
+      );
       await tester.pump(const Duration(milliseconds: 500));
       await shot(name);
       await tester.sendKeyEvent(LogicalKeyboardKey.escape);

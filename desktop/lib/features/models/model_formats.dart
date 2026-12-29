@@ -95,7 +95,8 @@ List<XTypeGroup> pickerTypeGroups(List<String> supportedFormats) {
   ];
 }
 
-const neverRunsCode = 'ML Studio never runs code from model files.';
+const neverRunsCode =
+    'ML Studio does not run code from model files on its own.';
 
 class Refusal {
   const Refusal(this.code, this.title, this.message);
@@ -104,14 +105,6 @@ class Refusal {
   final String title;
   final String message;
 }
-
-const _pickle = Refusal(
-  ErrorCode.unsafeFormatRequiresConsent,
-  'Executable serialisation is never loaded',
-  'Python pickle files can run code when they are opened, so ML Studio never '
-      'loads them. Export the weights to SafeTensors, or the model to ONNX, '
-      'and import that instead.',
-);
 
 Refusal _later(String what, String advice) => Refusal(
   ErrorCode.unsupportedFormat,
@@ -129,13 +122,8 @@ Refusal? refusalFor(String path) {
     );
   }
   return switch (_extension(path)) {
-    'pkl' || 'pickle' || 'joblib' => _pickle,
     'pb' => _later(
       'TensorFlow SavedModel or frozen graph',
-      'Convert the model to TensorFlow Lite or ONNX.',
-    ),
-    'h5' || 'hdf5' || 'keras' => _later(
-      'Keras (HDF5 and .keras)',
       'Convert the model to TensorFlow Lite or ONNX.',
     ),
     'mlmodel' || 'mlpackage' => _later('Core ML', 'Export the model to ONNX.'),

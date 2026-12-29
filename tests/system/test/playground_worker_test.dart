@@ -24,6 +24,7 @@ void main() {
     png = _solidPng(64, 48, 200, 30, 60);
     manager = WorkerManager(config);
     await manager.start();
+    manager.project = await systemProject();
     expect(manager.state, WorkerState.ready, reason: manager.error?.details);
   });
   tearDownAll(() => manager.dispose());

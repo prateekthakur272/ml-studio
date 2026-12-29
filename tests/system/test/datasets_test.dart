@@ -25,6 +25,7 @@ void main() {
     final worker = WorkerManager(systemRuntime());
     addTearDown(worker.dispose);
     await worker.start();
+    worker.project = await systemProject();
     final client = worker.client!;
 
     final found = await client.describeDataset(root.path);

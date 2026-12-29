@@ -51,9 +51,6 @@ def test_content_wins_over_extension(tmp_path, source, name, format_id):
 @pytest.mark.parametrize(
     ("name", "words"),
     [
-        ("m.pkl", "executable serialisation"),
-        ("m.pickle", "executable serialisation"),
-        ("m.joblib", "executable serialisation"),
         ("m.mlmodel", "Core ML"),
         ("m.xml", "OpenVINO"),
         ("m.engine", "TensorRT"),
@@ -64,6 +61,16 @@ def test_content_wins_over_extension(tmp_path, source, name, format_id):
 def test_refused_by_name(tmp_path, name, words):
     path = write(tmp_path, name, b"content")
     coded(lambda: registry.detect(path), "UNSUPPORTED_FORMAT", words)
+
+
+@pytest.mark.parametrize("name", ["m.pkl", "m.pickle", "m.joblib"])
+def test_pickles_can_be_loaded_in_a_sandbox_after_consent(tmp_path, name):
+    path = write(tmp_path, name, b"content")
+    coded(
+        lambda: registry.detect(path),
+        "UNSAFE_FORMAT_REQUIRES_CONSENT",
+        "inside a sandbox",
+    )
 
 
 def test_refused_folders_and_content(tmp_path):
@@ -77,7 +84,7 @@ def test_refused_folders_and_content(tmp_path):
     plain = write(tmp_path, "what.xyz", b"hello world")
     coded(lambda: registry.detect(plain), "UNSUPPORTED_FORMAT", "not a recognised")
     pickled = write(tmp_path, "what.dat", b"\x80\x04}q\x00.")
-    coded(lambda: registry.detect(pickled), "UNSUPPORTED_FORMAT")
+    coded(lambda: registry.detect(pickled), "UNSAFE_FORMAT_REQUIRES_CONSENT")
     hdf = write(tmp_path, "what.weights", b"\x89HDF\r\n\x1a\n" + bytes(20))
     found = registry.detect(hdf)  # HDF5 magic: the Keras/HDF5 adapter, which then finds it broken
     assert found.id == "keras"

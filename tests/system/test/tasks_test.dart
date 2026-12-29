@@ -19,6 +19,7 @@ void main() {
     repository = MemoryTasks();
     controller = TasksController(repository, worker, quietLog());
     await worker.start();
+    worker.project = await systemProject();
     expect(worker.state, WorkerState.ready, reason: worker.error?.details);
   });
   tearDown(() async {

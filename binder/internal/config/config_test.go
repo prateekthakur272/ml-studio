@@ -48,7 +48,7 @@ func TestRejectsBadManifests(t *testing.T) {
 		"interfaces":        strings.Replace(valid, `interfaces = ["p.A"]`, "", 1),
 		"singleton":         strings.Replace(valid, `"singleton"`, `"many"`, 1),
 		"key_field":         strings.Replace(valid, `"singleton"`, `"per_key"`, 1),
-		"need instances":    valid + "key_field = 2\n",
+		"needs instances":   valid + "key_field = 2\n",
 		"idle_timeout":      strings.Replace(valid, `"singleton"`, `"per_key"`, 1) + "key_field = 2\nidle_timeout = \"x\"\n",
 		"already belongs":   valid + "[services.b]\ncommand=[\"b\"]\ninterfaces=[\"p.A\"]\ninstances=\"singleton\"\n",
 		"positive duration": valid + "start_timeout = \"soon\"\n",

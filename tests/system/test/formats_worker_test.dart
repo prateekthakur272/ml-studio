@@ -21,6 +21,7 @@ void main() {
   setUpAll(() async {
     manager = WorkerManager(config);
     await manager.start();
+    manager.project = await systemProject();
     expect(manager.state, WorkerState.ready, reason: manager.error?.details);
   });
   tearDownAll(() => manager.dispose());

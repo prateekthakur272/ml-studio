@@ -45,7 +45,8 @@ _SUPPORTED_TEXT = "ONNX, SafeTensors, PyTorch, TensorFlow Lite, GGUF, Keras/HDF5
 
 _PICKLE = (
     "Pickle files run code when they are loaded (executable serialisation), so they are "
-    "never opened. Export the weights to SafeTensors or ONNX instead."
+    "not opened directly. They can be loaded inside a sandbox, after you confirm, and "
+    "kept as SafeTensors."
 )
 _KERAS = "HDF5 support is not installed in the worker."
 _COREML = "Core ML models are not supported."
@@ -73,6 +74,13 @@ _loaded: dict[str, Any] = {}  # format id -> adapter, or None when it failed to 
 class Detection:
     adapter: Any
     note: str | None = None
+
+
+def _refusal(extension: str) -> AdapterError:
+    """Pickles can be loaded in a sandbox, with consent; the rest cannot be read."""
+    message = _REFUSED[extension]
+    code = "UNSAFE_FORMAT_REQUIRES_CONSENT" if message is _PICKLE else "UNSUPPORTED_FORMAT"
+    return AdapterError(code, message)
 
 
 def reset() -> None:
@@ -162,12 +170,12 @@ def resolve(path: str) -> Detection:
         if (file / "saved_model.pb").is_file() or (file / "saved_model.pbtxt").is_file():
             raise AdapterError("UNSUPPORTED_FORMAT", _SAVEDMODEL)
         if extension in _REFUSED:
-            raise AdapterError("UNSUPPORTED_FORMAT", _REFUSED[extension])
+            raise _refusal(extension)
         raise AdapterError("UNSUPPORTED_FORMAT", "Choose a model file, not a folder.")
     if not file.is_file():
         raise fs.not_found()
     if extension in _REFUSED:
-        raise AdapterError("UNSUPPORTED_FORMAT", _REFUSED[extension])
+        raise _refusal(extension)
 
     claimed = _EXTENSIONS.get(extension)
     if claimed is not None:
@@ -206,7 +214,7 @@ def _unrecognised(file: Path, extension: str, claimed: str | None) -> Detection:
     if head.startswith(b"\x89HDF\r\n\x1a\n"):
         raise AdapterError("UNSUPPORTED_FORMAT", _KERAS)
     if len(head) > 1 and head[0] == 0x80 and 2 <= head[1] <= 5:
-        raise AdapterError("UNSUPPORTED_FORMAT", _PICKLE)
+        raise AdapterError("UNSAFE_FORMAT_REQUIRES_CONSENT", _PICKLE)
     raise AdapterError(
         "UNSUPPORTED_FORMAT",
         f"This file is not a recognised model format. Supported: {_SUPPORTED_TEXT}.",

@@ -1,22 +1,26 @@
 import 'package:file_selector/file_selector.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:ml_studio_domain/ml_studio_domain.dart';
+import 'package:ml_studio_ipc/ml_studio_ipc.dart' show KernelState;
 
 import '../../components/buttons.dart';
 import '../../components/layout.dart';
 import '../../components/text.dart';
+import '../../core/persistence/project_env.dart';
+import '../../core/persistence/project_sandbox.dart';
 import '../../theme/theme.dart';
 import '../playground/playground_widgets.dart';
 import 'notebook_controller.dart';
 import 'notebooks_controller.dart';
 
-/// Which Python runs the notebooks of this project, and how to get one.
+/// Which Python runs this project's notebooks, and how they are confined.
 class KernelDialog extends StatefulWidget {
   const KernelDialog({
     super.key,
     required this.notebooks,
     required this.project,
     this.notebook,
+    this.onManagePackages,
   });
 
   final NotebooksController notebooks;
@@ -25,24 +29,126 @@ class KernelDialog extends StatefulWidget {
   /// The notebook whose kernel can be shut down from here.
   final NotebookController? notebook;
 
+  /// Opens the project's package manager, where its environment is made and
+  /// changed. No button when null.
+  final VoidCallback? onManagePackages;
+
   @override
   State<KernelDialog> createState() => _KernelDialogState();
 }
 
 class _KernelDialogState extends State<KernelDialog> {
   late String _path = widget.notebooks.chosenPython(widget.project) ?? '';
-  final _extra = <String>{};
 
   NotebooksController get _n => widget.notebooks;
 
-  Future<void> _create() async {
-    final python = await _n.createEnvironment(_extra.toList());
-    if (python != null && mounted) {
-      // The project uses what was just made, unless it chose something else.
-      if (_path.isEmpty) _n.setPython(widget.project, null);
-      setState(() {});
-      widget.notebook?.refreshKernel();
-    }
+  /// How this project's code is confined, and the network switch.
+  Widget _sandbox(BuildContext context, KernelState? kernel) {
+    final p = context.pal;
+    final policy = _n.sandboxOf(widget.project);
+    final unconfined = kernel != null && kernel.running && !kernel.confined;
+    return Container(
+      padding: const EdgeInsets.all(10),
+      decoration: BoxDecoration(
+        color: p.field,
+        borderRadius: BorderRadius.circular(8),
+        border: Border.all(color: p.border),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Row(
+            children: [
+              Icon(
+                unconfined ? Icons.gpp_maybe_outlined : Icons.shield_outlined,
+                size: 15,
+                color: unconfined ? p.warn : p.accent,
+              ),
+              const SizedBox(width: 7),
+              Expanded(
+                child: T(
+                  unconfined
+                      ? 'Not sandboxed: ${kernel.sandbox.replaceFirst('none: ', '')}.'
+                      : 'Sandboxed by this project: it can change only the '
+                            'project’s folder and read only what the project '
+                            'allows.',
+                  size: 12,
+                  maxLines: 3,
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: 6),
+          CheckRow(
+            key: const ValueKey('kernel-network'),
+            label:
+                'Allow network access for this project (applies to every '
+                'notebook in it)',
+            value: policy.network,
+            onChanged: (v) => _n.setSandbox(
+              widget.project,
+              ProjectSandbox(network: v, readable: policy.readable),
+            ),
+          ),
+          T(
+            'The folders it may read are in the project’s settings.',
+            size: 11,
+            color: p.muted,
+          ),
+        ],
+      ),
+    );
+  }
+
+  /// This project's own environment, made and changed in the package manager.
+  Widget _environment(BuildContext context) {
+    final p = context.pal;
+    final has = ProjectEnv.exists(widget.project.rootPath);
+    return Container(
+      padding: const EdgeInsets.all(10),
+      decoration: BoxDecoration(
+        color: p.field,
+        borderRadius: BorderRadius.circular(8),
+        border: Border.all(color: p.border),
+      ),
+      child: Row(
+        children: [
+          Icon(
+            has
+                ? Icons.check_circle_outline_rounded
+                : Icons.inventory_2_outlined,
+            size: 16,
+            color: has ? p.ok : p.muted,
+          ),
+          const SizedBox(width: 8),
+          Expanded(
+            child: T(
+              has
+                  ? 'This project has its own Python environment. Its '
+                        'packages belong to this project alone.'
+                  : 'This project has no Python environment yet. Make one in '
+                        'the package manager: a private Python and the '
+                        'packages you choose, for this project only.',
+              size: 12,
+              maxLines: 4,
+            ),
+          ),
+          if (widget.onManagePackages != null) ...[
+            const SizedBox(width: 8),
+            Btn(
+              key: const ValueKey('kernel-packages'),
+              label: has ? 'Packages…' : 'Create it…',
+              primary: !has,
+              outlined: has,
+              onClick: () {
+                Navigator.pop(context);
+                widget.onManagePackages!();
+              },
+            ),
+          ],
+        ],
+      ),
+    );
   }
 
   @override
@@ -51,7 +157,6 @@ class _KernelDialogState extends State<KernelDialog> {
     return ListenableBuilder(
       listenable: _n,
       builder: (context, _) {
-        final creating = _n.envStatus == 'creating';
         final using = _n.pythonFor(widget.project);
         final kernel = widget.notebook?.kernel;
         return ModalScaffold(
@@ -63,7 +168,7 @@ class _KernelDialogState extends State<KernelDialog> {
               key: const ValueKey('kernel-close'),
               label: 'Done',
               primary: true,
-              onClick: creating ? null : () => Navigator.pop(context),
+              onClick: () => Navigator.pop(context),
             ),
           ],
           child: SingleChildScrollView(
@@ -72,15 +177,20 @@ class _KernelDialogState extends State<KernelDialog> {
               children: [
                 NoteBox(
                   using == null
-                      ? 'No Python is set up for notebooks yet. Make one below, '
-                            'or choose a Python you already have.'
+                      ? 'No Python is set up for this project yet. Make an '
+                            'environment for it below, or choose a Python you '
+                            'already have.'
                       : 'Cells run on $using'
                             '${kernel != null && kernel.pythonVersion.isNotEmpty ? ' (Python ${kernel.pythonVersion})' : ''}.',
                   kind: using == null ? NoteKind.warning : NoteKind.info,
                 ),
                 const SizedBox(height: 10),
+                _sandbox(context, kernel),
+                const SizedBox(height: 10),
+                _environment(context),
+                const SizedBox(height: 14),
                 const T(
-                  'Use a Python you have',
+                  'Or use a Python you have',
                   size: 12.5,
                   weight: FontWeight.w600,
                 ),
@@ -121,107 +231,14 @@ class _KernelDialogState extends State<KernelDialog> {
                 ),
                 const SizedBox(height: 4),
                 T(
-                  'It needs ipykernel (pip install ipykernel). The kernel '
-                  'restarts when you change it.',
-                  size: 11.5,
-                  color: p.muted,
-                  maxLines: 2,
-                ),
-                const SizedBox(height: 16),
-                const T(
-                  'Or make an environment for notebooks',
-                  size: 12.5,
-                  weight: FontWeight.w600,
-                ),
-                const SizedBox(height: 4),
-                T(
-                  'A private Python with numpy, pandas, matplotlib, Pillow, '
-                  'onnxruntime and ipykernel, made with uv in the app’s own '
-                  'folder. This downloads packages from the internet.',
+                  'A Python you choose is used instead of the project’s own '
+                  'environment. It needs ipykernel (pip install ipykernel). '
+                  'The kernel restarts when you change it. Clear the box and '
+                  'press “Use it” to go back.',
                   size: 11.5,
                   color: p.muted,
                   maxLines: 4,
                 ),
-                const SizedBox(height: 8),
-                Wrap(
-                  spacing: 14,
-                  children: [
-                    for (final (name, label) in optionalPackages)
-                      SizedBox(
-                        width: 170,
-                        child: CheckRow(
-                          label: label,
-                          value: _extra.contains(name),
-                          onChanged: creating
-                              ? null
-                              : (v) => setState(
-                                  () => v
-                                      ? _extra.add(name)
-                                      : _extra.remove(name),
-                                ),
-                        ),
-                      ),
-                  ],
-                ),
-                Row(
-                  children: [
-                    Btn(
-                      key: const ValueKey('kernel-create'),
-                      label: _n.defaultEnvironmentExists
-                          ? 'Update the environment'
-                          : 'Create the environment',
-                      primary: !_n.defaultEnvironmentExists,
-                      outlined: _n.defaultEnvironmentExists,
-                      onClick: creating || !_n.backend.ready ? null : _create,
-                    ),
-                    if (creating) ...[
-                      const SizedBox(width: 8),
-                      Btn(
-                        label: 'Cancel',
-                        outlined: true,
-                        onClick: _n.cancelEnvironment,
-                      ),
-                    ],
-                  ],
-                ),
-                if (creating) ...[
-                  const SizedBox(height: 10),
-                  LinearProgressIndicator(
-                    value: _n.envProgress > 0 ? _n.envProgress : null,
-                    minHeight: 4,
-                    backgroundColor: p.border,
-                    color: p.accent,
-                  ),
-                ],
-                if (_n.envError case final error?) ...[
-                  const SizedBox(height: 8),
-                  NoteBox(error, kind: NoteKind.warning),
-                ],
-                if (_n.envStatus == 'done')
-                  const NoteBox('The environment is ready.'),
-                if (_n.envLog.isNotEmpty)
-                  Padding(
-                    padding: const EdgeInsets.only(top: 8),
-                    child: Container(
-                      constraints: const BoxConstraints(maxHeight: 110),
-                      padding: const EdgeInsets.all(8),
-                      decoration: BoxDecoration(
-                        color: p.field,
-                        borderRadius: BorderRadius.circular(6),
-                        border: Border.all(color: p.border),
-                      ),
-                      child: SingleChildScrollView(
-                        reverse: true,
-                        child: MonoText(
-                          _n.envLog.join('\n'),
-                          size: 11,
-                          color: p.muted,
-                          maxLines: null,
-                          softWrap: true,
-                        ),
-                      ),
-                    ),
-                  ),
                 if (widget.notebook != null &&
                     kernel != null &&
                     kernel.running) ...[

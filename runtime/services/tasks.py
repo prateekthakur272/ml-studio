@@ -7,7 +7,7 @@ from collections.abc import Callable, Iterator
 
 from adapters import evaluation
 from adapters.base.errors import AdapterError
-from services import conversion, notebook_env, training
+from services import conversion, pickle_loader, project_env, training
 from services.log import log
 
 SELF_TEST = "diagnostics.self_test"
@@ -79,13 +79,13 @@ def _self_test(config: dict) -> Callable[[Task], None]:
 
 def _conversion(config: dict) -> Callable[[Task], None]:
     try:
-        source, output_dir, shape = conversion.request(config)
+        source, output_dir, shape, project = conversion.request(config)
     except ValueError as error:
         raise TaskError("invalid", str(error)) from error
 
     def run(task: Task) -> None:
         try:
-            output = conversion.convert(source, output_dir, task.cancel_requested, shape)
+            output = conversion.convert(source, output_dir, task.cancel_requested, shape, project)
         except conversion.ConversionError as error:
             log("warning", "INVALID_REQUEST", "conversion failed", task.task_id)
             task.set_status("failed", error=str(error))
@@ -140,29 +140,60 @@ def _training(config: dict) -> Callable[[Task], None]:
     return run
 
 
-def _notebook_env(config: dict) -> Callable[[Task], None]:
+def _pickle_load(config: dict) -> Callable[[Task], None]:
     try:
-        checked = notebook_env.request(config)
+        source, output_dir, project = pickle_loader.request(config)
     except ValueError as error:
         raise TaskError("invalid", str(error)) from error
 
     def run(task: Task) -> None:
         try:
-            python = notebook_env.create(checked, task)
-        except notebook_env.SetupError as error:
-            log("warning", "INVALID_REQUEST", "environment failed", task.task_id)
+            output = pickle_loader.load(source, output_dir, task.cancel_requested, project)
+        except pickle_loader.LoadError as error:
+            log("warning", "INVALID_REQUEST", "loading a pickled file failed", task.task_id)
             task.set_status("failed", error=str(error))
             return
-        if python is None:
+        if output is None:
             task.set_status("cancelled")
         else:
-            task.set_status("completed", output=str(python))
+            task.set_status("completed", output=str(output))
 
     return run
 
 
+def _project_env(task_type: str) -> Callable[[dict], Callable[[Task], None]]:
+    def factory(config: dict) -> Callable[[Task], None]:
+        try:
+            checked = project_env.request(task_type, config)
+        except ValueError as error:
+            raise TaskError("invalid", str(error)) from error
+
+        def run(task: Task) -> None:
+            try:
+                if task_type == project_env.LIST:
+                    project_env.run_list(checked, task)
+                elif task_type == project_env.SEARCH:
+                    results, note = project_env.search(checked["query"])
+                    task.result.update(results=results, note=note)
+                else:
+                    project_env.run_change(task_type, checked, task)
+            except project_env.SetupError as error:
+                log("warning", "INVALID_REQUEST", f"{task_type} failed", task.task_id)
+                task.set_status("failed", error=str(error))
+                return
+            except InterruptedError:
+                task.set_status("cancelled")
+                return
+            task.set_status("completed", **task.result)
+
+        return run
+
+    return factory
+
+
 TASK_TYPES = {
-    notebook_env.TASK_TYPE: _notebook_env,
+    **{kind: _project_env(kind) for kind in project_env.TYPES},
+    pickle_loader.TASK_TYPE: _pickle_load,
     training.TASK_TYPE: _training,
     SELF_TEST: _self_test,
     conversion.TASK_TYPE: _conversion,

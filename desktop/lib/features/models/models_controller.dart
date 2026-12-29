@@ -88,6 +88,7 @@ class ModelsController extends ChangeNotifier {
   Future<String> convertToOnnx(
     String source,
     String outputDir, {
+    required String project,
     List<int>? inputShape,
     Future<void>? cancelWhen,
   }) async {
@@ -96,7 +97,29 @@ class ModelsController extends ChangeNotifier {
       return await backend.convertToOnnx(
         source,
         outputDir,
+        project: project,
         inputShape: inputShape,
+        cancelWhen: cancelWhen,
+      );
+    } on AppError catch (failure) {
+      _logFailure(failure);
+      rethrow;
+    }
+  }
+
+  /// See [ModelBackend.loadPickled]. Needs the user's consent.
+  Future<String> loadPickled(
+    String source,
+    String outputDir, {
+    required String project,
+    Future<void>? cancelWhen,
+  }) async {
+    _log.record('info', 'models', 'SANDBOX_LOAD_STARTED', p.basename(source));
+    try {
+      return await backend.loadPickled(
+        source,
+        outputDir,
+        project: project,
         cancelWhen: cancelWhen,
       );
     } on AppError catch (failure) {
@@ -199,6 +222,38 @@ class ModelsController extends ChangeNotifier {
       target = File(p.join(directory.path, '$stem-$i$extension'));
     }
     return File(source).copy(target.path);
+  }
+
+  /// What is wrong with [name] as the name of a model, or null.
+  static String? nameProblem(String name) {
+    final text = name.trim();
+    if (text.isEmpty) return 'Give the model a name.';
+    if (text.length > 120) return 'That name is too long.';
+    if (RegExp(r'[\x00-\x1f]').hasMatch(text)) {
+      return 'A name cannot contain control characters.';
+    }
+    return null;
+  }
+
+  /// Changes the name a model is shown under, here and in the explorer. The
+  /// file keeps its name, wherever it is. Returns what is wrong with the name,
+  /// or null when it worked.
+  Future<String?> rename(
+    String projectId,
+    String artifactId,
+    String name,
+  ) async {
+    final problem = nameProblem(name);
+    if (problem != null) return problem;
+    try {
+      await _repository.rename(projectId, artifactId, name.trim());
+      _byProject[projectId] = await _repository.list(projectId);
+      _log.record('info', 'models', 'MODEL_RENAMED', name.trim());
+      notifyListeners();
+      return null;
+    } on Object {
+      return 'The model could not be renamed.';
+    }
   }
 
   Future<bool> remove(String projectId, String artifactId) => _run(() async {

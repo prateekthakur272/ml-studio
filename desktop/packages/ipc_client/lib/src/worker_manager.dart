@@ -46,6 +46,15 @@ class WorkerManager {
   Stream<WorkerState> get changes => _changes.stream;
 
   /// Non-null only while [state] is ready.
+  String? _project;
+
+  /// The project in front: its Python runs the services the user is using.
+  String? get project => _project;
+  set project(String? root) {
+    _project = root;
+    _client?.project = root;
+  }
+
   RuntimeClient? get client => _state == WorkerState.ready ? _client : null;
 
   /// Failures are reported through [state] and [error], not thrown.
@@ -212,7 +221,7 @@ class WorkerManager {
         credentials: ChannelCredentials.insecure(authority: 'localhost'),
       ),
     );
-    final client = RuntimeClient(channel, token);
+    final client = RuntimeClient(channel, token)..project = _project;
     _client = client;
     _info = await client.describe();
     if (!identical(_process, process)) {

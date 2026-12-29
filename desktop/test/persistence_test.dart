@@ -1,3 +1,4 @@
+import 'dart:convert';
 import 'dart:io';
 
 import 'package:flutter_test/flutter_test.dart';
@@ -223,6 +224,78 @@ void main() {
       await databases.close();
     },
   );
+
+  test('a project is renamed in the database and in its own file', () async {
+    final repository = SqliteProjectRepository(db);
+    final created = await repository.create(
+      name: 'Vision',
+      rootPath: directory.path,
+    );
+    final renamed = await repository.rename(created.id, '  Pets  ');
+    expect(renamed.name, 'Pets');
+    expect(renamed.rootPath, created.rootPath); // the folder keeps its name
+    expect((await repository.list()).single.name, 'Pets');
+    final manifest = jsonDecode(
+      File(ProjectFolder.manifestPath(created.rootPath)).readAsStringSync(),
+    ) as Map<String, dynamic>;
+    expect(manifest['name'], 'Pets');
+    expect(manifest['id'], created.id); // the rest is as it was
+    expect(manifest['paths'], isNotNull);
+
+    // Opening the folder again, from the file, keeps the new name.
+    await repository.delete(created.id);
+    expect((await repository.register(created.rootPath)).name, 'Pets');
+
+    for (final bad in ['', '   ', 'x' * 121]) {
+      await expectLater(
+        repository.rename((await repository.list()).single.id, bad),
+        throwsA(isA<AppError>()),
+        reason: '"$bad"',
+      );
+    }
+    await expectLater(
+      repository.rename('missing', 'Name'),
+      throwsA(isA<AppError>()),
+    );
+  });
+
+  test('a model keeps its file and takes a new name', () async {
+    final project = await SqliteProjectRepository(db)
+        .create(name: 'M', rootPath: directory.path);
+    final databases = ProjectDatabases(db);
+    final artifacts = SqliteArtifactRepository(databases);
+    final model = File('${directory.path}/net.onnx')..writeAsBytesSync([1]);
+    await artifacts.add(
+      Artifact(
+        id: 'a1',
+        projectId: project.id,
+        displayName: 'net.onnx',
+        uri: model.uri.toString(),
+        format: 'onnx',
+        artifactKind: 'complete',
+        sizeBytes: 1,
+        createdAt: DateTime.utc(2026),
+        availabilityStatus: 'available',
+      ),
+      ModelRecord(
+        id: 'm1',
+        projectId: project.id,
+        artifactId: 'a1',
+        name: 'net',
+        supportLevel: 'full',
+        warnings: const [],
+        nodeCount: 3,
+        createdAt: DateTime.utc(2026),
+      ),
+    );
+    await artifacts.rename(project.id, 'a1', 'Pets classifier v2');
+    final (found, record) = (await artifacts.list(project.id)).single;
+    expect(found.displayName, 'Pets classifier v2');
+    expect(found.uri, model.uri.toString());
+    expect(record.nodeCount, 3);
+    expect(model.existsSync(), isTrue);
+    await databases.close();
+  });
 
   test('training runs are kept in the project and survive reopening', () async {
     final project = await SqliteProjectRepository(db)

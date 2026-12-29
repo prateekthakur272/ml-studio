@@ -44,6 +44,7 @@ void main() {
     final worker = WorkerManager(systemRuntime());
     addTearDown(worker.dispose);
     await worker.start();
+    worker.project = await systemProject();
     final client = worker.client!;
 
     final state = await client.startKernel(a, python: _python);
@@ -85,6 +86,7 @@ void main() {
       final worker = WorkerManager(systemRuntime());
       addTearDown(worker.dispose);
       await worker.start();
+      worker.project = await systemProject();
       final client = worker.client!;
       await client.startKernel(nb, python: _python);
 
@@ -108,6 +110,7 @@ void main() {
     final worker = WorkerManager(systemRuntime());
     addTearDown(worker.dispose);
     await worker.start();
+    worker.project = await systemProject();
     await expectLater(
       worker.client!.startKernel(
         p.join(root.path, 'n.ipynb'),

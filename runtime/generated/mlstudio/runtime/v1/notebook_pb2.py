@@ -24,7 +24,7 @@ _sym_db = _symbol_database.Default()
 
 
 
-DESCRIPTOR = _descriptor_pool.Default().AddSerializedFile(b'\n\"mlstudio/runtime/v1/notebook.proto\x12\x13mlstudio.runtime.v1\"1\n\rKernelRequest\x12\x12\n\nrequest_id\x18\x01 \x01(\t\x12\x0c\n\x04path\x18\x02 \x01(\t\"m\n\x12StartKernelRequest\x12\x12\n\nrequest_id\x18\x01 \x01(\t\x12\x0c\n\x04path\x18\x02 \x01(\t\x12\x0e\n\x06python\x18\x03 \x01(\t\x12\x13\n\x0bworking_dir\x18\x04 \x01(\t\x12\x10\n\x08\x65nv_json\x18\x05 \x01(\t\"T\n\nKernelInfo\x12\r\n\x05state\x18\x01 \x01(\t\x12\x0e\n\x06python\x18\x02 \x01(\t\x12\x16\n\x0epython_version\x18\x03 \x01(\t\x12\x0f\n\x07problem\x18\x04 \x01(\t\"@\n\x0e\x45xecuteRequest\x12\x12\n\nrequest_id\x18\x01 \x01(\t\x12\x0c\n\x04path\x18\x02 \x01(\t\x12\x0c\n\x04\x63ode\x18\x03 \x01(\t\"\"\n\x0c\x45xecuteEvent\x12\x12\n\nevent_json\x18\x01 \x01(\t2\x85\x04\n\x0fNotebookService\x12W\n\x0bStartKernel\x12\'.mlstudio.runtime.v1.StartKernelRequest\x1a\x1f.mlstudio.runtime.v1.KernelInfo\x12S\n\x07\x45xecute\x12#.mlstudio.runtime.v1.ExecuteRequest\x1a!.mlstudio.runtime.v1.ExecuteEvent0\x01\x12P\n\tInterrupt\x12\".mlstudio.runtime.v1.KernelRequest\x1a\x1f.mlstudio.runtime.v1.KernelInfo\x12S\n\x07Restart\x12\'.mlstudio.runtime.v1.StartKernelRequest\x1a\x1f.mlstudio.runtime.v1.KernelInfo\x12K\n\x04Stop\x12\".mlstudio.runtime.v1.KernelRequest\x1a\x1f.mlstudio.runtime.v1.KernelInfo\x12P\n\tGetKernel\x12\".mlstudio.runtime.v1.KernelRequest\x1a\x1f.mlstudio.runtime.v1.KernelInfob\x06proto3')
+DESCRIPTOR = _descriptor_pool.Default().AddSerializedFile(b'\n\"mlstudio/runtime/v1/notebook.proto\x12\x13mlstudio.runtime.v1\"1\n\rKernelRequest\x12\x12\n\nrequest_id\x18\x01 \x01(\t\x12\x0c\n\x04path\x18\x02 \x01(\t\"\x83\x01\n\x12StartKernelRequest\x12\x12\n\nrequest_id\x18\x01 \x01(\t\x12\x0c\n\x04path\x18\x02 \x01(\t\x12\x0e\n\x06python\x18\x03 \x01(\t\x12\x13\n\x0bworking_dir\x18\x04 \x01(\t\x12\x10\n\x08\x65nv_json\x18\x05 \x01(\t\x12\x14\n\x0csandbox_json\x18\x06 \x01(\t\"e\n\nKernelInfo\x12\r\n\x05state\x18\x01 \x01(\t\x12\x0e\n\x06python\x18\x02 \x01(\t\x12\x16\n\x0epython_version\x18\x03 \x01(\t\x12\x0f\n\x07problem\x18\x04 \x01(\t\x12\x0f\n\x07sandbox\x18\x05 \x01(\t\"@\n\x0e\x45xecuteRequest\x12\x12\n\nrequest_id\x18\x01 \x01(\t\x12\x0c\n\x04path\x18\x02 \x01(\t\x12\x0c\n\x04\x63ode\x18\x03 \x01(\t\"\"\n\x0c\x45xecuteEvent\x12\x12\n\nevent_json\x18\x01 \x01(\t2\x85\x04\n\x0fNotebookService\x12W\n\x0bStartKernel\x12\'.mlstudio.runtime.v1.StartKernelRequest\x1a\x1f.mlstudio.runtime.v1.KernelInfo\x12S\n\x07\x45xecute\x12#.mlstudio.runtime.v1.ExecuteRequest\x1a!.mlstudio.runtime.v1.ExecuteEvent0\x01\x12P\n\tInterrupt\x12\".mlstudio.runtime.v1.KernelRequest\x1a\x1f.mlstudio.runtime.v1.KernelInfo\x12S\n\x07Restart\x12\'.mlstudio.runtime.v1.StartKernelRequest\x1a\x1f.mlstudio.runtime.v1.KernelInfo\x12K\n\x04Stop\x12\".mlstudio.runtime.v1.KernelRequest\x1a\x1f.mlstudio.runtime.v1.KernelInfo\x12P\n\tGetKernel\x12\".mlstudio.runtime.v1.KernelRequest\x1a\x1f.mlstudio.runtime.v1.KernelInfob\x06proto3')
 
 _globals = globals()
 _builder.BuildMessageAndEnumDescriptors(DESCRIPTOR, _globals)
@@ -33,14 +33,14 @@ if not _descriptor._USE_C_DESCRIPTORS:
   DESCRIPTOR._loaded_options = None
   _globals['_KERNELREQUEST']._serialized_start=59
   _globals['_KERNELREQUEST']._serialized_end=108
-  _globals['_STARTKERNELREQUEST']._serialized_start=110
-  _globals['_STARTKERNELREQUEST']._serialized_end=219
-  _globals['_KERNELINFO']._serialized_start=221
-  _globals['_KERNELINFO']._serialized_end=305
-  _globals['_EXECUTEREQUEST']._serialized_start=307
-  _globals['_EXECUTEREQUEST']._serialized_end=371
-  _globals['_EXECUTEEVENT']._serialized_start=373
-  _globals['_EXECUTEEVENT']._serialized_end=407
-  _globals['_NOTEBOOKSERVICE']._serialized_start=410
-  _globals['_NOTEBOOKSERVICE']._serialized_end=927
+  _globals['_STARTKERNELREQUEST']._serialized_start=111
+  _globals['_STARTKERNELREQUEST']._serialized_end=242
+  _globals['_KERNELINFO']._serialized_start=244
+  _globals['_KERNELINFO']._serialized_end=345
+  _globals['_EXECUTEREQUEST']._serialized_start=347
+  _globals['_EXECUTEREQUEST']._serialized_end=411
+  _globals['_EXECUTEEVENT']._serialized_start=413
+  _globals['_EXECUTEEVENT']._serialized_end=447
+  _globals['_NOTEBOOKSERVICE']._serialized_start=450
+  _globals['_NOTEBOOKSERVICE']._serialized_end=967
 # @@protoc_insertion_point(module_scope)

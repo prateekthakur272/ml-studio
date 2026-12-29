@@ -40,6 +40,7 @@ Future<void> runImportFlow(
       path: path,
       // Where a converted model is written.
       outputDir: p.join(project.rootPath, 'artifacts'),
+      project: project.rootPath,
     ),
   );
   if (choice == null) return;
@@ -57,6 +58,7 @@ class ImportDialog extends StatefulWidget {
     required this.models,
     required this.path,
     this.outputDir,
+    this.project,
   });
 
   final ModelsController models;
@@ -64,6 +66,7 @@ class ImportDialog extends StatefulWidget {
 
   /// Null where conversion is not offered.
   final String? outputDir;
+  final String? project;
 
   @override
   State<ImportDialog> createState() => _ImportDialogState();
@@ -81,6 +84,9 @@ class _ImportDialogState extends State<ImportDialog> {
   /// The file being looked at; a conversion replaces the chosen one.
   late String _path = widget.path;
   _Conversion _conversion = _Conversion.none;
+
+  /// What the conversion dialog is for: ONNX, or a load in the sandbox.
+  bool _sandboxMode = false;
   String? _conversionFailure;
   final _cancel = Completer<void>();
   String _shape = '';
@@ -90,8 +96,17 @@ class _ImportDialogState extends State<ImportDialog> {
   /// The runtime refused a whole model for running code, so it can be converted.
   bool get _convertible =>
       widget.outputDir != null &&
+      widget.project != null &&
       _error?.code == ErrorCode.unsafeFormatRequiresConsent &&
       _error!.message.contains('full pickled model');
+
+  /// Any file that asks to run code can be loaded in the sandbox instead, and
+  /// kept as the arrays and settings it holds.
+  bool get _sandboxLoadable =>
+      widget.outputDir != null &&
+      widget.project != null &&
+      !_converted &&
+      _error?.code == ErrorCode.unsafeFormatRequiresConsent;
 
   @override
   void dispose() {
@@ -102,7 +117,7 @@ class _ImportDialogState extends State<ImportDialog> {
 
   Future<void> _convert() async {
     List<int>? shape;
-    if (_shape.trim().isNotEmpty) {
+    if (!_sandboxMode && _shape.trim().isNotEmpty) {
       final sizes = [for (final s in _shape.split(',')) int.tryParse(s.trim())];
       if (sizes.any((s) => s == null || s < 1)) {
         setState(
@@ -118,12 +133,20 @@ class _ImportDialogState extends State<ImportDialog> {
       _conversionFailure = null;
     });
     try {
-      final output = await widget.models.convertToOnnx(
-        widget.path,
-        widget.outputDir!,
-        inputShape: shape,
-        cancelWhen: _cancel.future,
-      );
+      final output = _sandboxMode
+          ? await widget.models.loadPickled(
+              widget.path,
+              widget.outputDir!,
+              project: widget.project!,
+              cancelWhen: _cancel.future,
+            )
+          : await widget.models.convertToOnnx(
+              widget.path,
+              widget.outputDir!,
+              project: widget.project!,
+              inputShape: shape,
+              cancelWhen: _cancel.future,
+            );
       if (!mounted) return;
       setState(() {
         _path = output;
@@ -198,11 +221,25 @@ class _ImportDialogState extends State<ImportDialog> {
       onClose: _close,
       actions: [
         Btn(label: refused ? 'Close' : 'Cancel', onClick: _close),
+        if (_sandboxLoadable)
+          Btn(
+            key: const ValueKey('import-sandbox-load'),
+            label: 'Load in the sandbox…',
+            primary: !_convertible,
+            outlined: _convertible,
+            onClick: () => setState(() {
+              _sandboxMode = true;
+              _conversion = _Conversion.asking;
+            }),
+          ),
         if (_convertible)
           Btn(
             label: 'Convert to ONNX…',
             primary: true,
-            onClick: () => setState(() => _conversion = _Conversion.asking),
+            onClick: () => setState(() {
+              _sandboxMode = false;
+              _conversion = _Conversion.asking;
+            }),
           ),
         // A converted model is already in the project folder.
         if (!refused && found != null && _converted)
@@ -244,14 +281,18 @@ class _ImportDialogState extends State<ImportDialog> {
     final running = _conversion == _Conversion.running;
     final failure = _conversionFailure;
     return ModalScaffold(
-      title: 'Convert ${p.basename(widget.path)} to ONNX',
+      title: _sandboxMode
+          ? 'Load ${p.basename(widget.path)} in the sandbox'
+          : 'Convert ${p.basename(widget.path)} to ONNX',
       width: 580,
       onClose: _close,
       actions: [
         Btn(label: 'Cancel', onClick: _close),
         if (!running)
           Btn(
-            label: 'I trust this file, convert',
+            label: _sandboxMode
+                ? 'I trust this file, load it'
+                : 'I trust this file, convert',
             primary: true,
             onClick: _convert,
           ),
@@ -266,14 +307,19 @@ class _ImportDialogState extends State<ImportDialog> {
           const SizedBox(height: 10),
           T(
             running
-                ? 'Converting. This can take a few minutes, longer the first '
-                      'time.'
-                : 'Converting runs the code inside this file. $_confinement',
+                ? (_sandboxMode
+                      ? 'Loading in the sandbox. This can take a minute.'
+                      : 'Converting. This can take a few minutes, longer the '
+                            'first time.')
+                : (_sandboxMode
+                      ? 'Loading runs the code inside this file. $_confinement'
+                      : 'Converting runs the code inside this file. '
+                            '$_confinement'),
             size: 12.5,
             align: TextAlign.center,
             maxLines: 7,
           ),
-          if (!running) ...[
+          if (!running && !_sandboxMode) ...[
             const SizedBox(height: 10),
             T(
               "Shape of the model's input, such as 1,3,224,224. Leave it empty "
@@ -295,8 +341,14 @@ class _ImportDialogState extends State<ImportDialog> {
           ],
           const SizedBox(height: 8),
           T(
-            'The original file is not changed; the ONNX file is written to the '
-            "project's artifacts folder.",
+            _sandboxMode
+                ? 'The original file is not changed. What is in it is saved '
+                      'as a SafeTensors file in the project’s artifacts '
+                      'folder: every array, and the settings it carried '
+                      '(training arguments and the like) as text. The model '
+                      'cannot be run from it.'
+                : 'The original file is not changed; the ONNX file is written '
+                      "to the project's artifacts folder.",
             size: 12,
             color: pal.muted,
             align: TextAlign.center,
@@ -391,10 +443,10 @@ class _ImportDialogState extends State<ImportDialog> {
         ],
         const SizedBox(height: 10),
         T(
-          _convertible
-              ? '$neverRunsCode You can convert it to ONNX instead, which runs '
-                    'it once, after you confirm.'
-              : '$neverRunsCode There is no "load anyway" option in this version.',
+          _sandboxLoadable
+              ? '$neverRunsCode You can load it in a sandbox instead, which '
+                    'runs it once, after you confirm${_convertible ? ', or convert it to ONNX' : ''}.'
+              : neverRunsCode,
           size: 12,
           color: pal.muted,
           align: TextAlign.center,

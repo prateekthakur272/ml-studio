@@ -4,6 +4,7 @@ import 'dart:io';
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:ml_studio_desktop/core/log.dart';
+import 'package:ml_studio_desktop/core/persistence/project_env.dart';
 import 'package:ml_studio_desktop/features/notebooks/notebook_controller.dart';
 import 'package:ml_studio_desktop/features/notebooks/notebook_file.dart';
 import 'package:ml_studio_desktop/features/notebooks/notebooks_controller.dart';
@@ -38,7 +39,6 @@ void main() {
     notebooks = NotebooksController(
       backend,
       LogStore(),
-      environmentFolder: p.join(root.path, 'env'),
       store: store,
       autosaveDelay: const Duration(milliseconds: 30),
     );
@@ -116,12 +116,7 @@ void main() {
 
   test('without a Python the reason is shown and nothing starts', () async {
     store.saved[root.path] = {};
-    final fresh = NotebooksController(
-      backend,
-      LogStore(),
-      environmentFolder: p.join(root.path, 'none'),
-      store: store,
-    );
+    final fresh = NotebooksController(backend, LogStore(), store: store);
     addTearDown(fresh.dispose);
     final path = p.join(root.path, 'w.ipynb');
     File(path).writeAsStringSync(NotebookFile.blank().toJsonText());
@@ -298,23 +293,139 @@ void main() {
     expect(File(c.path).readAsStringSync(), contains('kept'));
   });
 
-  test('the environment is made, reported, and then offered', () async {
-    backend.environment = (packages) => Stream.fromIterable([
-      const TaskUpdate(log: 'Creating the environment…'),
-      const TaskUpdate(progress: 0.5),
-      TaskUpdate(status: TaskStatus.completed, output: python),
-    ]);
-    final made = await notebooks.createEnvironment(['torch']);
-    expect(made, python);
-    expect(notebooks.envStatus, 'done');
-    expect(notebooks.envLog, ['Creating the environment…']);
+  group('which Python a project uses', () {
+    test(
+      'the one chosen for the project, else the project’s own, else none',
+      () async {
+        final own = ProjectEnv.pythonOf(root.path);
+        File(own)
+          ..createSync(recursive: true)
+          ..writeAsStringSync('');
+        // Chosen for this project (set up in setUp).
+        expect(notebooks.pythonFor(project), python);
 
-    backend.environment = (_) => Stream.fromIterable(const [
-      TaskUpdate(status: TaskStatus.failed, error: 'Needs uv'),
-    ]);
-    expect(await notebooks.createEnvironment([]), isNull);
-    expect(notebooks.envStatus, 'failed');
-    expect(notebooks.envError, 'Needs uv');
+        notebooks.setPython(project, null);
+        expect(notebooks.pythonFor(project), own);
+
+        File(own).deleteSync();
+        expect(notebooks.pythonFor(project), isNull);
+      },
+    );
+
+    test('nothing app-wide is ever used instead', () async {
+      // Another project's environment, and one in the app's folder, do not count.
+      File(ProjectEnv.pythonOf('/elsewhere'));
+      store.saved[root.path] = {};
+      expect(notebooks.pythonFor(project), isNull);
+    });
+
+    test('a chosen Python that is gone is not used', () async {
+      File(python).deleteSync();
+      expect(notebooks.pythonFor(project), isNull);
+    });
+
+    test('stopping a project’s kernels leaves other projects’ alone', () async {
+      final c = await opened([NbCell(type: 'code', source: 'x')]);
+      await c.trust();
+      await c.runAll();
+      expect(backend.kernel.running, isTrue);
+      final other = Project(
+        id: 'other',
+        name: 'O',
+        rootPath: '/elsewhere',
+        createdAt: DateTime.utc(2026),
+        updatedAt: DateTime.utc(2026),
+        schemaVersion: 1,
+      );
+      await notebooks.stopKernels(other);
+      expect(backend.kernel.running, isTrue);
+      await notebooks.stopKernels(project);
+      expect(backend.kernel.running, isFalse);
+    });
+  });
+
+  group('rename', () {
+    test('moves the file, the trust and the open tab', () async {
+      final c = await opened([NbCell(type: 'code', source: 'a')]);
+      await c.trust();
+      c.setSource(c.file!.cells.first.id, 'typed');
+      final target = await notebooks.rename(project, c.path, 'Better name');
+      expect(p.basename(target), 'Better name.ipynb');
+      expect(File(p.join(root.path, 'work.ipynb')).existsSync(), isFalse);
+      // What was typed is in the renamed file.
+      expect(File(target).readAsStringSync(), contains('typed'));
+      expect(notebooks.controller(p.join(root.path, 'work.ipynb')), isNull);
+      expect(notebooks.isTrusted(project, target), isTrue);
+      expect(
+        notebooks.isTrusted(project, p.join(root.path, 'work.ipynb')),
+        isFalse,
+      );
+      expect(store.saved[root.path]!['trusted'], ['Better name.ipynb']);
+    });
+
+    test('accepts the extension, and keeps the name when unchanged', () async {
+      final c = await opened([NbCell(type: 'code')]);
+      expect(
+        p.basename(await notebooks.rename(project, c.path, 'x.IPYNB')),
+        'x.ipynb',
+      );
+      final path = p.join(root.path, 'x.ipynb');
+      expect(await notebooks.rename(project, path, 'x'), path);
+    });
+
+    test('refuses bad names, a name in use and a running notebook', () async {
+      final c = await opened([NbCell(type: 'code', source: 'slow')]);
+      File(p.join(root.path, 'taken.ipynb')).writeAsStringSync('{}');
+      for (final (name, words) in [
+        ('', 'Give the notebook a name'),
+        ('   ', 'Give the notebook a name'),
+        ('.ipynb', 'Give the notebook a name'),
+        ('a/b', 'cannot contain'),
+        ('a:b', 'cannot contain'),
+        ('..', 'Choose another name'),
+        ('taken', 'already exists'),
+        ('Taken', 'already exists'),
+      ]) {
+        await expectLater(
+          notebooks.rename(project, c.path, name),
+          throwsA(
+            isA<FormatException>().having(
+              (e) => e.message,
+              'message',
+              contains(words),
+            ),
+          ),
+          reason: name,
+        );
+      }
+      expect(File(c.path).existsSync(), isTrue);
+
+      backend.hold = Completer<void>();
+      await c.trust();
+      final running = c.runAll();
+      await Future<void>.delayed(const Duration(milliseconds: 50));
+      await expectLater(
+        notebooks.rename(project, c.path, 'other'),
+        throwsA(
+          isA<FormatException>().having(
+            (e) => e.message,
+            'm',
+            contains('Stop the running'),
+          ),
+        ),
+      );
+      await c.interrupt();
+      await running;
+    });
+
+    test('stops the kernel, whose name is the old path', () async {
+      final c = await opened([NbCell(type: 'code', source: 'x')]);
+      await c.trust();
+      await c.runAll();
+      expect(backend.kernel.running, isTrue);
+      await notebooks.rename(project, c.path, 'moved');
+      expect(backend.kernel.state, 'none');
+    });
   });
 }
 

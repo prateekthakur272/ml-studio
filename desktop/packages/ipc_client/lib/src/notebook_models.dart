@@ -10,6 +10,7 @@ class KernelState {
     this.python = '',
     this.pythonVersion = '',
     this.problem = '',
+    this.sandbox = '',
   });
 
   /// `none`, `starting`, `idle`, `busy` or `dead`.
@@ -19,6 +20,13 @@ class KernelState {
 
   /// Why the kernel is dead or did not start.
   final String problem;
+
+  /// How the kernel is confined: `confined`, `confined, network allowed`, or
+  /// `none: ...` on a system that cannot confine it. Empty when not known.
+  final String sandbox;
+
+  /// False when the kernel runs without any confinement.
+  bool get confined => sandbox.startsWith('confined');
 
   bool get running => state == 'idle' || state == 'busy';
 }

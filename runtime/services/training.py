@@ -1,8 +1,8 @@
 """Trains an image classifier in a child process and hands back an ONNX model
 (docs/architecture/training.md).
 
-The child is `converter/train.py`, run by the converter's own environment (or
-its frozen executable) inside the sandbox: no network, and it writes only in
+The child is `scripts/train.py`, run by the project's own Python (it needs
+torch, torchvision, onnx and Pillow there) inside the sandbox: no network, and it writes only in
 the run's folder. This module reads the dataset, tells the child which images
 to use, forwards what it reports as task events and keeps the files it makes.
 """
@@ -63,7 +63,7 @@ def _number(config: dict, key: str, low: float, high: float, default, whole=Fals
 
 def request(config: dict) -> dict:
     """The checked configuration, or ValueError."""
-    for key in ("dataset", "run_dir", "output_dir"):
+    for key in ("dataset", "run_dir", "output_dir", "project"):
         value = config.get(key)
         if not isinstance(value, str) or not Path(value).is_absolute():
             raise ValueError(f"'{key}' must be an absolute path.")
@@ -206,7 +206,10 @@ def train(config: dict, task) -> Path | None:
         task.record("log", {"text": note})
 
     try:
-        program, readable = conversion.converter()
+        # Our script, on the project's own Python: it needs torch there.
+        program, readable = conversion.project_interpreter(
+            config["project"], ["torch", "torchvision", "PIL", "onnx"]
+        )
     except conversion.ConversionError as error:
         raise TrainingError(str(error)) from error
     readable = [*readable, root.resolve()]

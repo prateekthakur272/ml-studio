@@ -1,5 +1,6 @@
 import 'dart:async';
 import 'dart:convert';
+import 'dart:io';
 import 'dart:math';
 import 'dart:typed_data';
 
@@ -22,6 +23,47 @@ import 'tensor_models.dart';
 
 const protocolVersion = 2;
 const _tokenHeader = 'x-mlstudio-token';
+
+/// Names the project a call is for: its services run on that project's Python.
+const projectHeader = 'x-mlstudio-project';
+
+/// Set to `app` to reach the app-wide process even for a project (making the
+/// project's own environment cannot use a process that runs on it).
+const scopeHeader = 'x-mlstudio-scope';
+
+/// Adds the active project to calls that do not name one themselves.
+class _ProjectInterceptor extends ClientInterceptor {
+  _ProjectInterceptor(this._active);
+
+  final String? Function() _active;
+
+  CallOptions _with(CallOptions options) {
+    final project = _active();
+    if (project == null ||
+        project.isEmpty ||
+        options.metadata.containsKey(projectHeader) ||
+        options.metadata[scopeHeader] == 'app') {
+      return options;
+    }
+    return options.mergedWith(CallOptions(metadata: {projectHeader: project}));
+  }
+
+  @override
+  ResponseFuture<R> interceptUnary<Q, R>(
+    ClientMethod<Q, R> method,
+    Q request,
+    CallOptions options,
+    ClientUnaryInvoker<Q, R> invoker,
+  ) => invoker(method, request, _with(options));
+
+  @override
+  ResponseStream<R> interceptStreaming<Q, R>(
+    ClientMethod<Q, R> method,
+    Stream<Q> requests,
+    CallOptions options,
+    ClientStreamingInvoker<Q, R> invoker,
+  ) => invoker(method, requests, _with(options));
+}
 
 /// A model format as the runtime describes it.
 class FormatDescription {
@@ -121,26 +163,79 @@ class RuntimeClient {
   RuntimeClient(ClientChannel channel, String token)
     : this._withOptions(channel, _auth(token));
 
-  RuntimeClient._withOptions(this._channel, CallOptions options)
-    : _manager = pb.ServiceManagerClient(_channel, options: options),
-      _inspector = pb.InspectorServiceClient(_channel, options: options),
-      _inference = pb.InferenceServiceClient(_channel, options: options),
-      _camera = pb.CameraServiceClient(_channel, options: options),
-      _datasets = pb.DatasetServiceClient(_channel, options: options),
-      _notebooks = pb.NotebookServiceClient(_channel, options: options),
-      _tasks = pb.TaskServiceClient(_channel, options: options);
+  RuntimeClient._withOptions(this._channel, CallOptions options) {
+    final all = [_ProjectInterceptor(() => project)];
+    _manager = pb.ServiceManagerClient(
+      _channel,
+      options: options,
+      interceptors: all,
+    );
+    _inspector = pb.InspectorServiceClient(
+      _channel,
+      options: options,
+      interceptors: all,
+    );
+    _inference = pb.InferenceServiceClient(
+      _channel,
+      options: options,
+      interceptors: all,
+    );
+    _camera = pb.CameraServiceClient(
+      _channel,
+      options: options,
+      interceptors: all,
+    );
+    _datasets = pb.DatasetServiceClient(
+      _channel,
+      options: options,
+      interceptors: all,
+    );
+    _notebooks = pb.NotebookServiceClient(
+      _channel,
+      options: options,
+      interceptors: all,
+    );
+    _tasks = pb.TaskServiceClient(
+      _channel,
+      options: options,
+      interceptors: all,
+    );
+  }
+
+  /// The project the user is working in. Inspecting, running models, datasets
+  /// and the camera use that project's Python. Notebooks and tasks name their
+  /// own project, so they are right even when another is in front.
+  String? project;
 
   static CallOptions _auth(String token) =>
       CallOptions(metadata: {_tokenHeader: token});
 
   final ClientChannel _channel;
-  final pb.ServiceManagerClient _manager;
-  final pb.InspectorServiceClient _inspector;
-  final pb.InferenceServiceClient _inference;
-  final pb.CameraServiceClient _camera;
-  final pb.DatasetServiceClient _datasets;
-  final pb.NotebookServiceClient _notebooks;
-  final pb.TaskServiceClient _tasks;
+  late final pb.ServiceManagerClient _manager;
+  late final pb.InspectorServiceClient _inspector;
+  late final pb.InferenceServiceClient _inference;
+  late final pb.CameraServiceClient _camera;
+  late final pb.DatasetServiceClient _datasets;
+  late final pb.NotebookServiceClient _notebooks;
+  late final pb.TaskServiceClient _tasks;
+
+  /// Where a task runs, remembered from its start for cancelling and following it.
+  final Map<String, Map<String, String>> _taskPlaces = {};
+
+  /// The project folder a notebook belongs to: the nearest folder above it
+  /// that has a `.mlstudio` folder.
+  static Map<String, String> _placeOfNotebook(String notebook) {
+    var folder = Directory(notebook).parent;
+    for (var i = 0; i < 12; i++) {
+      if (Directory('${folder.path}/.mlstudio').existsSync()) {
+        return {projectHeader: folder.path};
+      }
+      final up = folder.parent;
+      if (up.path == folder.path) break;
+      folder = up;
+    }
+    return const {};
+  }
 
   static const _timeout = Duration(seconds: 10);
   static final _random = Random.secure();
@@ -432,6 +527,7 @@ class RuntimeClient {
     python: info.python,
     pythonVersion: info.pythonVersion,
     problem: info.problem,
+    sandbox: info.sandbox,
   );
 
   /// Starts the notebook's kernel, with the given Python, unless it runs.
@@ -440,6 +536,7 @@ class RuntimeClient {
     required String python,
     String workingDir = '',
     Map<String, String> environment = const {},
+    Map<String, Object?> sandbox = const {},
   }) => _guard(
     () async => _kernelState(
       await _notebooks.startKernel(
@@ -449,8 +546,12 @@ class RuntimeClient {
           python: python,
           workingDir: workingDir,
           envJson: jsonEncode(environment),
+          sandboxJson: sandbox.isEmpty ? '' : jsonEncode(sandbox),
         ),
-        options: CallOptions(timeout: const Duration(minutes: 2)),
+        options: CallOptions(
+          timeout: const Duration(minutes: 2),
+          metadata: _placeOfNotebook(notebook),
+        ),
       ),
     ),
   );
@@ -460,6 +561,7 @@ class RuntimeClient {
   Stream<CellEvent> execute(String notebook, String code) async* {
     final events = _notebooks.execute(
       pb.ExecuteRequest(requestId: _requestId(), path: notebook, code: code),
+      options: CallOptions(metadata: _placeOfNotebook(notebook)),
     );
     try {
       await for (final event in events) {
@@ -476,17 +578,31 @@ class RuntimeClient {
     () async => _kernelState(
       await _notebooks.interrupt(
         pb.KernelRequest(requestId: _requestId(), path: notebook),
-        options: _deadline,
+        options: CallOptions(
+          timeout: _timeout,
+          metadata: _placeOfNotebook(notebook),
+        ),
       ),
     ),
   );
 
   /// A fresh kernel: every variable is forgotten.
-  Future<KernelState> restartKernel(String notebook) => _guard(
+  Future<KernelState> restartKernel(
+    String notebook, {
+    Map<String, Object?> sandbox = const {},
+  }) => _guard(
     () async => _kernelState(
       await _notebooks.restart(
-        pb.StartKernelRequest(requestId: _requestId(), path: notebook),
-        options: CallOptions(timeout: const Duration(minutes: 2)),
+        pb.StartKernelRequest(
+          requestId: _requestId(),
+          path: notebook,
+          // The project's policy as it is now, which may have changed.
+          sandboxJson: sandbox.isEmpty ? '' : jsonEncode(sandbox),
+        ),
+        options: CallOptions(
+          timeout: const Duration(minutes: 2),
+          metadata: _placeOfNotebook(notebook),
+        ),
       ),
     ),
   );
@@ -495,7 +611,10 @@ class RuntimeClient {
     () async => _kernelState(
       await _notebooks.stop(
         pb.KernelRequest(requestId: _requestId(), path: notebook),
-        options: _deadline,
+        options: CallOptions(
+          timeout: _timeout,
+          metadata: _placeOfNotebook(notebook),
+        ),
       ),
     ),
   );
@@ -504,7 +623,10 @@ class RuntimeClient {
     () async => _kernelState(
       await _notebooks.getKernel(
         pb.KernelRequest(requestId: _requestId(), path: notebook),
-        options: _deadline,
+        options: CallOptions(
+          timeout: _timeout,
+          metadata: _placeOfNotebook(notebook),
+        ),
       ),
     ),
   );
@@ -593,6 +715,7 @@ class RuntimeClient {
     String taskType,
     Map<String, Object?> configuration,
   ) => _guard(() async {
+    _taskPlaces[taskId] = _placeOfTask(taskType, configuration);
     await _tasks.startTask(
       pb.StartTaskRequest(
         requestId: _requestId(),
@@ -600,15 +723,28 @@ class RuntimeClient {
         taskType: taskType,
         configurationJson: utf8.encode(jsonEncode(configuration)),
       ),
-      options: _deadline,
+      options: CallOptions(timeout: _timeout, metadata: _taskPlaces[taskId]),
     );
   }, taskId: taskId);
+
+  /// Making or changing a project's environment runs in the app-wide process;
+  /// every other task runs on the project's own Python.
+  static Map<String, String> _placeOfTask(
+    String taskType,
+    Map<String, Object?> configuration,
+  ) {
+    final project = configuration['project'];
+    if (taskType.startsWith('project_env.')) {
+      return {scopeHeader: 'app', projectHeader: ?(project as String?)};
+    }
+    return {projectHeader: ?(project as String?)};
+  }
 
   /// False when the worker does not know the task.
   Future<bool> cancelTask(String taskId) => _guard(() async {
     final response = await _tasks.cancelTask(
       pb.CancelTaskRequest(requestId: _requestId(), taskId: taskId),
-      options: _deadline,
+      options: CallOptions(timeout: _timeout, metadata: _taskPlaces[taskId]),
     );
     return response.accepted;
   }, taskId: taskId);
@@ -618,6 +754,7 @@ class RuntimeClient {
     try {
       final events = _tasks.streamTaskEvents(
         pb.StreamTaskEventsRequest(taskId: taskId),
+        options: CallOptions(metadata: _taskPlaces[taskId]),
       );
       await for (final event in events) {
         final payload =
@@ -652,6 +789,18 @@ class RuntimeClient {
   static AppError _translate(GrpcError error, String? taskId) {
     // Adapter failures carry a stable code and a message written for users.
     final adapterCode = error.trailers?['x-mlstudio-error-code'];
+    if (adapterCode == 'PROJECT_ENV_MISSING' ||
+        adapterCode == 'PROJECT_REQUIRED') {
+      // The binder says which project has no Python yet, and what to do.
+      return AppError(
+        ErrorCode.dependencyMissing,
+        error.message ??
+            'This project has no Python environment yet. Create it in Python '
+                'packages first.',
+        component: 'binder',
+        recoverable: true,
+      );
+    }
     if (adapterCode != null) {
       return AppError(
         ErrorCode.values.firstWhere(

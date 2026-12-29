@@ -64,7 +64,10 @@ func newPool(spec *config.Service, dir string, policy supervisor.Policy,
 
 // acquire returns the supervisor for a key and a function to call when the
 // call that uses it ends.
-func (p *pool) acquire(key string) (*supervisor.Supervisor, func(), error) {
+//
+// spec, when not nil, is how this key's process is launched (a project's own
+// interpreter); label names it in logs and errors.
+func (p *pool) acquire(key string, spec *config.Service, label string) (*supervisor.Supervisor, func(), error) {
 	p.mu.Lock()
 	if p.closed {
 		p.mu.Unlock()
@@ -83,7 +86,13 @@ func (p *pool) acquire(key string) (*supervisor.Supervisor, func(), error) {
 			}
 		}
 		named := *p.spec
-		named.Name = fmt.Sprintf("%s[%s]", p.spec.Name, filepath.Base(key))
+		if spec != nil {
+			named = *spec
+		}
+		if label == "" {
+			label = filepath.Base(key)
+		}
+		named.Name = fmt.Sprintf("%s[%s]", p.spec.Name, label)
 		found = &entry{supervisor: supervisor.New(&named, p.dir, p.policy, p.logf)}
 		p.entries[key] = found
 	}

@@ -174,6 +174,7 @@ class TrainingController extends ChangeNotifier {
     String runDir, {
     bool resume = false,
   }) => {
+    'project': project.rootPath,
     'dataset': dataset.path,
     'dataset_options': optionsOf(dataset),
     'run_dir': runDir,

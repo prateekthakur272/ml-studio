@@ -16,6 +16,10 @@ abstract interface class ProjectRepository {
   /// Loads the project and marks it as recently used.
   Future<Project> open(String id);
 
+  /// Gives the project another name, of 1 to 120 characters. Only the name
+  /// changes: the folder keeps its own. Throws [AppError] for a bad name.
+  Future<Project> rename(String id, String name);
+
   /// Removes project metadata. Never deletes files on disk.
   Future<void> delete(String id);
 }
@@ -30,6 +34,9 @@ abstract interface class ArtifactRepository {
 
   /// Removes the reference. Never deletes files on disk.
   Future<void> remove(String projectId, String artifactId);
+
+  /// Changes the name the artifact is shown under. The file is not touched.
+  Future<void> rename(String projectId, String artifactId, String displayName);
 }
 
 abstract interface class DatasetRepository {

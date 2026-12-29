@@ -27,7 +27,9 @@ def checkpoint(path, data=_MODEL):
 
 def stand_in(monkeypatch, script):
     command = [sys.executable, "-c", script]
-    monkeypatch.setattr(conversion, "converter", lambda: (command, [Path(sys.base_prefix)]))
+    monkeypatch.setattr(
+        conversion, "project_interpreter", lambda *a, **k: (command, [Path(sys.base_prefix)])
+    )
     # The sandbox has its own tests; the stand-in needs the test environment.
     monkeypatch.setattr(conversion, "confine", lambda command, work, readable: (command, False))
 
@@ -75,10 +77,9 @@ def test_reports_a_failed_export_and_a_missing_uv(tmp_path, monkeypatch):
     with pytest.raises(conversion.ConversionError, match="export broke"):
         conversion.convert(source, tmp_path, threading.Event())
     monkeypatch.undo()
-    monkeypatch.setattr(conversion, "find_uv", lambda: None)
-    monkeypatch.setattr(conversion, "CONVERTER", tmp_path / "none")
-    with pytest.raises(conversion.ConversionError, match="needs uv"):
-        conversion.convert(source, tmp_path, threading.Event())
+    # A project with no environment of its own cannot run it.
+    with pytest.raises(conversion.ConversionError, match="no Python environment yet"):
+        conversion.convert(source, tmp_path, threading.Event(), None, tmp_path / "project")
 
 
 def test_cancelling_stops_the_child(tmp_path, monkeypatch):
@@ -92,7 +93,11 @@ def test_cancelling_stops_the_child(tmp_path, monkeypatch):
 
 def test_the_task_needs_consent_and_reports_the_new_file(tmp_path, monkeypatch):
     stand_in(monkeypatch, _WRITES_ONNX)
-    config = {"source": str(checkpoint(tmp_path / "y.pt")), "output_dir": str(tmp_path)}
+    config = {
+        "source": str(checkpoint(tmp_path / "y.pt")),
+        "output_dir": str(tmp_path),
+        "project": str(tmp_path / "project"),
+    }
     tasks = TaskManager()
     with pytest.raises(TaskError, match="allow_code_execution"):
         tasks.start("a", conversion.TASK_TYPE, json.dumps(config).encode())
@@ -101,3 +106,31 @@ def test_the_task_needs_consent_and_reports_the_new_file(tmp_path, monkeypatch):
     tasks.start("b", conversion.TASK_TYPE, json.dumps(config).encode())
     last = [json.loads(payload) for _, _, payload in tasks.events("b", lambda: True)][-1]
     assert last == {"status": "completed", "output": str(tmp_path / "y.onnx")}
+
+
+def _environment_with(tmp_path, modules):
+    """A project whose interpreter is this test's, with only these modules importable."""
+    folder = tmp_path / "project" / ".mlstudio" / "python" / ".venv" / "bin"
+    folder.mkdir(parents=True)
+    wrapper = folder / "python"
+    wrapper.write_text(f'#!/bin/sh\nexec "{sys.executable}" "$@"\n')
+    wrapper.chmod(0o755)
+    return tmp_path / "project"
+
+
+def test_a_project_without_the_libraries_is_told_which(tmp_path):
+    project = _environment_with(tmp_path, [])
+    with pytest.raises(conversion.ConversionError) as error:
+        conversion.project_interpreter(project, ["definitely_not_a_module", "sklearn", "PIL"][:2])
+    message = str(error.value)
+    assert "definitely_not_a_module" in message and "scikit-learn" in message
+    assert "Python packages" in message
+
+
+def test_the_scripts_run_on_the_projects_interpreter(tmp_path):
+    project = _environment_with(tmp_path, [])
+    program, readable = conversion.project_interpreter(project, ["json"])
+    assert program[0] == str(project / ".mlstudio/python/.venv/bin/python")
+    assert program[1:2] == ["-I"] and program[2].endswith("scripts/export.py")
+    assert conversion.scripts_dir().resolve() in readable
+    assert Path(program[2]).is_file()

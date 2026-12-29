@@ -2,7 +2,6 @@
 """Developer tasks for the whole product: setup | gen | format | lint | test | build | package.
 
 `package` makes the release app with the binder and runtime inside it.
-`package --without-converter` leaves out PyTorch and Ultralytics (AGPL-3.0).
 
 Only calls each component's own `dev.py` (desktop's is in desktop/scripts/); it knows nothing about their insides.
 """
@@ -56,7 +55,7 @@ def package(*runtime_options) -> None:
 
 
 if __name__ == "__main__":
-    if sys.argv[1:] in (["package"], ["package", "--without-converter"]):
+    if sys.argv[1:2] == ["package"]:
         package(*sys.argv[2:])
         sys.exit()
     if len(sys.argv) != 2 or sys.argv[1] not in STEPS:

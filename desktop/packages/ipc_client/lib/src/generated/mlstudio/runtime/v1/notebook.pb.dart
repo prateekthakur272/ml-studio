@@ -93,6 +93,7 @@ class StartKernelRequest extends $pb.GeneratedMessage {
     $core.String? python,
     $core.String? workingDir,
     $core.String? envJson,
+    $core.String? sandboxJson,
   }) {
     final result = StartKernelRequest._();
     if (requestId != null) result.requestId = requestId;
@@ -100,6 +101,7 @@ class StartKernelRequest extends $pb.GeneratedMessage {
     if (python != null) result.python = python;
     if (workingDir != null) result.workingDir = workingDir;
     if (envJson != null) result.envJson = envJson;
+    if (sandboxJson != null) result.sandboxJson = sandboxJson;
     return result;
   }
 
@@ -122,6 +124,7 @@ class StartKernelRequest extends $pb.GeneratedMessage {
     ..aOS(3, _omitFieldNames ? '' : 'python')
     ..aOS(4, _omitFieldNames ? '' : 'workingDir')
     ..aOS(5, _omitFieldNames ? '' : 'envJson')
+    ..aOS(6, _omitFieldNames ? '' : 'sandboxJson')
     ..hasRequiredFields = false;
 
   @$core.Deprecated('See https://github.com/google/protobuf.dart/issues/998.')
@@ -194,6 +197,24 @@ class StartKernelRequest extends $pb.GeneratedMessage {
   $core.bool hasEnvJson() => $_has(4);
   @$pb.TagNumber(5)
   void clearEnvJson() => $_clearField(5);
+
+  /// How the kernel is confined, a JSON object. Empty means the defaults:
+  ///   {"network": false,            // true lets the kernel reach the network
+  ///    "readable": ["/folder"],     // folders it may read besides its own and
+  ///                                 //   the Python's (datasets, models...)
+  ///    "writable": ["/project"]}    // folders it may write; default the
+  ///                                 //   notebook's own folder
+  /// The kernel can never read the user's home folder beyond these, nor write
+  /// outside `writable`. Systems that cannot confine run it unconfined, and
+  /// KernelInfo.sandbox says so.
+  @$pb.TagNumber(6)
+  $core.String get sandboxJson => $_getSZ(5);
+  @$pb.TagNumber(6)
+  set sandboxJson($core.String value) => $_setString(5, value);
+  @$pb.TagNumber(6)
+  $core.bool hasSandboxJson() => $_has(5);
+  @$pb.TagNumber(6)
+  void clearSandboxJson() => $_clearField(6);
 }
 
 class KernelInfo extends $pb.GeneratedMessage {
@@ -202,12 +223,14 @@ class KernelInfo extends $pb.GeneratedMessage {
     $core.String? python,
     $core.String? pythonVersion,
     $core.String? problem,
+    $core.String? sandbox,
   }) {
     final result = KernelInfo._();
     if (state != null) result.state = state;
     if (python != null) result.python = python;
     if (pythonVersion != null) result.pythonVersion = pythonVersion;
     if (problem != null) result.problem = problem;
+    if (sandbox != null) result.sandbox = sandbox;
     return result;
   }
 
@@ -229,6 +252,7 @@ class KernelInfo extends $pb.GeneratedMessage {
     ..aOS(2, _omitFieldNames ? '' : 'python')
     ..aOS(3, _omitFieldNames ? '' : 'pythonVersion')
     ..aOS(4, _omitFieldNames ? '' : 'problem')
+    ..aOS(5, _omitFieldNames ? '' : 'sandbox')
     ..hasRequiredFields = false;
 
   @$core.Deprecated('See https://github.com/google/protobuf.dart/issues/998.')
@@ -288,6 +312,16 @@ class KernelInfo extends $pb.GeneratedMessage {
   $core.bool hasProblem() => $_has(3);
   @$pb.TagNumber(4)
   void clearProblem() => $_clearField(4);
+
+  /// "confined", "confined, network allowed", or "none: " and the reason.
+  @$pb.TagNumber(5)
+  $core.String get sandbox => $_getSZ(4);
+  @$pb.TagNumber(5)
+  set sandbox($core.String value) => $_setString(4, value);
+  @$pb.TagNumber(5)
+  $core.bool hasSandbox() => $_has(4);
+  @$pb.TagNumber(5)
+  void clearSandbox() => $_clearField(5);
 }
 
 class ExecuteRequest extends $pb.GeneratedMessage {

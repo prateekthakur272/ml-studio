@@ -4,6 +4,7 @@ import 'dart:ui';
 import 'package:file_selector/file_selector.dart';
 import 'package:flutter/foundation.dart';
 import 'package:material_ui/material_ui.dart';
+import 'package:ml_studio_domain/ml_studio_domain.dart' show Dataset;
 import 'package:ml_studio_ipc/ml_studio_ipc.dart';
 import 'package:path/path.dart' as p;
 import 'package:path_provider/path_provider.dart';
@@ -22,6 +23,8 @@ import 'core/updates/update_checker.dart';
 import 'features/evaluations/evaluation_backend.dart';
 import 'features/evaluations/evaluations_controller.dart';
 import 'features/notebooks/notebook_backend.dart';
+import 'features/packages/packages_backend.dart';
+import 'features/packages/packages_controller.dart';
 import 'features/notebooks/notebooks_controller.dart';
 import 'features/training/training_backend.dart';
 import 'features/training/training_controller.dart';
@@ -130,7 +133,20 @@ Future<void> _start() async {
   final notebooks = NotebooksController(
     WorkerNotebookBackend(worker),
     log,
-    environmentFolder: p.join(support.path, 'notebook-env'),
+    // Where the project's datasets and models are, so its code can read them.
+    extraReadable: (project) => [
+      for (final d in datasets.datasetsOf(project.id) ?? const <Dataset>[])
+        FileSystemEntity.isDirectorySync(d.path) ? d.path : p.dirname(d.path),
+      for (final (artifact, _)
+          in models.modelsOf(project.id) ?? const <ModelEntry>[])
+        Uri.parse(artifact.uri).toFilePath(),
+    ],
+  );
+  final packages = PackagesController(
+    WorkerPackagesBackend(worker),
+    log,
+    // Pythons that uv downloads, shared by projects (only the interpreter).
+    pythonFolder: p.join(support.path, 'python'),
   );
   final themeController = ThemeController(preferences.settings.themeMode);
   themeController.addListener(
@@ -173,6 +189,7 @@ Future<void> _start() async {
       evaluations: evaluations,
       training: training,
       notebooks: notebooks,
+      packages: packages,
       windowController: windowController,
       projects: projects,
       tasks: tasks,

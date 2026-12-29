@@ -287,6 +287,7 @@ class NotebookController extends ChangeNotifier {
         python: manager.pythonFor(project)!,
         workingDir: p.dirname(path),
         environment: manager.environmentOf(project),
+        sandbox: manager.sandboxRequest(project),
       );
       return true;
     } on AppError catch (error) {
@@ -417,8 +418,12 @@ class NotebookController extends ChangeNotifier {
               python: manager.pythonFor(project)!,
               workingDir: p.dirname(path),
               environment: manager.environmentOf(project),
+              sandbox: manager.sandboxRequest(project),
             )
-          : await _backend.restart(path);
+          : await _backend.restart(
+              path,
+              sandbox: manager.sandboxRequest(project),
+            );
     } on AppError catch (error) {
       notice = error.message;
       kernel = const KernelState(state: 'none');

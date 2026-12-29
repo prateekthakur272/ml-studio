@@ -18,6 +18,8 @@ void main() {
       final worker = WorkerManager(systemRuntime());
       addTearDown(worker.dispose);
       await worker.start();
+      await addToSystemProject('llama-cpp-python');
+      worker.project = await systemProject();
       final client = worker.client!;
 
       final signature = await client.describeModel(model!);

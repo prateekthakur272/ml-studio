@@ -18,6 +18,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"runtime"
+	"strings"
 	"sync"
 	"time"
 
@@ -214,8 +215,12 @@ func (s *Supervisor) start() (*Instance, error) {
 			cmd.Env = append(cmd.Env, name+"="+value)
 		}
 	}
+	cmd.Env = append(cmd.Env, s.spec.Env...)
 	cmd.Env = append(cmd.Env, TokenEnv+"="+token)
-	cmd.Stderr = os.Stderr
+	// What it says goes to our log, and the last of it is kept: when a service
+	// dies before it is ready, that is the reason worth showing.
+	said := &tail{}
+	cmd.Stderr = io.MultiWriter(os.Stderr, said)
 	// Do not wait on output pipes a grandchild might still hold.
 	cmd.WaitDelay = time.Second
 	stdin, err := cmd.StdinPipe()
@@ -244,6 +249,9 @@ func (s *Supervisor) start() (*Instance, error) {
 	select {
 	case port = <-ready:
 	case <-instance.Done:
+		if reason := said.last(); reason != "" {
+			return nil, fmt.Errorf("it exited before it was ready: %s", reason)
+		}
 		return nil, errors.New("it exited before it was ready")
 	case <-time.After(s.spec.StartTimeout):
 		s.stop(instance)
@@ -358,4 +366,73 @@ func newToken() (string, error) {
 		return "", err
 	}
 	return base64.URLEncoding.EncodeToString(raw), nil
+}
+
+// tail remembers the last few lines a process wrote.
+type tail struct {
+	mu      sync.Mutex
+	lines   []string
+	partial string
+}
+
+const (
+	tailLines   = 6
+	tailMaxLine = 300
+)
+
+func (t *tail) Write(data []byte) (int, error) {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	text := t.partial + string(data)
+	for {
+		end := strings.IndexByte(text, '\n')
+		if end < 0 {
+			break
+		}
+		if line := strings.TrimSpace(text[:end]); line != "" {
+			t.lines = append(t.lines, line)
+			if len(t.lines) > tailLines {
+				t.lines = t.lines[1:]
+			}
+		}
+		text = text[end+1:]
+	}
+	if len(text) > 4*tailMaxLine {
+		text = text[len(text)-4*tailMaxLine:]
+	}
+	t.partial = text
+	return len(data), nil
+}
+
+// last is the line that most likely says why it stopped: the latest that is
+// not a log record of ours, else the latest log record's message.
+func (t *tail) last() string {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	lines := append([]string(nil), t.lines...)
+	if rest := strings.TrimSpace(t.partial); rest != "" {
+		lines = append(lines, rest)
+	}
+	for i := len(lines) - 1; i >= 0; i-- {
+		line := lines[i]
+		var record struct {
+			Message  string `json:"message"`
+			Severity string `json:"severity"`
+		}
+		if strings.HasPrefix(line, "{") && json.Unmarshal([]byte(line), &record) == nil {
+			if record.Message != "" && (record.Severity == "error" || record.Severity == "warning") {
+				return clip(record.Message)
+			}
+			continue // an ordinary record says nothing about a failure
+		}
+		return clip(line)
+	}
+	return ""
+}
+
+func clip(text string) string {
+	if len(text) > tailMaxLine {
+		return text[:tailMaxLine] + "…"
+	}
+	return text
 }

@@ -24,11 +24,10 @@ from adapters.base.errors import AdapterError
 from adapters.pytorch_format.catalog import CACHE
 from adapters.pytorch_format.pickle_reader import FULL_MODEL_MESSAGE
 from services.log import log
-from services.sandbox import confine
+from services.sandbox import confine, python_roots
 
 TASK_TYPE = "convert.pytorch_to_onnx"
-TIMEOUT = 30 * 60.0  # from source, the first run downloads PyTorch
-CONVERTER = Path(__file__).resolve().parents[1] / "converter"
+TIMEOUT = 30 * 60.0
 MAX_SIZE = 64 * 1024 * 1024  # elements of the example input
 _SUFFIXES = {".pt", ".pth"}
 
@@ -37,12 +36,12 @@ class ConversionError(Exception):
     """A failure with a message written for the user."""
 
 
-def request(config: dict) -> tuple[Path, Path, list[int] | None]:
-    """Source file, output folder and input shape, or ValueError for a bad request."""
+def request(config: dict) -> tuple[Path, Path, list[int] | None, Path]:
+    """Source file, output folder, input shape and project, or ValueError."""
     if config.get("allow_code_execution") is not True:
         raise ValueError("conversion runs code from the file and needs allow_code_execution")
     paths = []
-    for key in ("source", "output_dir"):
+    for key in ("source", "output_dir", "project"):
         value = config.get(key)
         if not isinstance(value, str) or not Path(value).is_absolute():
             raise ValueError(f"{key} must be an absolute path")
@@ -52,7 +51,7 @@ def request(config: dict) -> tuple[Path, Path, list[int] | None]:
         positive = isinstance(shape, list) and all(type(d) is int and d > 0 for d in shape)
         if not positive or not 1 <= len(shape) <= 8 or math.prod(shape) > MAX_SIZE:
             raise ValueError("input_shape must be a short list of positive whole numbers")
-    return paths[0], paths[1], shape
+    return paths[0], paths[1], shape, paths[2]
 
 
 def check_convertible(source: Path) -> None:
@@ -72,9 +71,27 @@ def check_convertible(source: Path) -> None:
     raise ConversionError("This file holds only weights; it can be imported as it is.")
 
 
+def bundled_uv() -> Path | None:
+    """The `uv` shipped with a built app: dist/bin/mlstudio-service -> dist/uv/."""
+    if not getattr(sys, "frozen", False):
+        return None
+    found = Path(sys.executable).resolve().parents[1] / "uv" / _uv_name()
+    return found if found.is_file() else None
+
+
+def _uv_name() -> str:
+    return "uv.exe" if os.name == "nt" else "uv"
+
+
 def find_uv() -> str | None:
-    """An app started from the desktop has a short PATH, so look further."""
-    name = "uv.exe" if os.name == "nt" else "uv"
+    """The `uv` to use: the one this app ships, else one on the machine. An app
+    started from the desktop has a short PATH, so look further."""
+    chosen = os.environ.get("ML_STUDIO_UV")  # a developer's or tester's own
+    if chosen and Path(chosen).is_file():
+        return chosen
+    if (shipped := bundled_uv()) is not None:
+        return str(shipped)
+    name = _uv_name()
     places = [
         Path.home() / ".local" / "bin",
         Path.home() / ".cargo" / "bin",
@@ -84,35 +101,9 @@ def find_uv() -> str | None:
     return shutil.which("uv") or next((str(p / name) for p in places if (p / name).is_file()), None)
 
 
-def _prepare_source() -> tuple[list[str], list[Path]]:
-    """The converter's environment, made with uv. Downloads packages only."""
-    venv = CONVERTER / ".venv"
-    python = venv / ("Scripts/python.exe" if os.name == "nt" else "bin/python")
-    uv = find_uv()
-    if uv is not None:
-        done = subprocess.run(
-            [uv, "sync", "--locked", "--project", str(CONVERTER), "--python", "3.12"],
-            capture_output=True,
-            text=True,
-            env=_environment(None),
-            timeout=TIMEOUT,
-        )
-        if done.returncode:
-            raise ConversionError(f"The converter could not be installed: {_last(done.stderr)}")
-    elif not python.is_file():
-        raise ConversionError(
-            "Conversion needs uv, which is not installed. Get it from "
-            "https://docs.astral.sh/uv/ and try again."
-        )
-    # A virtual environment borrows the standard library of the Python that made it.
-    home = python.resolve().parents[1]
-    program = [str(python), "-I", str(CONVERTER / "export.py")]
-    return program, [CONVERTER.resolve(), home, *_commit_files(CONVERTER)]
-
-
 def _commit_files(folder: Path) -> list[Path]:
-    """Ultralytics looks for a repository around itself. Inside one (a source
-    run, or a build in the source tree) let it read which commit, and no more."""
+    """Ultralytics looks for a repository around itself. Inside one (a project
+    kept in git) let it read which commit, and no more."""
     return [
         parent / ".git" / name
         for parent in folder.resolve().parents
@@ -121,16 +112,65 @@ def _commit_files(folder: Path) -> list[Path]:
     ]
 
 
-def converter() -> tuple[list[str], list[Path]]:
-    """The command that exports, and the folders it has to read."""
-    if not getattr(sys, "frozen", False):
-        return _prepare_source()
-    # dist/bin/mlstudio-service -> dist/converter/
-    folder = Path(sys.executable).resolve().parents[1] / "converter"
-    program = folder / ("mlstudio-converter.exe" if os.name == "nt" else "mlstudio-converter")
-    if not program.is_file():
-        raise ConversionError("This build of ML Studio was made without the converter.")
-    return [str(program)], [folder, *_commit_files(folder)]
+def scripts_dir() -> Path:
+    """ML Studio's own scripts for work that needs a project's Python: next to
+    the runtime's code, or beside the built runtime (dist/bin -> dist/scripts)."""
+    if getattr(sys, "frozen", False):
+        return Path(sys.executable).resolve().parents[1] / "scripts"
+    return Path(__file__).resolve().parents[1] / "scripts"
+
+
+# Package names for the modules a script imports, where they differ.
+MODULE_PACKAGES = {"PIL": "pillow", "sklearn": "scikit-learn", "cv2": "opencv-python-headless"}
+_FIND = (
+    "import importlib.util as u, sys\n"
+    "print(' '.join(m for m in sys.argv[1:] if u.find_spec(m) is None))"
+)
+
+
+def project_python(project: str | Path) -> Path:
+    """The project's own interpreter, or ConversionError saying how to get one."""
+    python = Path(project) / ".mlstudio" / "python" / ".venv"
+    python = python / ("Scripts/python.exe" if os.name == "nt" else "bin/python")
+    if not python.is_file():
+        raise ConversionError(
+            "This project has no Python environment yet. Create it in Python packages first."
+        )
+    return python
+
+
+def project_interpreter(
+    project: str | Path, needs: list[str], script: str = "export.py"
+) -> tuple[list[str], list[Path]]:
+    """The command that runs one of our scripts on the project's interpreter,
+    and the folders it has to read. The runtime owns the scripts; the project
+    owns the interpreter and the libraries (torch, scikit-learn...) it imports.
+    If a library is missing the error says which, and how to add it."""
+    python = project_python(project)
+    try:
+        done = subprocess.run(
+            [str(python), "-I", "-c", _FIND, *needs],
+            capture_output=True,
+            text=True,
+            timeout=60,
+            env=_environment(None),
+        )
+    except (OSError, subprocess.TimeoutExpired) as error:
+        raise ConversionError(f"The project's Python could not be run: {error}") from error
+    if done.returncode != 0:
+        raise ConversionError(
+            "The project's Python could not be run. Recreate its environment in Python packages."
+        )
+    missing = done.stdout.split()
+    if missing:
+        names = sorted({MODULE_PACKAGES.get(m, m) for m in missing})
+        raise ConversionError(
+            f"This project's Python environment is missing {', '.join(names)}. "
+            f"Add {'it' if len(names) == 1 else 'them'} in Python packages, then try again."
+        )
+    folder = scripts_dir()
+    readable = [*python_roots(str(python)), folder.resolve(), *_commit_files(python.parent)]
+    return [str(python), "-I", str(folder / script)], readable
 
 
 def _environment(work: Path | None) -> dict[str, str]:
@@ -179,10 +219,12 @@ def convert(
     output_dir: Path,
     cancelled: threading.Event,
     shape: list[int] | None = None,
+    project: Path | None = None,
 ) -> Path | None:
-    """The new ONNX file, or None when cancelled. The source is never changed."""
+    """The new ONNX file, or None when cancelled. The source is never changed.
+    It runs on the project's interpreter, so that needs torch and onnx."""
     check_convertible(source)
-    program, readable = converter()
+    program, readable = project_interpreter(project, ["torch", "onnx"])
     arguments = ["--input", "model.pt"]
     if shape is not None:
         arguments += ["--shape", ",".join(map(str, shape))]

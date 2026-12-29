@@ -43,6 +43,9 @@ func fakeService(mode string, args []string) {
 	switch mode {
 	case "exit":
 		os.Exit(7)
+	case "complain":
+		fmt.Fprintln(os.Stderr, "runtime is not set up: no interpreter at /x/.venv/bin/python")
+		os.Exit(3)
 	case "silent":
 		_, _ = io.Copy(io.Discard, os.Stdin)
 		return
@@ -119,6 +122,10 @@ type harness struct {
 	logs []string
 }
 
+// omitAppCommand leaves the app-wide command out of the manifest (a test sets
+// it for one test, so those tests do not run in parallel).
+var omitAppCommand bool
+
 const singletonLines = "instances = \"singleton\"\n"
 
 func start(t *testing.T, mode string, adjust ...func(*config.Service, *supervisor.Policy)) *harness {
@@ -146,9 +153,13 @@ func startWith(t *testing.T, mode, instances string,
 		change(spec, &policy)
 	}
 	manifestPath := filepath.Join(t.TempDir(), "services.toml")
-	text := fmt.Sprintf("manifest_version = 1\n[services.fake]\n"+instances+
-		"command = [%q, \"-fake-service\", %q]\ninterfaces = [\"test.Fake\"]\nstart_timeout = %q\n",
-		self, mode, spec.StartTimeout.String())
+	command := fmt.Sprintf("command = [%q, \"-fake-service\", %q]\n", self, mode)
+	if omitAppCommand {
+		command = ""
+	}
+	text := fmt.Sprintf("manifest_version = 1\n[services.fake]\n"+instances+command+
+		"interfaces = [\"test.Fake\"]\nstart_timeout = %q\n",
+		spec.StartTimeout.String())
 	if err := os.WriteFile(manifestPath, []byte(text), 0o600); err != nil {
 		t.Fatal(err)
 	}
@@ -442,5 +453,93 @@ func TestAPerKeyCallWithoutARequestIsRejected(t *testing.T) {
 	var frame router.Frame
 	if status.Code(stream.RecvMsg(&frame)) != codes.InvalidArgument {
 		t.Fatal("want INVALID_ARGUMENT")
+	}
+}
+
+func TestAServiceThatDiesSaysWhy(t *testing.T) {
+	h := start(t, "complain", func(s *config.Service, _ *supervisor.Policy) {
+		s.StartTimeout = 5 * time.Second
+	})
+	got := h.call(context.Background(), "Echo", "", appToken)
+	message := status.Convert(got.err).Message()
+	if status.Code(got.err) != codes.Unavailable ||
+		!strings.Contains(message, "exited before it was ready: runtime is not set up") {
+		t.Fatalf("the reason was lost: %v", got.err)
+	}
+}
+
+// A project's calls run on that project's own interpreter: here a link to the
+// test binary stands in for the project's Python.
+func projectWith(t *testing.T, name string) string {
+	t.Helper()
+	self, err := os.Executable()
+	if err != nil {
+		t.Fatal(err)
+	}
+	root := filepath.Join(t.TempDir(), name)
+	python := router.ProjectPython(root)
+	if err := os.MkdirAll(filepath.Dir(python), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink(self, python); err != nil {
+		t.Skip("cannot link an interpreter here: " + err.Error())
+	}
+	return root
+}
+
+const projectLines = singletonLines +
+	"project_command = [\"{python}\", \"-fake-service\", \"serve\"]\n"
+
+func callFor(h *harness, project string, extra ...string) reply {
+	ctx := metadata.AppendToOutgoingContext(context.Background(),
+		append([]string{router.ProjectHeader, project}, extra...)...)
+	return h.call(ctx, "Echo", "x", appToken)
+}
+
+func TestACallForAProjectRunsOnThatProjectsPython(t *testing.T) {
+	h := startWith(t, "serve", projectLines)
+	one, two := projectWith(t, "one"), projectWith(t, "two")
+	a, b := callFor(h, one), callFor(h, two)
+	if a.err != nil || b.err != nil {
+		t.Fatalf("calls failed: %v, %v", a.err, b.err)
+	}
+	pa, pb := first(a.trailer, "x-pid"), first(b.trailer, "x-pid")
+	if pa == "" || pa == pb {
+		t.Fatalf("each project needs its own process, got %q and %q", pa, pb)
+	}
+	if again := first(callFor(h, one).trailer, "x-pid"); again != pa {
+		t.Fatalf("the same project started a second process: %s then %s", pa, again)
+	}
+	app := first(h.call(context.Background(), "Echo", "x", appToken).trailer, "x-pid")
+	if app == "" || app == pa || app == pb {
+		t.Fatalf("a call with no project should use the app-wide process, got %q", app)
+	}
+	asked := first(callFor(h, one, router.ScopeHeader, "app").trailer, "x-pid")
+	if asked != app {
+		t.Fatalf("scope app should use the app-wide process: %q vs %q", asked, app)
+	}
+}
+
+func TestAProjectWithoutAPythonSaysSo(t *testing.T) {
+	h := startWith(t, "serve", projectLines)
+	got := callFor(h, filepath.Join(t.TempDir(), "empty"))
+	if status.Code(got.err) != codes.FailedPrecondition ||
+		first(got.trailer, router.ErrorHeader) != "PROJECT_ENV_MISSING" ||
+		!strings.Contains(status.Convert(got.err).Message(), "Python packages") {
+		t.Fatalf("got %v / %v", got.err, got.trailer)
+	}
+}
+
+func TestAServiceOnlyForProjectsNeedsOne(t *testing.T) {
+	omitAppCommand = true
+	t.Cleanup(func() { omitAppCommand = false })
+	h := startWith(t, "serve", projectLines)
+	got := h.call(context.Background(), "Echo", "x", appToken)
+	if status.Code(got.err) != codes.FailedPrecondition ||
+		first(got.trailer, router.ErrorHeader) != "PROJECT_REQUIRED" {
+		t.Fatalf("got %v / %v", got.err, got.trailer)
+	}
+	if ok := callFor(h, projectWith(t, "p")); ok.err != nil {
+		t.Fatal(ok.err)
 	}
 }

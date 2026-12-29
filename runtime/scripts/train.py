@@ -322,10 +322,6 @@ def run(config: dict) -> None:
             "lr": round(optimizer.param_groups[0]["lr"], 8),
             "seconds": round(time.monotonic() - began, 2),
         }
-        metrics_file.write(json.dumps(row) + "\n")
-        metrics_file.flush()
-        print(json.dumps(row), flush=True)
-
         if row["val_acc"] > best_acc:
             best_acc, best_epoch = row["val_acc"], epoch
             save_atomically(torch, model.state_dict(), run_dir / "best.pt")
@@ -341,6 +337,11 @@ def run(config: dict) -> None:
             },
             last,
         )
+        # Reported only once it can be resumed from: an epoch you have seen is
+        # an epoch that is safe, even if the run is stopped this instant.
+        metrics_file.write(json.dumps(row) + "\n")
+        metrics_file.flush()
+        print(json.dumps(row), flush=True)
 
     if not (run_dir / "best.pt").is_file():
         fail("No epoch was trained.")

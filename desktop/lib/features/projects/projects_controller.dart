@@ -53,6 +53,20 @@ class ProjectsController extends ChangeNotifier {
     show(id);
   });
 
+  /// Renames the project. Returns what is wrong with the name, in words, or
+  /// null when it worked.
+  Future<String?> rename(String id, String name) async {
+    try {
+      await _repository.rename(id, name);
+      projects = await _repository.list();
+      _log.record('info', 'projects', 'PROJECT_RENAMED', name.trim());
+      notifyListeners();
+      return null;
+    } on AppError catch (failure) {
+      return failure.message;
+    }
+  }
+
   /// Removes metadata only; files on disk are untouched.
   Future<bool> delete(String id) => _run(() async {
     await _repository.delete(id);

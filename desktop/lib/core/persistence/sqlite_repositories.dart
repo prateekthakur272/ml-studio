@@ -189,6 +189,33 @@ class SqliteProjectRepository implements ProjectRepository {
   }
 
   @override
+  Future<Project> rename(String id, String name) async {
+    final trimmed = name.trim();
+    if (trimmed.isEmpty || trimmed.length > 120) {
+      throw _invalid('Enter a project name of 1 to 120 characters.');
+    }
+    final rows = await _db.query('projects', where: 'id = ?', whereArgs: [id]);
+    if (rows.isEmpty) throw _invalid('The project no longer exists.');
+    final now = _clock().toUtc().millisecondsSinceEpoch;
+    await _db.update(
+      'projects',
+      {'name': trimmed, 'updated_at': now},
+      where: 'id = ?',
+      whereArgs: [id],
+    );
+    final project = _project({
+      ...rows.single,
+      'name': trimmed,
+      'updated_at': now,
+    });
+    // The folder's own file carries the name too, so a project opened from
+    // its folder later keeps it. A folder that cannot be written only means
+    // that; the rename itself stands.
+    await ProjectFolder.rename(project.rootPath, trimmed, _clock);
+    return project;
+  }
+
+  @override
   Future<void> delete(String id) async {
     // Only the app's note of the project goes; its own database stays in its
     // folder, so opening the folder again brings everything back.
@@ -416,6 +443,21 @@ class SqliteArtifactRepository implements ArtifactRepository {
         'created_at': model.createdAt.toUtc().millisecondsSinceEpoch,
       });
     });
+  }
+
+  @override
+  Future<void> rename(
+    String projectId,
+    String artifactId,
+    String displayName,
+  ) async {
+    final db = await _dbs.forProject(projectId);
+    await db.update(
+      'artifacts',
+      {'display_name': displayName},
+      where: 'id = ?',
+      whereArgs: [artifactId],
+    );
   }
 
   @override

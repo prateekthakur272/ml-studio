@@ -105,12 +105,7 @@ void main() {
       );
     final store = MemoryNotebookSettings()
       ..saved[root.path] = {'python': python};
-    final notebooks = NotebooksController(
-      backend,
-      LogStore(),
-      environmentFolder: p.join(root.path, 'env'),
-      store: store,
-    );
+    final notebooks = NotebooksController(backend, LogStore(), store: store);
     addTearDown(notebooks.dispose);
     final path = p.join(root.path, 'notebooks', 'Evaluate-pets.ipynb');
     Directory(p.dirname(path)).createSync();
@@ -243,7 +238,6 @@ void main() {
                 notebooks: NotebooksController(
                   backend,
                   LogStore(),
-                  environmentFolder: p.join(root.path, 'none'),
                   store: store,
                 ),
                 project: project,

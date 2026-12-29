@@ -10,6 +10,8 @@ import '../../app/app_services.dart';
 import '../../app/commands/app_command.dart';
 import '../../app/window_manager.dart';
 import '../../components/buttons.dart';
+import '../../components/context_menu.dart';
+import '../../components/rename_dialog.dart';
 import '../../components/dot_pattern.dart';
 import '../../components/illustrations.dart';
 import '../../components/layout.dart';
@@ -125,6 +127,63 @@ class _LauncherWindowState extends State<LauncherWindow> {
       _notice =
           'No ML Studio project found in "${p.basename(normalized)}". Use "New project" to initialize a project subfolder.';
     });
+  }
+
+  Future<void> _renameProject(Project project) => showRenameDialog(
+    context,
+    title: 'Rename project',
+    current: project.name,
+    note: 'Only the name changes. The project’s folder keeps its name.',
+    onSubmit: (name) => widget.projects.rename(project.id, name),
+  );
+
+  /// What a right click on a recent project offers.
+  void _projectMenu(Project project, Offset position) {
+    final services = AppServices.of(context);
+    showContextMenu(
+      context,
+      position,
+      title: project.name,
+      titleIcon: Icons.folder_rounded,
+      [
+        MenuAction(
+          'Open',
+          Icons.folder_open_rounded,
+          () => widget.projects.open(project.id),
+        ),
+        MenuAction(
+          'Rename…',
+          Icons.drive_file_rename_outline_rounded,
+          () => _renameProject(project),
+        ),
+        menuDivider,
+        MenuAction(
+          Platform.isMacOS
+              ? 'Reveal in Finder'
+              : Platform.isWindows
+              ? 'Show in Explorer'
+              : 'Show in file manager',
+          Icons.folder_open_outlined,
+          () => services.reveal(project.rootPath),
+        ),
+        MenuAction(
+          'Copy path',
+          Icons.content_copy_rounded,
+          () => services.copyText(project.rootPath),
+        ),
+        menuDivider,
+        MenuAction(
+          'Remove from the list…',
+          Icons.link_off_rounded,
+          widget.tasks.hasUnfinished(project.id) ||
+                  widget.models.importing.contains(project.id)
+              ? null
+              : () => _confirmDelete(project),
+          danger: true,
+          note: 'work is running',
+        ),
+      ],
+    );
   }
 
   Future<void> _confirmDelete(Project project) async {
@@ -618,6 +677,7 @@ class _LauncherWindowState extends State<LauncherWindow> {
                   project: project,
                   onOpen: () => widget.projects.open(project.id),
                   onDelete: () => _confirmDelete(project),
+                  onMenu: (position) => _projectMenu(project, position),
                 );
               },
             ),
@@ -772,11 +832,15 @@ class _RecentProjectRow extends StatelessWidget {
     required this.project,
     required this.onOpen,
     required this.onDelete,
+    required this.onMenu,
   });
 
   final Project project;
   final VoidCallback onOpen;
   final VoidCallback onDelete;
+
+  /// A right click, with where it was.
+  final void Function(Offset position) onMenu;
 
   String _relativeTime(DateTime time) {
     final diff = DateTime.now().difference(time);
@@ -795,6 +859,7 @@ class _RecentProjectRow extends StatelessWidget {
     return HoverBuilder(
       cursor: SystemMouseCursors.click,
       onTap: onOpen,
+      onSecondaryTapUp: (details) => onMenu(details.globalPosition),
       builder: (context, hovered) {
         return Container(
           padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),

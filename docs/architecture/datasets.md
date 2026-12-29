@@ -96,8 +96,8 @@ be trained.
 
 - Settings: epochs, batch size, learning rate, image size, seed, device
   (CPU, Apple GPU, CUDA), and a few augmentations.
-- The trainer is a child process in its own environment, the one the converter
-  already uses (`runtime/converter/`, to be renamed `runtime/trainer/`).
+- The trainer is a child process running `runtime/scripts/train.py` on the
+  project's own Python (see `packages.md`); the project must have PyTorch.
 - It writes a checkpoint every epoch, so a stopped run can resume.
 - Quitting the app stops training (the app owns the processes). The app warns
   first.

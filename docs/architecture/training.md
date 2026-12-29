@@ -23,16 +23,16 @@ from the network are a separate step that is not built.
 app ── StartTask("train.classifier") ──▶ binder ──▶ tasks process
                                                        │ reads the dataset, writes samples.json
                                                        ▼
-                       sandboxed child: converter executable  `export.py train`
+                       sandboxed child: project's Python  `scripts/train.py`
                        (no network; writes only in the run folder)
                                                        │ JSON lines on stdout
                          metrics, progress, log ◀──────┘   model.onnx at the end
 ```
 
 - **Why a child process.** Training uses PyTorch, which the runtime itself never
-  imports. The child is the converter's environment (`runtime/converter/`) and,
-  in a release, its frozen executable (`dist/converter/`), started as
-  `mlstudio-converter train --config train.json`: one executable for both jobs.
+  imports. The child is the project's own interpreter running
+  `runtime/scripts/train.py --config train.json` (task config carries
+  `project`); the project needs torch, torchvision, Pillow and onnx.
   A crash, an out-of-memory error or a cancel affects only that process.
 - **Sandbox.** The same confinement as conversion (`services/sandbox.py`): no
   network, writes only inside the run folder, reads only the dataset folder and

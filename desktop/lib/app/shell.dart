@@ -22,8 +22,12 @@ import '../features/evaluations/evaluation_list.dart';
 import '../features/evaluations/evaluation_view.dart';
 import '../features/evaluations/evaluations_controller.dart';
 import '../components/context_menu.dart';
+import '../components/rename_dialog.dart';
 import '../features/projects/explorer_target.dart';
+import '../features/projects/sandbox_settings.dart';
 import '../features/notebooks/notebook_view.dart';
+import '../features/packages/packages_controller.dart';
+import '../features/packages/packages_view.dart';
 import '../features/notebooks/notebooks_controller.dart';
 import '../features/training/training_controller.dart';
 import '../features/training/training_dialog.dart';
@@ -77,12 +81,14 @@ class WorkspaceShell extends StatefulWidget {
     this.evaluations,
     this.training,
     this.notebooks,
+    this.packages,
   });
 
   final DatasetsController? datasets;
   final EvaluationsController? evaluations;
   final TrainingController? training;
   final NotebooksController? notebooks;
+  final PackagesController? packages;
 
   final Project project;
   final ProjectsController projects;
@@ -117,6 +123,7 @@ class _WorkspaceShellState extends State<WorkspaceShell> {
   EvaluationsController? get _evaluations => widget.evaluations;
   TrainingController? get _training => widget.training;
   NotebooksController? get _notebooks => widget.notebooks;
+  PackagesController? get _packages => widget.packages;
   bool get _isMacDesktop => !kIsWeb && Platform.isMacOS;
 
   late final Preferences _prefs;
@@ -133,6 +140,8 @@ class _WorkspaceShellState extends State<WorkspaceShell> {
   @override
   void initState() {
     super.initState();
+    // The services the user uses run on this project's own Python.
+    widget.tasks.worker.project = widget.project.rootPath;
     _prefs = AppServices.of(context).preferences;
     final saved = _prefs.state;
     _left = saved.leftWidth;
@@ -149,6 +158,11 @@ class _WorkspaceShellState extends State<WorkspaceShell> {
       Cmd.evaluationNew: () => _newEvaluation(),
       Cmd.trainingNew: () => _newTraining(),
       Cmd.notebookNew: _newNotebook,
+      Cmd.packagesOpen: _openPackages,
+      Cmd.notebookRename: () {
+        final path = _notebookPath(_activeTab);
+        if (path != null) _renameNotebook(path);
+      },
       Cmd.toggleExplorer: () => setState(() => _showLeft = !_showLeft),
       Cmd.toggleInspector: () => _toggleRightPane(_RightPane.inspector),
       Cmd.toggleWarnings: () => _toggleRightPane(_RightPane.warnings),
@@ -202,6 +216,7 @@ class _WorkspaceShellState extends State<WorkspaceShell> {
   @override
   void didUpdateWidget(WorkspaceShell oldWidget) {
     super.didUpdateWidget(oldWidget);
+    widget.tasks.worker.project = widget.project.rootPath;
     if (oldWidget.project.id != widget.project.id) {
       _disposePlaygrounds();
       _openTabs
@@ -214,7 +229,6 @@ class _WorkspaceShellState extends State<WorkspaceShell> {
           _models.load(_project.id);
           _datasets?.load(_project.id);
           _evaluations?.load(_project.id);
-          _training?.load(_project.id);
           _training?.load(_project.id);
         }
       });
@@ -328,6 +342,7 @@ class _WorkspaceShellState extends State<WorkspaceShell> {
     if (tab == settingsTab) return 'Settings';
     if (_run(tab) case final run?) return 'Run: ${run.modelName}';
     if (_trainingRun(tab) case final run?) return 'Training: ${run.name}';
+    if (tab.startsWith(packagesTabPrefix)) return 'Python packages';
     if (_notebookPath(tab) case final path?) return p.basename(path);
     if (tab.startsWith(compareTabPrefix)) return 'Compare runs';
     if (_datasetId(tab) case final id?) {
@@ -500,6 +515,8 @@ class _WorkspaceShellState extends State<WorkspaceShell> {
     final hasModels = _models.modelsOf(_project.id)?.isNotEmpty ?? false;
     final canImport =
         _models.canImport && !_models.importing.contains(_project.id);
+    final workerUp = _models.backend.ready;
+    final importNote = workerUp ? 'busy importing' : 'start the worker';
 
     switch (target) {
       case OverviewTarget():
@@ -517,11 +534,23 @@ class _WorkspaceShellState extends State<WorkspaceShell> {
             Icons.dashboard_outlined,
             () => _showTab(_overviewTab),
           ),
+          MenuAction(
+            'Rename project…',
+            Icons.drive_file_rename_outline_rounded,
+            _renameProject,
+          ),
+          if (_packages != null)
+            MenuAction(
+              'Python packages…',
+              Icons.inventory_2_outlined,
+              _openPackages,
+            ),
           menuDivider,
           MenuAction(
             'Import model…',
             Icons.file_open_outlined,
             canImport ? _importModel : null,
+            note: importNote,
           ),
           if (_datasets != null)
             MenuAction('Add dataset…', Icons.dataset_outlined, _addDataset),
@@ -532,12 +561,14 @@ class _WorkspaceShellState extends State<WorkspaceShell> {
               'New training run…',
               Icons.model_training_rounded,
               hasDatasets ? () => _newTraining() : null,
+              note: 'needs a dataset',
             ),
           if (_evaluations != null)
             MenuAction(
               'New evaluation…',
               Icons.bar_chart_rounded,
               hasModels && hasDatasets ? () => _newEvaluation() : null,
+              note: hasModels ? 'needs a dataset' : 'needs a model',
             ),
           menuDivider,
           reveal(root),
@@ -550,6 +581,7 @@ class _WorkspaceShellState extends State<WorkspaceShell> {
               'Import model…',
               Icons.file_open_outlined,
               canImport ? _importModel : null,
+              note: importNote,
             ),
           ],
           'datasets' => [
@@ -560,6 +592,7 @@ class _WorkspaceShellState extends State<WorkspaceShell> {
               'New training run…',
               Icons.model_training_rounded,
               hasDatasets ? () => _newTraining() : null,
+              note: 'needs a dataset',
             ),
           ],
           'evaluations' => [
@@ -567,6 +600,7 @@ class _WorkspaceShellState extends State<WorkspaceShell> {
               'New evaluation…',
               Icons.bar_chart_rounded,
               hasModels && hasDatasets ? () => _newEvaluation() : null,
+              note: hasModels ? 'needs a dataset' : 'needs a model',
             ),
           ],
           'notebooks' => [
@@ -586,16 +620,25 @@ class _WorkspaceShellState extends State<WorkspaceShell> {
             _models.open(artifact);
             _showTab('$modelTabPrefix${artifact.id}');
           }),
+          // Why it cannot be (a model that cannot run here, no worker) is on
+          // the overview's Playground button; here it is just greyed out.
           MenuAction(
-            blocked == null ? 'Open in Playground' : 'Playground: $blocked',
+            'Open in Playground',
             Icons.play_arrow_rounded,
             blocked == null ? () => _openPlayground(artifact.id) : null,
+            note: workerUp ? 'not for this model' : 'start the worker',
+          ),
+          MenuAction(
+            'Rename…',
+            Icons.drive_file_rename_outline_rounded,
+            () => _renameModel(artifact),
           ),
           if (_evaluations != null)
             MenuAction(
               'Evaluate on a dataset…',
               Icons.bar_chart_rounded,
               hasDatasets ? () => _newEvaluation(modelId: artifact.id) : null,
+              note: 'needs a dataset',
             ),
           menuDivider,
           reveal(path),
@@ -629,6 +672,7 @@ class _WorkspaceShellState extends State<WorkspaceShell> {
               'Evaluate a model on it…',
               Icons.bar_chart_rounded,
               hasModels ? () => _newEvaluation(datasetId: dataset.id) : null,
+              note: 'needs a model',
             ),
           menuDivider,
           reveal(dataset.path),
@@ -669,6 +713,7 @@ class _WorkspaceShellState extends State<WorkspaceShell> {
               training != null && training.canResume(run)
                   ? () => training.resume(_project, run)
                   : null,
+              note: workerUp ? 'dataset is gone' : 'start the worker',
             ),
           if (run.status != 'running' && training != null)
             MenuAction(
@@ -685,6 +730,7 @@ class _WorkspaceShellState extends State<WorkspaceShell> {
                         initial: settings,
                       ),
                     ),
+              note: 'start the worker',
             ),
           menuDivider,
           if (Directory(run.runDir).existsSync()) reveal(run.runDir),
@@ -772,6 +818,12 @@ class _WorkspaceShellState extends State<WorkspaceShell> {
             Icons.menu_book_outlined,
             () => _showTab('$notebookTabPrefix$path'),
           ),
+          MenuAction(
+            'Rename…',
+            Icons.drive_file_rename_outline_rounded,
+            () => _renameNotebook(path),
+            shortcut: 'F2',
+          ),
           MenuAction('Duplicate', Icons.copy_all_rounded, () {
             final copy = _notebooks?.duplicate(path);
             setState(() {});
@@ -819,6 +871,70 @@ class _WorkspaceShellState extends State<WorkspaceShell> {
     }
   }
 
+  Future<void> _renameProject() async {
+    await showRenameDialog(
+      context,
+      title: 'Rename project',
+      current: _project.name,
+      note:
+          'Only the name changes. The project’s folder on disk keeps its '
+          'name.',
+      onSubmit: (name) => _projects.rename(_project.id, name),
+    );
+  }
+
+  Future<void> _renameModel(Artifact artifact) async {
+    await showRenameDialog(
+      context,
+      title: 'Rename model',
+      current: artifact.displayName,
+      note:
+          'Only the name shown in ML Studio changes. The file '
+          '${p.basename(Uri.parse(artifact.uri).toFilePath())} keeps its name.',
+      onSubmit: (name) => _models.rename(_project.id, artifact.id, name),
+    );
+  }
+
+  /// Asks for a new name for a notebook and renames it, with its tab.
+  Future<void> _renameNotebook(String path) async {
+    final notebooks = _notebooks;
+    if (notebooks == null) return;
+    final controller = notebooks.controller(path);
+    final running = controller?.kernel.running ?? false;
+    await showRenameDialog(
+      context,
+      title: 'Rename notebook',
+      current: p.basenameWithoutExtension(path),
+      suffix: '.ipynb',
+      note: running
+          ? 'Its kernel is stopped by renaming, so the variables in it are '
+                'forgotten.'
+          : null,
+      onSubmit: (name) async {
+        try {
+          final target = await notebooks.rename(_project, path, name);
+          if (!mounted) return null;
+          setState(() {
+            final old = '$notebookTabPrefix$path';
+            final renamed = '$notebookTabPrefix$target';
+            final at = _openTabs.indexOf(old);
+            if (at >= 0) _openTabs[at] = renamed;
+            if (_activeTab == old) _activeTab = renamed;
+          });
+          return null;
+        } on FormatException catch (error) {
+          return error.message;
+        }
+      },
+    );
+  }
+
+  /// Opens the project's package manager.
+  void _openPackages() {
+    if (_packages == null) return;
+    _showTab('$packagesTabPrefix${_project.id}');
+  }
+
   /// Makes an empty notebook in the project and opens it.
   void _newNotebook() {
     final notebooks = _notebooks;
@@ -852,7 +968,8 @@ class _WorkspaceShellState extends State<WorkspaceShell> {
   void _openModelNamed(String fileName) {
     for (final (artifact, _)
         in _models.modelsOf(_project.id) ?? const <ModelEntry>[]) {
-      if (artifact.displayName == fileName) {
+      // By the file's name: the name a model is shown under can be changed.
+      if (p.basename(Uri.parse(artifact.uri).toFilePath()) == fileName) {
         _models.open(artifact);
         _showTab('$modelTabPrefix${artifact.id}');
         return;
@@ -893,6 +1010,7 @@ class _WorkspaceShellState extends State<WorkspaceShell> {
       _evaluations?.forget(_project.id);
       _training?.forget(_project.id);
       _notebooks?.forgetProject(_project);
+      _packages?.forget(_project);
       await widget.tasks.refresh();
       _projects.closeActive();
     }
@@ -1356,6 +1474,8 @@ class _WorkspaceShellState extends State<WorkspaceShell> {
                           ? Icons.play_circle_outline_rounded
                           : tab.startsWith(datasetTabPrefix)
                           ? Icons.dataset_outlined
+                          : tab.startsWith(packagesTabPrefix)
+                          ? Icons.inventory_2_outlined
                           : tab.startsWith(notebookTabPrefix)
                           ? Icons.menu_book_outlined
                           : tab.startsWith(trainingTabPrefix)
@@ -1398,6 +1518,16 @@ class _WorkspaceShellState extends State<WorkspaceShell> {
                     key: ValueKey(active),
                     controller: _datasets!.view(_datasetId(active)!)!,
                   )
+                : active.startsWith(packagesTabPrefix) && _packages != null
+                ? PackagesView(
+                    key: ValueKey(active),
+                    packages: _packages!,
+                    project: _project,
+                    otherPython: _notebooks?.chosenPython(_project),
+                    onRestartKernels: _notebooks == null
+                        ? null
+                        : () => _notebooks!.stopKernels(_project),
+                  )
                 : _notebookPath(active) != null && _notebooks != null
                 ? NotebookView(
                     key: ValueKey(active),
@@ -1405,6 +1535,7 @@ class _WorkspaceShellState extends State<WorkspaceShell> {
                       _project,
                       _notebookPath(active)!,
                     ),
+                    onManagePackages: _packages == null ? null : _openPackages,
                   )
                 : _trainingRun(active) != null
                 ? TrainingView(
@@ -1478,6 +1609,16 @@ class _WorkspaceShellState extends State<WorkspaceShell> {
                               training:
                                   _training?.runsOf(_project.id)?.length ?? 0,
                             ),
+                            onRename: _renameProject,
+                            onOpenPackages: _packages == null
+                                ? null
+                                : _openPackages,
+                            sandbox: _notebooks == null
+                                ? null
+                                : SandboxSettings(
+                                    project: _project,
+                                    notebooks: _notebooks!,
+                                  ),
                             onNewNotebook: _notebooks == null
                                 ? null
                                 : _newNotebook,

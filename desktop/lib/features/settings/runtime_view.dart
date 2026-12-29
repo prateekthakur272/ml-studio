@@ -38,7 +38,7 @@ String runtimeDiagnostics(WorkerManager worker) {
       if (error.details != null) 'Details: ${error.details}',
     ],
     if (info != null) ...[
-      'Python: ${info.pythonVersion} at ${info.pythonExecutable}',
+      'Runtime’s own Python (not a project’s): ${info.pythonVersion} at ${info.pythonExecutable}',
       'Worker version: ${info.workerVersion}',
       'Frameworks: ${info.frameworks.join(', ')}',
       'Formats: ${info.supportedFormats.join(', ')}',
@@ -473,13 +473,25 @@ class _RuntimeCard extends StatelessWidget {
             letterSpacing: 0.7,
           ),
           const SizedBox(height: 6),
-          _Detail('Python', info.pythonVersion),
+          _Detail('Runtime Python', info.pythonVersion),
           _Detail(
-            'Interpreter',
+            'Runtime interpreter',
             info.pythonExecutable,
             mono: true,
             copy: () => services.copyText(info.pythonExecutable),
           ),
+          const SizedBox(height: 2),
+          T(
+            'This is ML Studio’s own Python: it runs the runtime’s services '
+            '(inspecting files, datasets, evaluation). Your projects do not '
+            'use it. Each project has its own interpreter and packages, in '
+            'its Python packages, and the runtime runs a project’s code '
+            '(notebooks, training, loading files) on that.',
+            size: 11.5,
+            color: p.muted,
+            maxLines: 5,
+          ),
+          const SizedBox(height: 6),
           _Detail('Worker version', info.workerVersion),
           _Detail(
             'Frameworks',

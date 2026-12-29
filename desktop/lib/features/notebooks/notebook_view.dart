@@ -14,9 +14,16 @@ import 'python_highlight.dart';
 
 /// A notebook's tab: toolbar, cells and their outputs.
 class NotebookView extends StatelessWidget {
-  const NotebookView({super.key, required this.controller});
+  const NotebookView({
+    super.key,
+    required this.controller,
+    this.onManagePackages,
+  });
 
   final NotebookController controller;
+
+  /// Opens the project's package manager; no button for it when null.
+  final VoidCallback? onManagePackages;
 
   Future<void> _askToTrust(BuildContext context) async {
     final yes = await showDialog<bool>(
@@ -35,12 +42,14 @@ class NotebookView extends StatelessWidget {
           ),
         ],
         child: const T(
-          'Running a cell runs Python code on this computer, with your '
-          'files and your permissions. Only run notebooks you wrote or '
-          'whose code you have read. This choice is remembered for this '
-          'notebook in this project.',
+          'Running a cell runs Python code on this computer. It runs in this '
+          'project’s sandbox: it can change only the project’s folder, '
+          'cannot read the rest of your home folder, and has no network '
+          'unless the project allows it. A sandbox limits the damage but is '
+          'not a promise, so still run only notebooks you wrote or whose '
+          'code you have read. This choice is remembered for this notebook.',
           size: 12.5,
-          maxLines: 6,
+          maxLines: 8,
         ),
       ),
     );
@@ -87,6 +96,7 @@ class NotebookView extends StatelessWidget {
             _Toolbar(
               controller: controller,
               guarded: (go) => _guarded(context, go),
+              onManagePackages: onManagePackages,
             ),
             if (controller.conflict)
               _Banner(
@@ -134,6 +144,7 @@ class NotebookView extends StatelessWidget {
                         notebooks: controller.manager,
                         project: controller.project,
                         notebook: controller,
+                        onManagePackages: onManagePackages,
                       ),
                     ),
                   ),
@@ -193,23 +204,27 @@ class _Banner extends StatelessWidget {
 }
 
 class _Toolbar extends StatelessWidget {
-  const _Toolbar({required this.controller, required this.guarded});
+  const _Toolbar({
+    required this.controller,
+    required this.guarded,
+    this.onManagePackages,
+  });
 
   final NotebookController controller;
   final Future<void> Function(Future<void> Function()) guarded;
+  final VoidCallback? onManagePackages;
 
   (String, Color) _kernelLook(Pal p) {
     final k = controller.kernel;
     final version = k.pythonVersion.isEmpty
         ? ''
         : 'Python ${k.pythonVersion} · ';
+    // A kernel that is running and not confined is worth a word.
+    final loose = k.running && !k.confined && k.sandbox.isNotEmpty;
+    final tail = loose ? ' · not sandboxed' : '';
     return switch (k.state) {
-      'idle' => (
-        '$version'
-            'idle',
-        p.ok,
-      ),
-      'busy' => ('${version}busy', p.accent),
+      'idle' => ('${version}idle$tail', loose ? p.warn : p.ok),
+      'busy' => ('${version}busy$tail', loose ? p.warn : p.accent),
       'starting' => ('Starting the kernel…', p.warn),
       'dead' => ('Kernel stopped', p.err),
       _ => ('No kernel yet', p.muted),
@@ -304,6 +319,7 @@ class _Toolbar extends StatelessWidget {
                 notebooks: controller.manager,
                 project: controller.project,
                 notebook: controller,
+                onManagePackages: onManagePackages,
               ),
             ),
             child: Padding(

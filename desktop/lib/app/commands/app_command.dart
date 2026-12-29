@@ -30,6 +30,8 @@ abstract final class Cmd {
   static const evaluationNew = 'evaluation.new';
   static const trainingNew = 'training.new';
   static const notebookNew = 'notebook.new';
+  static const notebookRename = 'notebook.rename';
+  static const packagesOpen = 'packages.open';
   static const tabClose = 'tab.close';
 
   static const toggleExplorer = 'view.toggleExplorer';
@@ -249,6 +251,21 @@ final List<CommandSpec> kCommandSpecs = [
     'File',
     Icons.menu_book_outlined,
     subtitle: 'A Jupyter notebook in this project',
+  ),
+  CommandSpec(
+    Cmd.notebookRename,
+    'Rename Notebook…',
+    'File',
+    Icons.drive_file_rename_outline_rounded,
+    subtitle: 'The notebook that is open',
+    shortcut: const CommandShortcut(LogicalKeyboardKey.f2, primary: false),
+  ),
+  CommandSpec(
+    Cmd.packagesOpen,
+    'Python Packages…',
+    'Runtime',
+    Icons.inventory_2_outlined,
+    subtitle: 'Search, add and remove this project’s packages',
   ),
   CommandSpec(
     Cmd.trainingNew,

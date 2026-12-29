@@ -14,6 +14,7 @@ void main() {
     final worker = WorkerManager(systemRuntime());
     addTearDown(worker.dispose);
     await worker.start();
+    worker.project = await systemProject();
     final client = worker.client!;
 
     await client.startTask('e', 'evaluate.model', {

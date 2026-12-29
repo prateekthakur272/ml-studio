@@ -3,6 +3,12 @@
 #
 # One process per role, so a crash or a runaway model stops only its own
 # service. Every process starts on its first call.
+#
+# `project_command` runs the role on a project's own Python (the call names the
+# project in x-mlstudio-project); `{python}` is that interpreter and `{runtime}`
+# this folder. `command` is the app-wide process, used for calls that name no
+# project: the frozen runtime, which has no libraries of the user's to depend on.
+# A role with only `project_command` needs a project.
 manifest_version = 1
 
 [services.manager]
@@ -11,17 +17,17 @@ instances = "singleton"
 interfaces = ["mlstudio.binder.v1.ServiceManager"]
 
 [services.inspector]
-command = ["bin/mlstudio-service", "--role", "inspector"]
+project_command = ["{python}", "-u", "{runtime}/run_service.py", "--role", "inspector"]
 instances = "singleton"
 interfaces = ["mlstudio.runtime.v1.InspectorService"]
 
 [services.datasets]
-command = ["bin/mlstudio-service", "--role", "datasets"]
+project_command = ["{python}", "-u", "{runtime}/run_service.py", "--role", "datasets"]
 instances = "singleton"
 interfaces = ["mlstudio.runtime.v1.DatasetService"]
 
 [services.camera]
-command = ["bin/mlstudio-service", "--role", "camera"]
+project_command = ["{python}", "-u", "{runtime}/run_service.py", "--role", "camera"]
 instances = "singleton"
 interfaces = ["mlstudio.runtime.v1.CameraService"]
 
@@ -29,7 +35,7 @@ interfaces = ["mlstudio.runtime.v1.CameraService"]
 # NotebookService request. A kernel holds the notebook's variables, so a quiet
 # notebook is kept for hours, and stopping one to make room loses them.
 [services.notebook]
-command = ["bin/mlstudio-service", "--role", "notebook"]
+project_command = ["{python}", "-u", "{runtime}/run_service.py", "--role", "notebook"]
 instances = "per_key"
 key_field = 2
 max_instances = 4
@@ -39,6 +45,9 @@ interfaces = ["mlstudio.runtime.v1.NotebookService"]
 
 [services.tasks]
 command = ["bin/mlstudio-service", "--role", "tasks"]
+project_command = ["{python}", "-u", "{runtime}/run_service.py", "--role", "tasks"]
+# A task keeps running with no one watching, so a quiet one is kept long.
+idle_timeout = "4h"
 instances = "singleton"
 interfaces = ["mlstudio.runtime.v1.TaskService"]
 
@@ -46,7 +55,7 @@ interfaces = ["mlstudio.runtime.v1.TaskService"]
 # At most three run at once (the least recently used idle one is stopped for a
 # fourth), and a model nobody has called for ten minutes is stopped.
 [services.inference]
-command = ["bin/mlstudio-service", "--role", "inference"]
+project_command = ["{python}", "-u", "{runtime}/run_service.py", "--role", "inference"]
 instances = "per_key"
 key_field = 2
 max_instances = 3

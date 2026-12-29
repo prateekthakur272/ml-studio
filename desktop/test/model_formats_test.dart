@@ -41,18 +41,12 @@ void main() {
   });
 
   test('refused kinds are explained by name alone', () {
-    for (final name in ['a.pkl', 'a.pickle', 'a.JOBLIB']) {
-      final refusal = refusalFor('/x/$name')!;
-      expect(refusal.code, ErrorCode.unsafeFormatRequiresConsent);
-      expect(refusal.message, contains('never'));
+    // Files the worker can read or offer to load in a sandbox are its to
+    // decide: pickles, and Keras/HDF5.
+    for (final name in ['a.pkl', 'a.pickle', 'a.JOBLIB', 'm.h5', 'm.keras']) {
+      expect(refusalFor('/x/$name'), isNull, reason: name);
     }
-    for (final name in [
-      'm.h5',
-      'm.keras',
-      'm.mlmodel',
-      'saved_model.pb',
-      'm.engine',
-    ]) {
+    for (final name in ['m.mlmodel', 'saved_model.pb', 'm.engine']) {
       final refusal = refusalFor('/x/$name')!;
       expect(refusal.code, ErrorCode.unsupportedFormat, reason: name);
       expect(refusal.title, contains('not supported yet'));

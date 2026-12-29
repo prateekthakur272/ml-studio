@@ -35,9 +35,11 @@ void main() {
       final worker = WorkerManager(systemRuntime());
       addTearDown(worker.dispose);
       await worker.start();
+      worker.project = await systemProject();
       final client = worker.client!;
 
       await client.startTask('t', 'train.classifier', {
+        'project': worker.project,
         'dataset': data.path,
         'dataset_options': jsonEncode({
           'split': {'train': 0.7, 'val': 0.3, 'test': 0.0, 'seed': 1},

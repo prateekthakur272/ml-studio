@@ -32,9 +32,17 @@ const (
 // Service is one process the binder can start.
 type Service struct {
 	Name string
-	// Command is the executable and its arguments. The executable is absolute
-	// once loaded.
+	// Command is the executable and its arguments for the app-wide process
+	// (the one that serves calls that name no project). The executable is
+	// absolute once loaded. Empty for a service that only runs on a project.
 	Command []string
+	// ProjectCommand runs the service on a project's own Python: a template in
+	// which {python} is the project's interpreter and {runtime} the runtime
+	// folder. Empty for a service that never runs on a project.
+	ProjectCommand []string
+	// Env is added to the process's environment (set by the binder, never by
+	// the manifest).
+	Env []string
 	// Interfaces are the gRPC services this process implements.
 	Interfaces   []string
 	StartTimeout time.Duration
@@ -64,13 +72,14 @@ func (m *Manifest) ServiceFor(iface string) *Service { return m.byIface[iface] }
 type file struct {
 	ManifestVersion int `toml:"manifest_version"`
 	Services        map[string]struct {
-		Command      []string `toml:"command"`
-		Interfaces   []string `toml:"interfaces"`
-		Instances    string   `toml:"instances"`
-		StartTimeout string   `toml:"start_timeout"`
-		KeyField     int      `toml:"key_field"`
-		MaxInstances int      `toml:"max_instances"`
-		IdleTimeout  string   `toml:"idle_timeout"`
+		Command        []string `toml:"command"`
+		ProjectCommand []string `toml:"project_command"`
+		Interfaces     []string `toml:"interfaces"`
+		Instances      string   `toml:"instances"`
+		StartTimeout   string   `toml:"start_timeout"`
+		KeyField       int      `toml:"key_field"`
+		MaxInstances   int      `toml:"max_instances"`
+		IdleTimeout    string   `toml:"idle_timeout"`
 	} `toml:"services"`
 }
 
@@ -107,8 +116,15 @@ func Load(path string) (*Manifest, error) {
 		fail := func(format string, args ...any) error {
 			return fmt.Errorf("service %q: "+format, append([]any{name}, args...)...)
 		}
-		if len(entry.Command) == 0 || entry.Command[0] == "" {
-			return nil, fail("command is required")
+		if len(entry.Command) == 0 && len(entry.ProjectCommand) == 0 {
+			return nil, fail("command or project_command is required")
+		}
+		if len(entry.Command) > 0 && entry.Command[0] == "" {
+			return nil, fail("command must not be empty")
+		}
+		if len(entry.ProjectCommand) > 0 && !slices.Contains(entry.ProjectCommand, "{python}") &&
+			entry.ProjectCommand[0] != "{python}" {
+			return nil, fail("project_command must run {python}")
 		}
 		if len(entry.Interfaces) == 0 {
 			return nil, fail("interfaces is required")
@@ -116,8 +132,12 @@ func Load(path string) (*Manifest, error) {
 		perKey := false
 		switch entry.Instances {
 		case "singleton":
-			if entry.KeyField != 0 || entry.MaxInstances != 0 || entry.IdleTimeout != "" {
-				return nil, fail("key_field, max_instances and idle_timeout need instances = \"per_key\"")
+			// For a service that runs on projects these count projects.
+			if entry.KeyField != 0 {
+				return nil, fail("key_field needs instances = \"per_key\"")
+			}
+			if len(entry.ProjectCommand) == 0 && (entry.MaxInstances != 0 || entry.IdleTimeout != "") {
+				return nil, fail("max_instances and idle_timeout need instances = \"per_key\"")
 			}
 		case "per_key":
 			perKey = true
@@ -149,9 +169,11 @@ func Load(path string) (*Manifest, error) {
 			maxInstances = DefaultMaxInstances
 		}
 		command := slices.Clone(entry.Command)
-		command[0] = executable(manifest.Dir, command[0])
+		if len(command) > 0 {
+			command[0] = executable(manifest.Dir, command[0])
+		}
 		service := &Service{
-			Name: name, Command: command, Interfaces: entry.Interfaces, StartTimeout: timeout,
+			Name: name, Command: command, ProjectCommand: slices.Clone(entry.ProjectCommand), Interfaces: entry.Interfaces, StartTimeout: timeout,
 			PerKey: perKey, KeyField: entry.KeyField, MaxInstances: maxInstances, IdleTimeout: idle,
 		}
 		for _, iface := range entry.Interfaces {

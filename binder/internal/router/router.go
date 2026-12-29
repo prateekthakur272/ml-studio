@@ -10,6 +10,10 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"os"
+	"path/filepath"
+	"runtime"
+	"slices"
 	"strings"
 	"sync"
 	"time"
@@ -27,6 +31,12 @@ import (
 const (
 	TokenHeader = "x-mlstudio-token"
 	ErrorHeader = "x-mlstudio-error-code"
+	// ProjectHeader names the project folder a call is for: its service runs
+	// on that project's own Python.
+	ProjectHeader = "x-mlstudio-project"
+	// ScopeHeader set to "app" sends the call to the app-wide process even
+	// when it names a project (making a project's environment cannot use it).
+	ScopeHeader = "x-mlstudio-scope"
 )
 
 // Frame is a message the binder does not decode.
@@ -64,6 +74,9 @@ type Router struct {
 	manifest    *config.Manifest
 	supervisors map[*config.Service]*supervisor.Supervisor
 	pools       map[*config.Service]*pool
+	// projectPools hold one process per project (and key) for services that
+	// run on a project's Python.
+	projectPools map[*config.Service]*pool
 }
 
 // New returns a router with one supervisor per service in the manifest.
@@ -74,8 +87,16 @@ func New(token string, manifest *config.Manifest, policy supervisor.Policy,
 		manifest:    manifest,
 		supervisors: map[*config.Service]*supervisor.Supervisor{},
 		pools:       map[*config.Service]*pool{},
+
+		projectPools: map[*config.Service]*pool{},
 	}
 	for _, service := range manifest.Services {
+		if len(service.ProjectCommand) > 0 {
+			router.projectPools[service] = newPool(service, manifest.Dir, policy, logf)
+		}
+		if len(service.Command) == 0 {
+			continue
+		}
 		if service.PerKey {
 			router.pools[service] = newPool(service, manifest.Dir, policy, logf)
 		} else {
@@ -108,6 +129,9 @@ func (r *Router) Close() {
 	for _, p := range r.pools {
 		stop(p.close)
 	}
+	for _, p := range r.projectPools {
+		stop(p.close)
+	}
 	wg.Wait()
 }
 
@@ -129,20 +153,58 @@ func (r *Router) handle(_ any, caller grpc.ServerStream) error {
 		return status.Errorf(codes.Unimplemented, "no service implements %s", iface)
 	}
 
-	var first *Frame
-	owner := r.supervisors[service]
-	if service.PerKey {
-		// The first message names the model, and so which process serves it.
-		first = &Frame{}
-		if err := caller.RecvMsg(first); err != nil {
-			return status.Error(codes.InvalidArgument, "the call sent no request")
+	// A call that names a project runs on that project's Python, unless it
+	// asks for the app-wide process or the service has none for projects.
+	project := ""
+	if values := incoming.Get(ProjectHeader); len(values) == 1 && values[0] != "" &&
+		!slices.Contains(incoming.Get(ScopeHeader), "app") {
+		project = values[0]
+	}
+	onProject := project != "" && len(service.ProjectCommand) > 0
+	if !onProject && len(service.Command) == 0 {
+		caller.SetTrailer(metadata.Pairs(ErrorHeader, "PROJECT_REQUIRED"))
+		return status.Errorf(codes.FailedPrecondition,
+			"The %s service needs a project: open one first.", service.Name)
+	}
+	var launch *config.Service
+	if onProject {
+		var err error
+		if launch, err = r.projectSpec(service, project); err != nil {
+			caller.SetTrailer(metadata.Pairs(ErrorHeader, "PROJECT_ENV_MISSING"))
+			return status.Error(codes.FailedPrecondition, err.Error())
 		}
-		key, err := keyOf(first.Data, service.KeyField)
-		if err != nil {
-			return err
+	}
+
+	var first *Frame
+	var owner *supervisor.Supervisor
+	if !onProject {
+		owner = r.supervisors[service]
+	}
+	if service.PerKey || onProject {
+		key, label := "", ""
+		if service.PerKey {
+			// The first message names the model, and so which process serves it.
+			first = &Frame{}
+			if err := caller.RecvMsg(first); err != nil {
+				return status.Error(codes.InvalidArgument, "the call sent no request")
+			}
+			var err error
+			if key, err = keyOf(first.Data, service.KeyField); err != nil {
+				return err
+			}
+		}
+		pool := r.pools[service]
+		if onProject {
+			pool = r.projectPools[service]
+			label = filepath.Base(project)
+			if key != "" {
+				label += "/" + filepath.Base(key)
+			}
+			key = project + "\x00" + key
 		}
 		var release func()
-		if owner, release, err = r.pools[service].acquire(key); err != nil {
+		var err error
+		if owner, release, err = pool.acquire(key, launch, label); err != nil {
 			return err
 		}
 		defer release()
@@ -155,6 +217,39 @@ func (r *Router) handle(_ any, caller grpc.ServerStream) error {
 		return unavailable(caller, err.Error())
 	}
 	return proxy(caller, instance, method, incoming, first)
+}
+
+// projectSpec is how a service starts on one project's own Python.
+func (r *Router) projectSpec(service *config.Service, project string) (*config.Service, error) {
+	if !filepath.IsAbs(project) {
+		return nil, fmt.Errorf("the project %q is not an absolute path", project)
+	}
+	python := ProjectPython(project)
+	if _, err := os.Stat(python); err != nil {
+		return nil, fmt.Errorf("This project has no Python environment yet. "+
+			"Create it in Python packages first (%s).", filepath.Base(project))
+	}
+	launch := *service
+	launch.Command = make([]string, len(service.ProjectCommand))
+	replacer := strings.NewReplacer("{python}", python, "{runtime}", r.manifest.Dir)
+	for i, part := range service.ProjectCommand {
+		launch.Command[i] = replacer.Replace(part)
+	}
+	launch.Env = append(slices.Clone(service.Env),
+		"PYTHONPATH="+r.manifest.Dir,
+		"PYTHONNOUSERSITE=1",
+		"ML_STUDIO_PROJECT="+project,
+	)
+	return &launch, nil
+}
+
+// ProjectPython is where a project's interpreter is (docs/architecture/packages.md).
+func ProjectPython(project string) string {
+	venv := filepath.Join(project, ".mlstudio", "python", ".venv")
+	if runtime.GOOS == "windows" {
+		return filepath.Join(venv, "Scripts", "python.exe")
+	}
+	return filepath.Join(venv, "bin", "python")
 }
 
 func proxy(caller grpc.ServerStream, instance *supervisor.Instance, method string,

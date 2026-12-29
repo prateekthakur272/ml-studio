@@ -14,6 +14,9 @@ class FakeNotebookBackend implements NotebookBackend {
   final started = <(String, String, String, Map<String, String>)>[];
   final ran = <String>[];
   var restarts = 0;
+
+  /// The sandbox policy each start or restart was given.
+  final sandboxes = <Map<String, Object?>>[];
   var interrupts = 0;
 
   /// What each cell's code does, by its text.
@@ -26,9 +29,15 @@ class FakeNotebookBackend implements NotebookBackend {
     required String python,
     String workingDir = '',
     Map<String, String> environment = const {},
+    Map<String, Object?> sandbox = const {},
   }) async {
     started.add((notebook, python, workingDir, environment));
-    return kernel = KernelState(state: 'idle', python: python);
+    sandboxes.add(sandbox);
+    return kernel = KernelState(
+      state: 'idle',
+      python: python,
+      sandbox: 'confined',
+    );
   }
 
   @override
@@ -56,8 +65,12 @@ class FakeNotebookBackend implements NotebookBackend {
   }
 
   @override
-  Future<KernelState> restart(String notebook) async {
+  Future<KernelState> restart(
+    String notebook, {
+    Map<String, Object?> sandbox = const {},
+  }) async {
     restarts++;
+    sandboxes.add(sandbox);
     return kernel;
   }
 
@@ -67,18 +80,6 @@ class FakeNotebookBackend implements NotebookBackend {
 
   @override
   Future<KernelState> state(String notebook) async => kernel;
-
-  Stream<TaskUpdate> Function(List<String>)? environment;
-
-  @override
-  Stream<TaskUpdate> createEnvironment(
-    String taskId,
-    String folder,
-    List<String> packages,
-  ) => environment!(packages);
-
-  @override
-  Future<void> cancelTask(String taskId) async {}
 }
 
 class MemoryNotebookSettings implements NotebookSettingsStore {

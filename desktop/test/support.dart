@@ -69,6 +69,28 @@ class MemoryProjects implements ProjectRepository {
   Future<Project> open(String id) async => items.firstWhere((p) => p.id == id);
 
   @override
+  Future<Project> rename(String id, String name) async {
+    final trimmed = name.trim();
+    if (trimmed.isEmpty || trimmed.length > 120) {
+      throw AppError(
+        ErrorCode.invalidRequest,
+        'Enter a project name of 1 to 120 characters.',
+        component: 'projects',
+      );
+    }
+    final index = items.indexWhere((p) => p.id == id);
+    final old = items[index];
+    return items[index] = Project(
+      id: old.id,
+      name: trimmed,
+      rootPath: old.rootPath,
+      createdAt: old.createdAt,
+      updatedAt: old.updatedAt,
+      schemaVersion: old.schemaVersion,
+    );
+  }
+
+  @override
   Future<void> delete(String id) async => items.removeWhere((p) => p.id == id);
 }
 
@@ -108,6 +130,31 @@ class MemoryArtifacts implements ArtifactRepository {
   @override
   Future<void> remove(String projectId, String artifactId) async =>
       items.removeWhere((i) => i.$1.id == artifactId);
+
+  @override
+  Future<void> rename(
+    String projectId,
+    String artifactId,
+    String displayName,
+  ) async {
+    final index = items.indexWhere((i) => i.$1.id == artifactId);
+    final (a, model) = items[index];
+    items[index] = (
+      Artifact(
+        id: a.id,
+        projectId: a.projectId,
+        displayName: displayName,
+        uri: a.uri,
+        format: a.format,
+        artifactKind: a.artifactKind,
+        sizeBytes: a.sizeBytes,
+        checksum: a.checksum,
+        createdAt: a.createdAt,
+        availabilityStatus: a.availabilityStatus,
+      ),
+      model,
+    );
+  }
 }
 
 /// Services for tests: in-memory preferences, links recorded instead of

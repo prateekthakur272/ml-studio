@@ -19,6 +19,7 @@ void main() {
 
   test('starts, reports health and capabilities, stops', () async {
     await manager.start();
+    manager.project = await systemProject();
     expect(
       manager.state,
       WorkerState.ready,
@@ -46,6 +47,7 @@ void main() {
 
   test('streams a task to completion', () async {
     await manager.start();
+    manager.project = await systemProject();
     final client = manager.client!;
     await client.startTask('a', 'diagnostics.self_test', {
       'steps': 3,
@@ -61,6 +63,7 @@ void main() {
 
   test('cancels a running task', () async {
     await manager.start();
+    manager.project = await systemProject();
     final client = manager.client!;
     await client.startTask('a', 'diagnostics.self_test', {
       'steps': 100,
@@ -74,6 +77,7 @@ void main() {
 
   test('maps rejected requests to structured errors', () async {
     await manager.start();
+    manager.project = await systemProject();
     await expectLater(
       manager.client!.startTask('a', 'training', {}),
       throwsA(
@@ -84,6 +88,7 @@ void main() {
 
   test('reports a crash, fails the stream, and can restart', () async {
     await manager.start();
+    manager.project = await systemProject();
     final client = manager.client!;
     await client.startTask('a', 'diagnostics.self_test', {
       'steps': 100,
@@ -114,6 +119,7 @@ void main() {
 
   test('inspects a model and streams its graph', () async {
     await manager.start();
+    manager.project = await systemProject();
     final path = fixture('onnx/tiny_cnn.onnx');
     final inspection = await manager.client!.inspectArtifact(path);
     expect(inspection.artifactKind, 'complete');
@@ -124,6 +130,7 @@ void main() {
 
   test('maps adapter failures to their error codes', () async {
     await manager.start();
+    manager.project = await systemProject();
     final path = fixture('onnx/corrupt.onnx');
     final corrupt = throwsA(
       isA<AppError>().having((e) => e.code, 'code', ErrorCode.artifactCorrupt),

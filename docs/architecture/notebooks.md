@@ -29,21 +29,38 @@ The runtime's own Python is never used: a built app has none to offer, and it
 should not mix with the user's packages. Per project:
 
 1. a Python the user typed or browsed to (it is checked for `ipykernel`), else
-2. the environment the app can make: with the user's consent it runs
-   `uv venv` and `uv pip install` of ipykernel, numpy, pandas, matplotlib,
-   Pillow and onnxruntime, plus any of a fixed list (PyTorch, torchvision,
-   scikit-learn, SciPy, seaborn, OpenCV, onnx). It lives in the app's data
-   folder and is shared by projects. This downloads packages.
+2. the environment the app can make. **Nothing has to be installed on the
+   machine**: the app ships `uv` (about 46 MB, in `runtime/uv/` of the package,
+   with a notice file), and with the user's consent `uv`
+   1. downloads a Python of its own, 3.12 (a python-build-standalone build,
+      about 20 MB), into `<app data>/python/`. It is told to use only Pythons
+      it manages (`UV_PYTHON_PREFERENCE=only-managed`) and to ignore the
+      user's `uv` configuration, so a Python on the machine is never used or
+      changed;
+   2. makes the environment on it in `<app data>/notebook-env/`;
+   3. installs ipykernel, numpy, pandas, matplotlib, Pillow and onnxruntime,
+      plus any of a fixed list (PyTorch, torchvision, scikit-learn, SciPy,
+      seaborn, OpenCV, onnx).
+
+   The environment is shared by projects. The first run needs the internet;
+   later runs reuse the Python (and uv's package cache). Which `uv` is used:
+   `ML_STUDIO_UV` if set, else the one shipped, else one on the machine (from
+   source).
 
 If there is none, running a cell says so and opens the dialog.
 
-## Trust
+## Sandbox and trust
 
-Running a cell runs code with the user's own rights, as in Jupyter. So nothing
-runs until the user has said **Trust** for that notebook; the answer is kept in
-`<project>/.mlstudio/notebooks.json` with the chosen Python. **Kernels are not
-sandboxed**: they need the user's packages, files and often the network, which
-a sandbox would block. Trust is the control, and the dialog says what it means.
+A kernel runs in the **project's sandbox** ([sandbox.md](sandbox.md)): it can
+change only the project's folder, read only the project, its Python, its
+datasets and models and the folders the project allows, and use the network only
+if the project says so. The policy is the project's, in
+`<project>/.mlstudio/sandbox.json`. On a system that cannot confine programs
+(Windows) the kernel runs unconfined and the tab says "not sandboxed".
+
+A sandbox limits damage but is not a promise, so nothing runs until the user has
+said **Trust** for that notebook; the answer is kept in
+`<project>/.mlstudio/notebooks.json` with the chosen Python.
 
 Kernels get a scrubbed environment (the runtime's own Python variables are
 removed) plus `MLSTUDIO_PROJECT`, `MLSTUDIO_MODELS` (`<project>/models`) and
@@ -79,5 +96,7 @@ is reported and starts again on the next run.
 - Input prompts (`input()`): they are refused so a cell cannot wait forever.
 - Real-time collaboration, version diff, export to other formats.
 - A sandbox for kernels (see Trust).
-- Windows and Linux have not been run; the release build with the new
-  dependencies (`jupyter_client`, `pyzmq`) has not been built.
+- Windows and Linux have not been run. `uv` is copied from the build
+  machine, so a release is for that machine's operating system and chip.
+- Offline first use: the Python download needs the internet. Shipping the
+  Python archive too would remove that, for about 20 MB more.

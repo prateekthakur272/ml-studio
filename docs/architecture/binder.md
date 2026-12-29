@@ -175,3 +175,24 @@ A fake service binary (Go) that can sleep, stream, crash and refuse to start
 exercises routing, key extraction, permissions, the state machine, backoff,
 eviction, idle stop and shutdown without Python. No test may leave a process
 behind.
+
+
+## Running on a project's Python (D-050)
+
+A service in `services.toml` may have two commands. `command` is the app-wide
+process (the frozen runtime), used for calls that name no project and for the
+`manager`. `project_command` is a template, `{python}` being the project's
+interpreter (`<project>/.mlstudio/python/.venv`) and `{runtime}` the runtime
+folder; the process gets `PYTHONPATH={runtime}` and `ML_STUDIO_PROJECT`.
+
+Routing, in `internal/router/router.go`:
+
+| Call carries | Served by |
+|---|---|
+| `x-mlstudio-project: <folder>` and the service has `project_command` | one process per (service, project) (and per key for `per_key` services), on that project's Python |
+| `x-mlstudio-scope: app` | the app-wide process, even with a project (making the environment) |
+| nothing, service has `command` | the app-wide process |
+| nothing, service has only `project_command` | refused: `PROJECT_REQUIRED` |
+| a project without an interpreter | refused: `PROJECT_ENV_MISSING` |
+
+For singleton services `max_instances` and `idle_timeout` then count projects.

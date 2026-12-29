@@ -148,10 +148,16 @@ def test_every_service_belongs_to_a_role_and_the_manifest_lists_each_role():
     from services.server import ROLES
 
     manifest = tomllib.loads((Path(__file__).parents[1] / "services.toml").read_text())
-    roles = {
-        service["command"][service["command"].index("--role") + 1]
-        for service in manifest["services"].values()
-    }
+    roles = set()
+    for service in manifest["services"].values():
+        # The app-wide and the on-a-project command start the same role.
+        found = {
+            command[command.index("--role") + 1]
+            for command in (service.get("command"), service.get("project_command"))
+            if command
+        }
+        assert len(found) == 1, found
+        roles |= found
     assert roles == set(ROLES) - {"all"}
     interfaces = [i for service in manifest["services"].values() for i in service["interfaces"]]
     assert len(interfaces) == len(set(interfaces)) == 7

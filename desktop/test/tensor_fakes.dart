@@ -124,10 +124,26 @@ class FakeModelBackend implements ModelBackend {
   List<int>? convertedShape;
   Future<String> Function()? onConvert;
 
+  /// Files loaded in the sandbox, and what each one gives back.
+  final loaded = <(String, String)>[];
+  Future<String> Function()? onLoad;
+
+  @override
+  Future<String> loadPickled(
+    String source,
+    String outputDir, {
+    required String project,
+    Future<void>? cancelWhen,
+  }) async {
+    loaded.add((source, outputDir));
+    return onLoad!();
+  }
+
   @override
   Future<String> convertToOnnx(
     String source,
     String outputDir, {
+    required String project,
     List<int>? inputShape,
     Future<void>? cancelWhen,
   }) async {

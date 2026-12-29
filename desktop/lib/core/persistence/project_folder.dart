@@ -93,6 +93,29 @@ class ProjectFolder {
         .writeAsString('${_encoder.convert(config)}\n');
   }
 
+  /// Writes a new project name into the manifest, leaving the rest as it is.
+  /// Does nothing if there is no readable manifest.
+  static Future<void> rename(
+    String rootPath,
+    String name,
+    DateTime Function() clock,
+  ) async {
+    final file = File(manifestPath(rootPath));
+    try {
+      final decoded = jsonDecode(await file.readAsString());
+      if (decoded is! Map<String, Object?>) return;
+      decoded['name'] = name;
+      decoded['updatedAt'] = clock().toUtc().toIso8601String();
+      final part = File('${file.path}.part');
+      await part.writeAsString('${_encoder.convert(decoded)}\n');
+      await part.rename(file.path);
+    } on FormatException {
+      // Edited by hand into something unreadable: leave it.
+    } on FileSystemException {
+      // Read-only or gone: the app's own record still has the name.
+    }
+  }
+
   /// Reads the project folder status, manifest properties, and config.
   static ProjectConfigData readSync(String rootPath) {
     final manifestFile = File(manifestPath(rootPath));

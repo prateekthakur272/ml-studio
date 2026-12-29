@@ -29,6 +29,7 @@ void main() {
       final manager = WorkerManager(systemRuntime());
       addTearDown(manager.dispose);
       await manager.start();
+      manager.project = await systemProject();
       expect(manager.state, WorkerState.ready, reason: manager.error?.details);
       final binder = manager.processId!;
       final client = manager.client!;
@@ -76,6 +77,7 @@ void main() {
     for (final kill in [false, true]) {
       final manager = WorkerManager(systemRuntime());
       await manager.start();
+      manager.project = await systemProject();
       final onnx = File(fixture('onnx/tiny_cnn.onnx'))
           .resolveSymbolicLinksSync();
       await manager.client!.inspectArtifact(onnx);
@@ -99,6 +101,7 @@ void main() {
     final manager = WorkerManager(systemRuntime());
     addTearDown(manager.dispose);
     await manager.start();
+    manager.project = await systemProject();
     final client = manager.client!;
     await client.startTask('c', 'diagnostics.self_test', {
       'steps': 100,

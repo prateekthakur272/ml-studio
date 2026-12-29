@@ -188,6 +188,9 @@ class LineField extends StatefulWidget {
     this.maxLines = 1,
     this.enabled = true,
     this.width,
+    this.autofocus = false,
+    this.selectAll = false,
+    this.onSubmitted,
   });
 
   final String value;
@@ -198,15 +201,22 @@ class LineField extends StatefulWidget {
   final int maxLines;
   final bool enabled;
   final double? width;
+  final bool autofocus;
+
+  /// Starts with the whole text selected, so typing replaces it.
+  final bool selectAll;
+  final ValueChanged<String>? onSubmitted;
 
   @override
   State<LineField> createState() => _LineFieldState();
 }
 
 class _LineFieldState extends State<LineField> {
-  late final TextEditingController _controller = TextEditingController(
-    text: widget.value,
-  );
+  late final TextEditingController _controller =
+      TextEditingController(text: widget.value)
+        ..selection = widget.selectAll
+            ? TextSelection(baseOffset: 0, extentOffset: widget.value.length)
+            : const TextSelection.collapsed(offset: -1);
 
   @override
   void didUpdateWidget(LineField old) {
@@ -243,6 +253,8 @@ class _LineFieldState extends State<LineField> {
         controller: _controller,
         enabled: widget.enabled,
         onChanged: widget.onChanged,
+        onSubmitted: widget.onSubmitted,
+        autofocus: widget.autofocus,
         minLines: widget.minLines,
         maxLines: widget.maxLines,
         cursorHeight: 14,

@@ -162,7 +162,7 @@ void main() {
       expect(find.text(title), findsOneWidget);
       expect(find.text(message), findsOneWidget);
       expect(
-        find.textContaining('never runs code from model files'),
+        find.textContaining('does not run code from model files'),
         findsOneWidget,
       );
       expect(find.textContaining(code.wireName), findsOneWidget);
@@ -189,13 +189,94 @@ void main() {
     );
   });
 
-  testWidgets('pickle files never reach the worker', (tester) async {
+  testWidgets('a pickle is asked about, and offered the sandbox', (
+    tester,
+  ) async {
     picked = '/models/clf.pkl';
+    backend.inspectError = AppError(
+      ErrorCode.unsafeFormatRequiresConsent,
+      'Pickle files run code when they are loaded, so they are not opened '
+      'directly. They can be loaded inside a sandbox.',
+      component: 'adapter',
+    );
     await pumpList(tester);
     await startImport(tester);
     expect(find.text('Cannot import clf.pkl'), findsOneWidget);
-    expect(find.textContaining('can run code'), findsOneWidget);
-    expect(backend.inspected, isEmpty);
+    expect(find.byKey(const ValueKey('import-sandbox-load')), findsOneWidget);
+    // Not a whole model, so ONNX is not on offer.
+    expect(find.text('Convert to ONNX…'), findsNothing);
+  });
+
+  testWidgets('a file is loaded in the sandbox only after consent', (
+    tester,
+  ) async {
+    picked = '/models/rf-detr-medium.pth';
+    backend.inspectError = AppError(
+      ErrorCode.unsafeFormatRequiresConsent,
+      "This file asks Python to run code ('argparse.Namespace'). It was not "
+      'loaded.',
+      component: 'adapter',
+    );
+    backend.onLoad = () async {
+      backend.inspectError = null;
+      backend.inspection = inspectionOf('safetensors', 'weights_only');
+      return p.join(
+        project.rootPath,
+        'artifacts',
+        'rf-detr-medium.safetensors',
+      );
+    };
+    await pumpList(tester);
+    await startImport(tester);
+    expect(find.textContaining('load it in a sandbox'), findsOneWidget);
+
+    await tester.tap(find.byKey(const ValueKey('import-sandbox-load')));
+    await settle(tester);
+    expect(
+      find.textContaining('Loading runs the code inside this file'),
+      findsOneWidget,
+    );
+    expect(find.textContaining('SafeTensors file'), findsOneWidget);
+    expect(find.byKey(const ValueKey('convert-shape')), findsNothing);
+    expect(backend.loaded, isEmpty); // nothing runs before the confirmation
+
+    await tester.tap(find.text('I trust this file, load it'));
+    await settle(tester);
+    expect(backend.loaded.single.$1, picked);
+    expect(backend.loaded.single.$2, p.join(project.rootPath, 'artifacts'));
+    expect(backend.converted, isEmpty);
+    await tester.tap(find.text('Add to project'));
+    await settle(tester);
+    final added = await artifacts.list(project.id);
+    expect(added.single.$1.displayName, 'rf-detr-medium.safetensors');
+  });
+
+  testWidgets('a failed sandbox load says why and can be left', (tester) async {
+    picked = '/models/needs-library.pth';
+    backend.inspectError = AppError(
+      ErrorCode.unsafeFormatRequiresConsent,
+      "This file asks Python to run code ('rfdetr.Config').",
+      component: 'adapter',
+    );
+    backend.onLoad = () async => throw AppError(
+      ErrorCode.internalError,
+      "The file could not be loaded: This file needs the Python package 'rfdetr', which is not in the sandbox.",
+      component: 'models',
+    );
+    await pumpList(tester);
+    await startImport(tester);
+    await tester.tap(find.byKey(const ValueKey('import-sandbox-load')));
+    await settle(tester);
+    await tester.tap(find.text('I trust this file, load it'));
+    await settle(tester);
+    expect(find.textContaining("package 'rfdetr'"), findsOneWidget);
+    expect(
+      find.text('I trust this file, load it'),
+      findsOneWidget,
+    ); // can retry
+    await tester.tap(find.text('Cancel'));
+    await settle(tester);
+    expect(artifacts.items, isEmpty);
   });
 
   testWidgets('importing is disabled without a worker', (tester) async {
@@ -243,7 +324,9 @@ void main() {
     expect(added.single.$1.displayName, 'yolov8n.onnx');
   });
 
-  testWidgets('other unsafe files are not offered conversion', (tester) async {
+  testWidgets('other unsafe files are not offered ONNX conversion', (
+    tester,
+  ) async {
     picked = '/models/other.pt';
     backend.inspectError = AppError(
       ErrorCode.unsafeFormatRequiresConsent,

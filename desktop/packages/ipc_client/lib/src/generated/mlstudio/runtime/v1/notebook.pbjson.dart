@@ -38,6 +38,7 @@ const StartKernelRequest$json = {
     {'1': 'python', '3': 3, '4': 1, '5': 9, '10': 'python'},
     {'1': 'working_dir', '3': 4, '4': 1, '5': 9, '10': 'workingDir'},
     {'1': 'env_json', '3': 5, '4': 1, '5': 9, '10': 'envJson'},
+    {'1': 'sandbox_json', '3': 6, '4': 1, '5': 9, '10': 'sandboxJson'},
   ],
 };
 
@@ -45,7 +46,8 @@ const StartKernelRequest$json = {
 final $typed_data.Uint8List startKernelRequestDescriptor = $convert.base64Decode(
     'ChJTdGFydEtlcm5lbFJlcXVlc3QSHQoKcmVxdWVzdF9pZBgBIAEoCVIJcmVxdWVzdElkEhIKBH'
     'BhdGgYAiABKAlSBHBhdGgSFgoGcHl0aG9uGAMgASgJUgZweXRob24SHwoLd29ya2luZ19kaXIY'
-    'BCABKAlSCndvcmtpbmdEaXISGQoIZW52X2pzb24YBSABKAlSB2Vudkpzb24=');
+    'BCABKAlSCndvcmtpbmdEaXISGQoIZW52X2pzb24YBSABKAlSB2Vudkpzb24SIQoMc2FuZGJveF'
+    '9qc29uGAYgASgJUgtzYW5kYm94SnNvbg==');
 
 @$core.Deprecated('Use kernelInfoDescriptor instead')
 const KernelInfo$json = {
@@ -55,6 +57,7 @@ const KernelInfo$json = {
     {'1': 'python', '3': 2, '4': 1, '5': 9, '10': 'python'},
     {'1': 'python_version', '3': 3, '4': 1, '5': 9, '10': 'pythonVersion'},
     {'1': 'problem', '3': 4, '4': 1, '5': 9, '10': 'problem'},
+    {'1': 'sandbox', '3': 5, '4': 1, '5': 9, '10': 'sandbox'},
   ],
 };
 
@@ -62,7 +65,7 @@ const KernelInfo$json = {
 final $typed_data.Uint8List kernelInfoDescriptor = $convert.base64Decode(
     'CgpLZXJuZWxJbmZvEhQKBXN0YXRlGAEgASgJUgVzdGF0ZRIWCgZweXRob24YAiABKAlSBnB5dG'
     'hvbhIlCg5weXRob25fdmVyc2lvbhgDIAEoCVINcHl0aG9uVmVyc2lvbhIYCgdwcm9ibGVtGAQg'
-    'ASgJUgdwcm9ibGVt');
+    'ASgJUgdwcm9ibGVtEhgKB3NhbmRib3gYBSABKAlSB3NhbmRib3g=');
 
 @$core.Deprecated('Use executeRequestDescriptor instead')
 const ExecuteRequest$json = {

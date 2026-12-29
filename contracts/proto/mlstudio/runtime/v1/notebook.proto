@@ -36,6 +36,16 @@ message StartKernelRequest {
   // Extra environment variables, a JSON object of text to text. Only names
   // starting with MLSTUDIO_ are accepted.
   string env_json = 5;
+  // How the kernel is confined, a JSON object. Empty means the defaults:
+  //   {"network": false,            // true lets the kernel reach the network
+  //    "readable": ["/folder"],     // folders it may read besides its own and
+  //                                 //   the Python's (datasets, models...)
+  //    "writable": ["/project"]}    // folders it may write; default the
+  //                                 //   notebook's own folder
+  // The kernel can never read the user's home folder beyond these, nor write
+  // outside `writable`. Systems that cannot confine run it unconfined, and
+  // KernelInfo.sandbox says so.
+  string sandbox_json = 6;
 }
 
 message KernelInfo {
@@ -45,6 +55,8 @@ message KernelInfo {
   string python_version = 3;
   // Why the kernel is dead or could not start, when it is.
   string problem = 4;
+  // "confined", "confined, network allowed", or "none: " and the reason.
+  string sandbox = 5;
 }
 
 message ExecuteRequest {

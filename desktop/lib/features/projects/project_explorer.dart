@@ -1021,6 +1021,8 @@ class _TreeRow extends StatelessWidget {
               context,
               details.globalPosition,
               menuFor(target),
+              title: label,
+              titleIcon: icon,
             ),
       cursor: onTap != null
           ? SystemMouseCursors.click

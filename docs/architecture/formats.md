@@ -25,12 +25,11 @@ calls those that can run models.
 
 Not supported, with the reason shown to the user:
 
-- `.pkl`, `.pickle`, `.joblib`, scikit-learn, XGBoost pickles: executable
-  serialisation. Never loaded.
-- Full PyTorch models saved by pickling an `nn.Module`: reading them needs the
-  original Python class, i.e. running code. The tensor catalog cannot be read
-  safely; the importer says so. (Planned: an explicit-consent "load with
-  PyTorch" path. Not built.)
+- `.pkl`, `.pickle`, `.joblib`, scikit-learn and PyTorch pickles that ask to
+  run code (an `argparse.Namespace`, a model class): never opened directly. The
+  importer offers **Load in the sandbox**: with the user's consent the file is
+  loaded in a sandbox ([sandbox.md](sandbox.md)) and its arrays and settings are
+  kept as a SafeTensors file. Full PyTorch models can also be converted to ONNX.
 - TorchScript archives are recognised and reported as `complete` but only
   their stored tensors are listed; the graph and running them are not
   supported.
@@ -245,14 +244,15 @@ for instance) is not offered. The runtime runs the task
 `convert.pytorch_to_onnx` with `{source, output_dir, input_shape?,
 allow_code_execution: true}`; the completed event carries `output`.
 The converter takes the module itself or the one inside a training checkpoint.
-Libraries in `EXPORTERS` (`converter/export.py`, Ultralytics today) export their
-own models; everything else uses `torch.onnx` and needs `input_shape`. The
-model's class definitions must be importable by the converter.
+Libraries in `EXPORTERS` (`scripts/export.py`, Ultralytics if installed) export
+their own models; everything else uses `torch.onnx` and needs `input_shape`. The
+model's class definitions must be importable in the project's environment.
 
-The exporter (`runtime/converter/`) is its own environment with PyTorch and
-Ultralytics (AGPL-3.0). A release carries it as an executable unless built with
-`--without-converter`; a source run installs it with `uv` before any model code
-runs.
+The task config also carries `project` (the project folder). The script runs on
+**the project's own Python** (`<project>/.mlstudio/python/.venv`): there is no
+separate converter environment, and no PyTorch or Ultralytics ships with the
+app. If the project lacks a needed package, or has no environment yet, the task
+fails with a message that points to the Python packages screen.
 
 It runs on a copy of the file, confined by `runtime/services/sandbox.py`: no
 network, writes only in its work folder, no reading under the home folder
