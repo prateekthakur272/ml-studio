@@ -1,8 +1,7 @@
 import 'package:material_ui/material_ui.dart';
 
-import '../theme/theme.dart';
-
-/// Subtle halftone dot-matrix canvas background from DevSpace.
+/// Canvas background behind editors. The IDE look keeps the canvas flat, so
+/// this draws nothing; call sites stay as they are.
 class DotPatternBackground extends StatelessWidget {
   const DotPatternBackground({
     super.key,
@@ -18,66 +17,5 @@ class DotPatternBackground extends StatelessWidget {
   final double opacityMultiplier;
 
   @override
-  Widget build(BuildContext context) {
-    final p = context.pal;
-    final baseColor =
-        dotColor ??
-        (p.dark ? const Color(0xFFE2E8F0) : const Color(0xFF64748B));
-
-    return ClipRect(
-      child: CustomPaint(
-        painter: _UniformDotGridPainter(
-          dotColor: baseColor,
-          spacing: spacing,
-          dotRadius: dotRadius,
-          isDark: p.dark,
-          opacityMultiplier: opacityMultiplier,
-        ),
-      ),
-    );
-  }
-}
-
-class _UniformDotGridPainter extends CustomPainter {
-  const _UniformDotGridPainter({
-    required this.dotColor,
-    required this.spacing,
-    required this.dotRadius,
-    required this.isDark,
-    required this.opacityMultiplier,
-  });
-
-  final Color dotColor;
-  final double spacing;
-  final double dotRadius;
-  final bool isDark;
-  final double opacityMultiplier;
-
-  @override
-  void paint(Canvas canvas, Size size) {
-    if (size.width <= 0 || size.height <= 0) return;
-    canvas.clipRect(Offset.zero & size);
-
-    final baseAlpha = isDark ? 0.08 : 0.12;
-    final effectiveAlpha = (baseAlpha * opacityMultiplier).clamp(0.0, 1.0);
-
-    final paint = Paint()
-      ..isAntiAlias = true
-      ..color = dotColor.withValues(alpha: effectiveAlpha);
-
-    for (double y = spacing / 2; y <= size.height; y += spacing) {
-      for (double x = spacing / 2; x <= size.width; x += spacing) {
-        canvas.drawCircle(Offset(x, y), dotRadius, paint);
-      }
-    }
-  }
-
-  @override
-  bool shouldRepaint(covariant _UniformDotGridPainter oldDelegate) {
-    return oldDelegate.dotColor != dotColor ||
-        oldDelegate.spacing != spacing ||
-        oldDelegate.dotRadius != dotRadius ||
-        oldDelegate.isDark != isDark ||
-        oldDelegate.opacityMultiplier != opacityMultiplier;
-  }
+  Widget build(BuildContext context) => const SizedBox.shrink();
 }

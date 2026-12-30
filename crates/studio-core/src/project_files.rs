@@ -97,11 +97,18 @@ pub struct Meta {
     pub created_at: i64,
 }
 
-/// A project's id: made from its folder's path, so the same folder is always the same project and a copy of it, being
-/// another folder, is another project (what was approved for one is not approved for the other).
+/// A project's id is its folder's path: the path is already unique, so there is nothing to make up. The same folder is
+/// always the same project, and a copy of it, being another folder, is another project (what was approved for one is not
+/// approved for the other).
 pub fn project_id(root: &Path) -> String {
+    root.to_string_lossy().into_owned()
+}
+
+/// The name the app gives the files it keeps for a project (what was approved, the work folders of its runs): a hash of
+/// its id, since a path cannot be a file name.
+pub fn file_key(project_id: &str) -> String {
     use sha2::Digest;
-    let digest = Sha256::digest(root.to_string_lossy().as_bytes());
+    let digest = Sha256::digest(project_id.as_bytes());
     format!("p-{}", hex::encode(&digest[..8]))
 }
 
@@ -325,37 +332,81 @@ impl ProjectFiles {
     pub async fn forget(&self, project_id: &str) {
         self.inner.known.lock().await.remove(project_id);
         let _ = std::fs::remove_file(self.approvals_path(project_id));
+        // The work folders are the app's; the records are the project's and stay with it.
         let _ = std::fs::remove_dir_all(self.runs_dir(project_id));
     }
 
-    // Runs: the app's history of what it ran for a project, `<app>/runs/<project id>/<run id>/`.
+    // Runs. A run's record and metrics belong to the project (`<project>/runs/<run id>/`, small files that travel with
+    // it); what the task makes while it runs (checkpoints, the raw output) is the app's, in `<app>/runs/<project id>/
+    // <run id>/`, and can be large.
 
-    pub fn runs_dir(&self, project_id: &str) -> PathBuf {
-        self.inner.app_dir.join("runs").join(project_id)
+    /// A project's run records: `<project>/runs/`.
+    pub fn records_dir(root: &Path) -> PathBuf {
+        root.join("runs")
     }
 
-    /// The folder of one run (a task is given it to write what it makes).
+    /// The app's work folders for a project's runs.
+    pub fn runs_dir(&self, project_id: &str) -> PathBuf {
+        self.inner.app_dir.join("runs").join(file_key(project_id))
+    }
+
+    /// The work folder of one run (a task is given it to write what it makes).
     pub fn run_folder(&self, project_id: &str, run_id: &str) -> PathBuf {
         self.runs_dir(project_id).join(run_id)
     }
 
-    /// The projects that have runs in the app's folder, as (project id, its runs folder).
-    pub(crate) fn runs_dirs(&self) -> Vec<(String, PathBuf)> {
-        files::subdirs(&self.inner.app_dir.join("runs"))
-            .into_iter()
-            .filter_map(|dir| {
-                let id = dir.file_name()?.to_string_lossy().to_string();
-                Some((id, dir))
-            })
-            .collect()
+    /// The project whose records hold `<run id>/<file>` under `runs/` (or `runs/workflows/` when `workflow`).
+    pub(crate) async fn project_of_record(
+        &self,
+        run_id: &str,
+        file: &str,
+        workflow: bool,
+    ) -> Option<(String, PathBuf)> {
+        self.find(|root| {
+            let base = Self::records_dir(root);
+            let base = if workflow {
+                base.join("workflows")
+            } else {
+                base
+            };
+            base.join(run_id).join(file).is_file()
+        })
+        .await
+        .ok()
     }
 
-    /// The project whose runs hold a record at `<run id>/<file>`.
-    pub(crate) fn project_of_run(&self, run_id: &str, file: &str) -> Option<String> {
-        self.runs_dirs()
-            .into_iter()
-            .find(|(_, dir)| dir.join(run_id).join(file).is_file())
-            .map(|(id, _)| id)
+    /// Copies the run history that earlier builds kept in the app's folder into the project's own `runs/`, for every
+    /// record the project does not have yet. The app's copies are left where they are. Cheap and safe to repeat.
+    pub(crate) fn adopt_history(&self, project_id: &str, root: &Path) {
+        let legacy = self.runs_dir(project_id);
+        let adopt = |from: &Path, to: &Path| {
+            if to.join("run.json").exists() || !from.join("run.json").is_file() {
+                return;
+            }
+            if std::fs::create_dir_all(to).is_err() {
+                return;
+            }
+            for name in ["run.json", "metrics.jsonl"] {
+                if from.join(name).is_file() {
+                    let _ = std::fs::copy(from.join(name), to.join(name));
+                }
+            }
+        };
+        let base = Self::records_dir(root);
+        for folder in files::subdirs(&legacy) {
+            let Some(name) = folder.file_name().map(|n| n.to_string_lossy().to_string()) else {
+                continue;
+            };
+            if name == "workflows" {
+                for inner in files::subdirs(&folder) {
+                    if let Some(id) = inner.file_name() {
+                        adopt(&inner, &base.join("workflows").join(id));
+                    }
+                }
+            } else {
+                adopt(&folder, &base.join(&name));
+            }
+        }
     }
 
     /// Gives the project a name in this app (the project's own files are not changed).
@@ -376,7 +427,7 @@ impl ProjectFiles {
         self.inner
             .app_dir
             .join("approvals")
-            .join(format!("{project_id}.json"))
+            .join(format!("{}.json", file_key(project_id)))
     }
 
     /// What this project's file says was approved. A file that cannot be read approves nothing.

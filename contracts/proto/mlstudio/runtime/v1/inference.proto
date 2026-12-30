@@ -12,6 +12,33 @@ service InferenceService {
   // A language model's answer, token by token, until it ends or the client
   // cancels.
   rpc Generate(GenerateRequest) returns (stream GenerateEvent);
+  // The same run repeated and timed: progress as it goes, then the summary.
+  // Ends early when the client cancels.
+  rpc Benchmark(BenchmarkRequest) returns (stream BenchmarkEvent);
+}
+
+message BenchmarkRequest {
+  string request_id = 1;
+  string path = 2;
+  // The run to repeat, as in RunInferenceRequest.
+  string mode = 3;
+  string options_json = 4;
+  bytes image = 5;
+  string provider = 6;
+  // Runs that are made and not counted (the very first run is always timed on
+  // its own as the cold start). 0 means the default.
+  int32 warmup = 7;
+  // Runs that are counted. 0 means the default.
+  int32 iterations = 8;
+  // Stop counting after this many seconds even if iterations are left; 0
+  // means no limit.
+  double max_seconds = 9;
+}
+
+message BenchmarkEvent {
+  // {"event":"progress","phase":"cold"|"warmup"|"measure","done","total","ms"}
+  // {"event":"done","summary":{...}}   (see runtime/services/benchmark.py)
+  string event_json = 1;
 }
 
 message GenerateRequest {

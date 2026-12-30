@@ -121,7 +121,7 @@ class _NewProjectDialogState extends State<NewProjectDialog> {
                   padding: const EdgeInsets.symmetric(horizontal: 10),
                   decoration: BoxDecoration(
                     color: p.field,
-                    borderRadius: BorderRadius.circular(6),
+                    borderRadius: BorderRadius.circular(4),
                     border: Border.all(color: p.border, width: 1),
                   ),
                   alignment: Alignment.centerLeft,
@@ -150,7 +150,7 @@ class _NewProjectDialogState extends State<NewProjectDialog> {
               padding: const EdgeInsets.all(10),
               decoration: BoxDecoration(
                 color: p.err.withValues(alpha: 0.12),
-                borderRadius: BorderRadius.circular(6),
+                borderRadius: BorderRadius.circular(4),
                 border: Border.all(color: p.err.withValues(alpha: 0.35)),
               ),
               child: Row(
@@ -281,7 +281,7 @@ class _ProjectViewState extends State<ProjectView> {
       padding: const EdgeInsets.all(18),
       decoration: BoxDecoration(
         color: p.panel,
-        borderRadius: BorderRadius.circular(10),
+        borderRadius: BorderRadius.circular(4),
         border: Border.all(color: p.border, width: 1),
       ),
       child: Column(
@@ -295,7 +295,7 @@ class _ProjectViewState extends State<ProjectView> {
                 height: 44,
                 decoration: BoxDecoration(
                   color: p.accent.withValues(alpha: 0.14),
-                  borderRadius: BorderRadius.circular(9),
+                  borderRadius: BorderRadius.circular(4),
                   border: Border.all(color: p.accent.withValues(alpha: 0.35)),
                 ),
                 child: Icon(Icons.folder_rounded, size: 22, color: p.accent),
@@ -534,7 +534,7 @@ class _GetStarted extends StatelessWidget {
       padding: const EdgeInsets.all(16),
       decoration: BoxDecoration(
         color: p.accent.withValues(alpha: 0.06),
-        borderRadius: BorderRadius.circular(10),
+        borderRadius: BorderRadius.circular(4),
         border: Border.all(color: p.accent.withValues(alpha: 0.3)),
       ),
       child: Column(

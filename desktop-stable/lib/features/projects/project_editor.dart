@@ -58,6 +58,7 @@ class ProjectEditor extends StatefulWidget {
     this.onConfigSaved,
     this.pickFolder,
     this.initial = ProjectSection.general,
+    this.onSectionChanged,
   });
 
   final Project project;
@@ -79,6 +80,7 @@ class ProjectEditor extends StatefulWidget {
   final VoidCallback? onConfigSaved;
   final Future<String?> Function()? pickFolder;
   final ProjectSection initial;
+  final ValueChanged<ProjectSection>? onSectionChanged;
 
   @override
   State<ProjectEditor> createState() => _ProjectEditorState();
@@ -238,7 +240,10 @@ class _ProjectEditorState extends State<ProjectEditor> {
           HoverBuilder(
             key: ValueKey('project-section-${s.name}'),
             cursor: SystemMouseCursors.click,
-            onTap: () => setState(() => _section = s),
+            onTap: () {
+              setState(() => _section = s);
+              widget.onSectionChanged?.call(s);
+            },
             builder: (context, hovered) => Container(
               height: 38,
               padding: const EdgeInsets.symmetric(horizontal: 14),
@@ -348,7 +353,7 @@ class _ProjectEditorState extends State<ProjectEditor> {
     padding: const EdgeInsets.all(16),
     decoration: BoxDecoration(
       color: p.panel,
-      borderRadius: BorderRadius.circular(10),
+      borderRadius: BorderRadius.circular(4),
       border: Border.all(color: p.border),
     ),
     child: Column(
@@ -617,7 +622,7 @@ class _ProjectEditorState extends State<ProjectEditor> {
     padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 7),
     decoration: BoxDecoration(
       color: p.field,
-      borderRadius: BorderRadius.circular(6),
+      borderRadius: BorderRadius.circular(4),
       border: Border.all(color: p.border),
     ),
     child: Row(
@@ -750,7 +755,7 @@ class _ProjectEditorState extends State<ProjectEditor> {
         margin: const EdgeInsets.only(bottom: 16),
         decoration: BoxDecoration(
           color: p.panel,
-          borderRadius: BorderRadius.circular(10),
+          borderRadius: BorderRadius.circular(4),
           border: Border.all(color: p.border),
         ),
         child: widget.sandbox,
@@ -790,7 +795,7 @@ class _ProjectEditorState extends State<ProjectEditor> {
               padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 7),
               decoration: BoxDecoration(
                 color: p.field,
-                borderRadius: BorderRadius.circular(6),
+                borderRadius: BorderRadius.circular(4),
                 border: Border.all(color: p.border),
               ),
               child: Row(
@@ -912,7 +917,7 @@ class _ChoiceButton extends StatelessWidget {
           color: selected
               ? p.accent.withValues(alpha: 0.14)
               : (hovered ? p.hover : p.field),
-          borderRadius: BorderRadius.circular(6),
+          borderRadius: BorderRadius.circular(4),
           border: Border.all(
             color: selected ? p.accent : p.border,
             width: selected ? 1.2 : 1,
@@ -950,7 +955,7 @@ class _ToggleRow extends StatelessWidget {
         padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
         decoration: BoxDecoration(
           color: hovered ? p.hover : p.field,
-          borderRadius: BorderRadius.circular(6),
+          borderRadius: BorderRadius.circular(4),
           border: Border.all(color: p.border, width: 1),
         ),
         child: Row(

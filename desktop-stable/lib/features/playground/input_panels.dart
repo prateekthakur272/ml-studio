@@ -537,7 +537,7 @@ class _PercentFieldState extends State<_PercentField> {
       padding: const EdgeInsets.symmetric(horizontal: 8),
       decoration: BoxDecoration(
         color: p.field,
-        borderRadius: BorderRadius.circular(6),
+        borderRadius: BorderRadius.circular(4),
         border: Border.all(color: p.border),
       ),
       child: Row(
@@ -700,7 +700,7 @@ class ImageInputPanel extends StatelessWidget {
               height: 170,
               decoration: BoxDecoration(
                 color: p.field,
-                borderRadius: BorderRadius.circular(8),
+                borderRadius: BorderRadius.circular(4),
                 border: Border.all(color: p.border, width: 1),
               ),
               clipBehavior: Clip.antiAlias,
@@ -858,7 +858,7 @@ class CameraInputPanel extends StatelessWidget {
                           padding: const EdgeInsets.symmetric(horizontal: 9),
                           decoration: BoxDecoration(
                             color: p.field.withValues(alpha: 0.5),
-                            borderRadius: BorderRadius.circular(6),
+                            borderRadius: BorderRadius.circular(4),
                             border: Border.all(color: p.border, width: 1),
                           ),
                           child: T(

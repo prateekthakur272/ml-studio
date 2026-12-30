@@ -465,7 +465,7 @@ class _TokensCard extends StatelessWidget {
                   ),
                   decoration: BoxDecoration(
                     color: p.field,
-                    borderRadius: BorderRadius.circular(5),
+                    borderRadius: BorderRadius.circular(3),
                     border: Border.all(color: p.border, width: 1),
                   ),
                   child: Row(
@@ -616,7 +616,7 @@ class OutputTensorCard extends StatelessWidget {
               padding: const EdgeInsets.all(8),
               decoration: BoxDecoration(
                 color: p.field,
-                borderRadius: BorderRadius.circular(6),
+                borderRadius: BorderRadius.circular(4),
                 border: Border.all(color: p.border, width: 1),
               ),
               child: SelectableText(
@@ -850,7 +850,7 @@ class _LiveVideo extends StatelessWidget {
     return Container(
       decoration: BoxDecoration(
         color: const Color(0xFF0B0D10),
-        borderRadius: BorderRadius.circular(12),
+        borderRadius: BorderRadius.circular(4),
         border: Border.all(color: p.border, width: 1),
         boxShadow: [
           BoxShadow(
@@ -916,7 +916,7 @@ class _LiveVideo extends StatelessWidget {
                       ),
                       decoration: BoxDecoration(
                         color: Colors.black.withValues(alpha: 0.66),
-                        borderRadius: BorderRadius.circular(10),
+                        borderRadius: BorderRadius.circular(4),
                       ),
                       child: Text(
                         '${ranked.label ?? 'class ${ranked.index}'}  '

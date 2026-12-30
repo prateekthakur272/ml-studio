@@ -20,6 +20,19 @@ abstract class PlaygroundBackend {
     Future<void>? cancelWhen,
   });
 
+  /// The same run repeated and timed: progress, then the summary. Cancelling
+  /// the subscription stops it (and discards what it was measuring).
+  Stream<BenchmarkEvent> benchmark(
+    String path,
+    String mode,
+    Map<String, Object?> options, {
+    Uint8List? image,
+    String provider = '',
+    int warmup = 0,
+    int iterations = 0,
+    double maxSeconds = 0,
+  });
+
   Future<CameraList> listCameras();
 
   /// Ends when the subscription is cancelled.
@@ -81,6 +94,29 @@ class RuntimeBackend implements PlaygroundBackend {
     image: image,
     provider: provider,
     cancelWhen: cancelWhen,
+  );
+
+  @override
+  Stream<BenchmarkEvent> benchmark(
+    String path,
+    String mode,
+    Map<String, Object?> options, {
+    Uint8List? image,
+    String provider = '',
+    int warmup = 0,
+    int iterations = 0,
+    double maxSeconds = 0,
+  }) => Stream.fromFuture(_client(operation: 'inference.run')).asyncExpand(
+    (client) => client.benchmark(
+      path,
+      mode,
+      options,
+      image: image,
+      provider: provider,
+      warmup: warmup,
+      iterations: iterations,
+      maxSeconds: maxSeconds,
+    ),
   );
 
   @override

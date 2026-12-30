@@ -17,6 +17,8 @@ class ModelView extends StatefulWidget {
     super.key,
     required this.controller,
     this.onOpenPlayground,
+    this.onOpenBenchmark,
+    this.onOpenCompare,
     this.onEvaluate,
     this.playgroundReason,
   });
@@ -25,6 +27,8 @@ class ModelView extends StatefulWidget {
 
   /// Opens the playground for this model; the button is hidden when null.
   final VoidCallback? onOpenPlayground;
+  final VoidCallback? onOpenBenchmark;
+  final VoidCallback? onOpenCompare;
   final VoidCallback? onEvaluate;
 
   /// Why the model cannot be run; the button is then disabled.
@@ -60,7 +64,7 @@ class _ModelViewState extends State<ModelView> {
                     padding: const EdgeInsets.all(20),
                     decoration: BoxDecoration(
                       color: p.panel,
-                      borderRadius: BorderRadius.circular(10),
+                      borderRadius: BorderRadius.circular(4),
                       border: Border.all(color: p.err.withValues(alpha: 0.4)),
                     ),
                     child: Column(
@@ -222,7 +226,7 @@ class _ModelViewState extends State<ModelView> {
                 padding: const EdgeInsets.symmetric(horizontal: 10),
                 decoration: BoxDecoration(
                   color: p.field,
-                  borderRadius: BorderRadius.circular(6),
+                  borderRadius: BorderRadius.circular(4),
                   border: Border.all(color: p.border, width: 1),
                 ),
                 child: DropdownButtonHideUnderline(
@@ -307,7 +311,7 @@ class _ModelViewState extends State<ModelView> {
                       color: selected
                           ? p.accent.withValues(alpha: 0.14)
                           : (hovered ? p.hover : Colors.transparent),
-                      borderRadius: BorderRadius.circular(6),
+                      borderRadius: BorderRadius.circular(4),
                     ),
                     child: Row(
                       children: [
@@ -414,6 +418,8 @@ class _ModelViewState extends State<ModelView> {
             child: GraphOptionsBar(
               controller: controller,
               onOpenPlayground: widget.onOpenPlayground,
+              onOpenBenchmark: widget.onOpenBenchmark,
+              onOpenCompare: widget.onOpenCompare,
               playgroundReason: widget.playgroundReason,
               onEvaluate: widget.onEvaluate,
             ),

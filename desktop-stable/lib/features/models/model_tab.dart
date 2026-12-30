@@ -12,6 +12,8 @@ class ModelTab extends StatelessWidget {
     required this.models,
     required this.artifactId,
     required this.onOpenPlayground,
+    this.onOpenBenchmark,
+    this.onOpenCompare,
     this.onEvaluate,
     this.onMakeRunnable,
   });
@@ -19,6 +21,8 @@ class ModelTab extends StatelessWidget {
   final ModelsController models;
   final String artifactId;
   final VoidCallback onOpenPlayground;
+  final VoidCallback? onOpenBenchmark;
+  final VoidCallback? onOpenCompare;
 
   /// Starts an evaluation of this model; the button is hidden when null.
   final VoidCallback? onEvaluate;
@@ -47,6 +51,8 @@ class ModelTab extends StatelessWidget {
         return ModelView(
           controller: viewer,
           onOpenPlayground: onOpenPlayground,
+          onOpenBenchmark: onOpenBenchmark,
+          onOpenCompare: onOpenCompare,
           playgroundReason: blocked,
           onEvaluate: onEvaluate,
         );

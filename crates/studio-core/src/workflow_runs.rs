@@ -1,7 +1,7 @@
-//! Records of workflow runs, in the app's folder (they are history), one folder each: `<app>/runs/<project id>/workflows/<id>/run.json`. The definition and the step states
-//! are data the workflows crate owns.
+//! Records of workflow runs, in the project (they are its history and travel with it), one folder each:
+//! `<project>/runs/workflows/<id>/run.json`. The definition and the step states are data the workflows crate owns.
 
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
@@ -48,12 +48,12 @@ struct Record {
     finished_at: Option<i64>,
 }
 
-fn folder(files: &ProjectFiles, project_id: &str) -> PathBuf {
-    files.runs_dir(project_id).join("workflows")
+fn folder(root: &Path) -> PathBuf {
+    ProjectFiles::records_dir(root).join("workflows")
 }
 
-fn record_path(files: &ProjectFiles, project_id: &str, id: &str) -> PathBuf {
-    folder(files, project_id).join(id).join(RECORD)
+fn record_path(root: &Path, id: &str) -> PathBuf {
+    folder(root).join(id).join(RECORD)
 }
 
 fn assemble(project_id: &str, r: Record) -> WorkflowRun {
@@ -69,9 +69,9 @@ fn assemble(project_id: &str, r: Record) -> WorkflowRun {
     }
 }
 
-fn records(files: &ProjectFiles, project_id: &str) -> Vec<Record> {
+fn records(root: &Path) -> Vec<Record> {
     let mut out = vec![];
-    for dir in files::subdirs(&folder(files, project_id)) {
+    for dir in files::subdirs(&folder(root)) {
         let path = dir.join(RECORD);
         if !path.is_file() {
             continue;
@@ -85,19 +85,20 @@ fn records(files: &ProjectFiles, project_id: &str) -> Vec<Record> {
     out
 }
 
-/// Workflow run records that cannot be read.
-pub(crate) fn check(files: &ProjectFiles) -> Vec<Problem> {
+/// Workflow run records of a project that cannot be read.
+pub(crate) async fn check(files: &ProjectFiles, project_id: &str) -> Vec<Problem> {
+    let Ok(root) = files.root_of(project_id).await else {
+        return vec![];
+    };
     let mut out = vec![];
-    for (project_id, _) in files.runs_dirs() {
-        for dir in files::subdirs(&folder(files, &project_id)) {
-            let path = dir.join(RECORD);
-            if path.is_file() {
-                if let Err(error) = files::read_json::<Record>(&path) {
-                    out.push(Problem {
-                        path: path.to_string_lossy().to_string(),
-                        message: error.details.unwrap_or(error.message),
-                    });
-                }
+    for dir in files::subdirs(&folder(&root)) {
+        let path = dir.join(RECORD);
+        if path.is_file() {
+            if let Err(error) = files::read_json::<Record>(&path) {
+                out.push(Problem {
+                    path: path.to_string_lossy().to_string(),
+                    message: error.details.unwrap_or(error.message),
+                });
             }
         }
     }
@@ -114,17 +115,16 @@ impl WorkflowRuns {
         Self { files }
     }
 
-    /// The project a workflow run belongs to.
-    fn locate(&self, id: &str) -> Result<String> {
+    /// The project folder a workflow run belongs to.
+    async fn locate(&self, id: &str) -> Result<PathBuf> {
         let gone = || AppError::not_found("That workflow run does not exist.");
         if !files::safe_id(id) {
             return Err(gone());
         }
         self.files
-            .runs_dirs()
-            .into_iter()
-            .find(|(project_id, _)| record_path(&self.files, project_id, id).is_file())
-            .map(|(project_id, _)| project_id)
+            .project_of_record(id, RECORD, true)
+            .await
+            .map(|(_, root)| root)
             .ok_or_else(gone)
     }
 
@@ -139,9 +139,9 @@ impl WorkflowRuns {
         if !files::safe_id(id) {
             return Err(AppError::invalid("A run id is letters, digits, - or _."));
         }
-        self.files.root_of(project_id).await?;
+        let root = self.files.root_of(project_id).await?;
         let _guard = self.files.guard().await;
-        let path = record_path(&self.files, project_id, id);
+        let path = record_path(&root, id);
         if path.exists() {
             return Err(AppError::new(
                 ErrorCode::AlreadyExists,
@@ -163,25 +163,27 @@ impl WorkflowRuns {
     }
 
     pub async fn get(&self, id: &str) -> Result<WorkflowRun> {
-        let project_id = self.locate(id)?;
-        let record = files::read_json::<Record>(&record_path(&self.files, &project_id, id))?
+        let root = self.locate(id).await?;
+        let project_id = crate::project_files::project_id(&root);
+        let record = files::read_json::<Record>(&record_path(&root, id))?
             .ok_or_else(|| AppError::not_found("That workflow run does not exist."))?;
         Ok(assemble(&project_id, record))
     }
 
     /// Newest first.
     pub async fn list(&self, project_id: &str) -> Result<Vec<WorkflowRun>> {
-        self.files.root_of(project_id).await?;
-        let mut all = records(&self.files, project_id);
+        let root = self.files.root_of(project_id).await?;
+        self.files.adopt_history(project_id, &root);
+        let mut all = records(&root);
         all.sort_by(|a, b| b.created_at.cmp(&a.created_at).then(a.id.cmp(&b.id)));
         Ok(all.into_iter().map(|r| assemble(project_id, r)).collect())
     }
 
     /// Stores the latest state. A finished run (status other than `running`) is not changed again.
     pub async fn update(&self, id: &str, status: &str, state: &Value) -> Result<()> {
-        let project_id = self.locate(id)?;
+        let root = self.locate(id).await?;
         let _guard = self.files.guard().await;
-        let path = record_path(&self.files, &project_id, id);
+        let path = record_path(&root, id);
         let Some(mut record) = files::read_json::<Record>(&path)? else {
             return Ok(());
         };
@@ -198,14 +200,15 @@ impl WorkflowRuns {
     pub async fn fail_interrupted(&self) -> Result<u64> {
         let mut total = 0;
         let _guard = self.files.guard().await;
-        for (project_id, _) in self.files.runs_dirs() {
-            for mut record in records(&self.files, &project_id) {
+        for (project_id, root) in self.files.all().await? {
+            self.files.adopt_history(&project_id, &root);
+            for mut record in records(&root) {
                 if record.status != "running" {
                     continue;
                 }
                 record.status = "failed".into();
                 record.finished_at = Some(now());
-                files::write_json(&record_path(&self.files, &project_id, &record.id), &record)?;
+                files::write_json(&record_path(&root, &record.id), &record)?;
                 total += 1;
             }
         }

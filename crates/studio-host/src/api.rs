@@ -2555,6 +2555,54 @@ mod runtime_api_commands {
                 })()
                 .await,
             ),
+            "benchmark_run" => Some(
+                (|| async {
+                    #[derive(serde::Deserialize)]
+                    #[serde(rename_all = "camelCase")]
+                    struct A {
+                        project_id: String,
+                        path: String,
+                        mode: String,
+                        options_json: String,
+                        image_base64: Option<String>,
+                        provider: Option<String>,
+                        warmup: Option<i32>,
+                        iterations: Option<i32>,
+                        max_seconds: Option<f64>,
+                    }
+                    let a: A = serde_json::from_value(args).map_err(invalid)?;
+                    let events = {
+                        let sink = sink.clone();
+                        HostChannel::<String>::new(move |item| match serde_json::to_value(item) {
+                            Ok(v) => {
+                                if sink(v) {
+                                    Ok(())
+                                } else {
+                                    Err(ChannelClosed)
+                                }
+                            }
+                            Err(_) => Err(ChannelClosed),
+                        })
+                    };
+                    json(
+                        crate::runtime_api::benchmark_run(
+                            app,
+                            a.project_id,
+                            a.path,
+                            a.mode,
+                            a.options_json,
+                            a.image_base64,
+                            a.provider,
+                            a.warmup,
+                            a.iterations,
+                            a.max_seconds,
+                            events,
+                        )
+                        .await?,
+                    )
+                })()
+                .await,
+            ),
             "runtime_self_test" => Some(
                 (|| async {
                     #[derive(serde::Deserialize)]

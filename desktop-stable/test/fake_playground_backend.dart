@@ -15,8 +15,77 @@ class FakeRun {
   final Uint8List? image;
   final String provider;
   final Completer<InferenceResult> completer;
+  String path = '';
   bool cancelled = false;
 }
+
+/// One call made to [FakePlaygroundBackend.benchmark]; the test sends events.
+class FakeBenchmark {
+  FakeBenchmark(
+    this.mode,
+    this.options,
+    this.image,
+    this.provider,
+    this.warmup,
+    this.iterations,
+    this.maxSeconds,
+  );
+
+  final String mode;
+  final Map<String, Object?> options;
+  final Uint8List? image;
+  final String provider;
+  final int warmup;
+  final int iterations;
+  final double maxSeconds;
+  bool cancelled = false;
+  late final controller = StreamController<BenchmarkEvent>(
+    onCancel: () => cancelled = true,
+  );
+}
+
+/// A finished benchmark, as the runtime would summarise it.
+BenchmarkSummary sampleBenchmark({
+  int iterations = 4,
+  double p50 = 10,
+  bool inference = true,
+  bool stoppedEarly = false,
+}) => BenchmarkSummary.fromJson({
+  'cold_ms': 120.0,
+  'warmup': 2,
+  'requested_iterations': iterations,
+  'iterations': iterations,
+  'stopped_early': stoppedEarly,
+  'elapsed_s': iterations * p50 / 1000,
+  'throughput_per_s': 1000 / p50,
+  'latency_ms': {
+    'mean': p50,
+    'std': 1.0,
+    'min': p50 - 1,
+    'max': p50 + 3,
+    'p50': p50,
+    'p90': p50 + 2,
+    'p95': p50 + 2.5,
+    'p99': p50 + 3,
+  },
+  'histogram': {
+    'low': p50 - 1,
+    'high': p50 + 3,
+    'counts': [1, 2, 0, 1],
+  },
+  'samples_ms': [for (var i = 0; i < iterations; i++) p50 - 1 + i],
+  if (inference)
+    'inference_ms': {
+      'mean': p50 / 2,
+      'std': 0.5,
+      'min': p50 / 2 - 1,
+      'max': p50 / 2 + 1,
+      'p50': p50 / 2,
+      'p90': p50 / 2 + 0.5,
+      'p95': p50 / 2 + 0.7,
+      'p99': p50 / 2 + 1,
+    },
+});
 
 /// An in-memory backend for tests and previews. Runs finish immediately with
 /// [result] unless [holdRuns] is set, in which case the test completes them.
@@ -33,6 +102,14 @@ class FakePlaygroundBackend implements PlaygroundBackend {
   ModelSignature signature;
   InferenceResult result;
   CameraList cameras;
+
+  /// Answers for particular model paths, when a test needs two models.
+  final resultsByPath = <String, InferenceResult>{};
+  final signaturesByPath = <String, ModelSignature>{};
+  final describedPaths = <String>[];
+
+  /// Runs of these paths fail with the given error.
+  final errorsByPath = <String, AppError>{};
 
   /// Thrown by the next call of each kind, then cleared.
   AppError? describeError;
@@ -52,9 +129,10 @@ class FakePlaygroundBackend implements PlaygroundBackend {
   @override
   Future<ModelSignature> describe(String path) async {
     describeCalls++;
+    describedPaths.add(path);
     final error = describeError;
     if (error != null) throw error;
-    return signature;
+    return signaturesByPath[path] ?? signature;
   }
 
   @override
@@ -66,16 +144,44 @@ class FakePlaygroundBackend implements PlaygroundBackend {
     String provider = '',
     Future<void>? cancelWhen,
   }) {
-    final run = FakeRun(mode, options, image, provider, Completer());
+    final run = FakeRun(mode, options, image, provider, Completer())
+      ..path = path;
     runs.add(run);
     cancelWhen?.then((_) => run.cancelled = true);
-    final error = runError;
+    final error = errorsByPath[path] ?? runError;
     if (error != null) {
-      runError = null;
+      if (errorsByPath[path] == null) runError = null;
       return Future.error(error);
     }
-    if (!holdRuns) run.completer.complete(result);
+    if (!holdRuns) run.completer.complete(resultsByPath[path] ?? result);
     return run.completer.future;
+  }
+
+  /// Each call of [benchmark], with the controller that feeds it.
+  final benchmarks = <FakeBenchmark>[];
+
+  @override
+  Stream<BenchmarkEvent> benchmark(
+    String path,
+    String mode,
+    Map<String, Object?> options, {
+    Uint8List? image,
+    String provider = '',
+    int warmup = 0,
+    int iterations = 0,
+    double maxSeconds = 0,
+  }) {
+    final call = FakeBenchmark(
+      mode,
+      options,
+      image,
+      provider,
+      warmup,
+      iterations,
+      maxSeconds,
+    );
+    benchmarks.add(call);
+    return call.controller.stream;
   }
 
   @override
@@ -249,3 +355,32 @@ CameraFrameResult sampleFrame(int timestampMs, {double total = 20}) =>
 /// Convenience for tests that need an [AppError] from the worker.
 AppError fakeError(ErrorCode code, String message) =>
     AppError(code, message, component: 'adapter', recoverable: true);
+
+/// A result that carries whole outputs, as a run with `raw_outputs` would.
+InferenceResult resultWithRaw(
+  Map<String, List<double>> outputs, {
+  String provider = 'CPUExecutionProvider',
+  double inferenceMs = 5,
+}) => InferenceResult(
+  provider: provider,
+  timings: Timings(
+    preprocess: 1,
+    inference: inferenceMs,
+    postprocess: 1,
+    total: inferenceMs + 2,
+  ),
+  inputs: const [],
+  outputs: const [],
+  predictions: sampleResult().predictions,
+  tokens: null,
+  notes: const [],
+  rawOutputs: [
+    for (final e in outputs.entries)
+      RawOutput(
+        name: e.key,
+        dtype: 'float32',
+        shape: [1, e.value.length],
+        values: Float32List.fromList(e.value),
+      ),
+  ],
+);

@@ -40,7 +40,7 @@ class NavigatorStrip extends StatelessWidget {
     final p = context.pal;
     return Container(
       height: 32,
-      padding: const EdgeInsets.symmetric(horizontal: 6),
+      padding: const EdgeInsets.symmetric(horizontal: 8),
       decoration: BoxDecoration(
         color: p.panel,
         border: Border(bottom: BorderSide(color: p.border)),
@@ -49,7 +49,7 @@ class NavigatorStrip extends StatelessWidget {
         children: [
           for (final tab in NavigatorTab.values)
             Padding(
-              padding: const EdgeInsets.only(right: 2),
+              padding: const EdgeInsets.only(right: 4),
               child: IconBtn(
                 key: ValueKey('navigator-${tab.name}'),
                 tooltip: tab.label,
@@ -70,19 +70,20 @@ class NavigatorStrip extends StatelessWidget {
                       ),
                       if (tab == NavigatorTab.issues && issues > 0)
                         Positioned(
-                          right: 0,
-                          top: 0,
+                          right: -2,
+                          top: -2,
                           child: Container(
                             key: const ValueKey('navigator-issues-count'),
                             constraints: const BoxConstraints(
-                              minWidth: 12,
-                              minHeight: 11,
+                              minWidth: 13,
+                              minHeight: 13,
                             ),
                             padding: const EdgeInsets.symmetric(horizontal: 3),
                             alignment: Alignment.center,
                             decoration: BoxDecoration(
                               color: issuesAreErrors ? p.err : p.warn,
-                              borderRadius: BorderRadius.circular(6),
+                              borderRadius: BorderRadius.circular(7),
+                              border: Border.all(color: p.panel, width: 1.5),
                             ),
                             child: Text(
                               issues > 99 ? '99+' : '$issues',

@@ -93,7 +93,7 @@ def run_image(
     ran = time.perf_counter()
     notes = list(loaded.notes) + plan.notes
     result = _assemble(
-        loaded, feed, results, top_k, labels, notes, (start, prepared, ran), light, None
+        loaded, feed, results, top_k, labels, notes, (start, prepared, ran), light, None, options
     )
     size = (plan.width, plan.height)
     boxes = detection.decode(results, how, model, labels, pil_image.size, size, plan.resize)
@@ -111,7 +111,9 @@ def run_image(
     return result
 
 
-def _assemble(loaded, feed, results, top_k, labels, notes, marks, light, tokens) -> dict:
+def _assemble(
+    loaded, feed, results, top_k, labels, notes, marks, light, tokens, options=None
+) -> dict:
     start, prepared, ran = marks
     predictions, summaries = [], []
     for name, value in results:
@@ -142,6 +144,9 @@ def _assemble(loaded, feed, results, top_k, labels, notes, marks, light, tokens)
         result["tokens"] = tokens
     if not light:
         result["notes"] = list(dict.fromkeys(notes))
+        # Whole outputs, only when asked: they are for comparing two runs.
+        if options and options.get("raw_outputs") is True:
+            result["raw_outputs"] = outputs.raw_outputs(results)
     return result
 
 
@@ -189,5 +194,5 @@ def run(
     ran = time.perf_counter()
     notes = list(loaded.notes) + notes
     return _assemble(
-        loaded, feed, results, top_k, labels, notes, (start, prepared, ran), False, tokens
+        loaded, feed, results, top_k, labels, notes, (start, prepared, ran), False, tokens, options
     )

@@ -51,7 +51,7 @@ class _KernelDialogState extends State<KernelDialog> {
       padding: const EdgeInsets.all(10),
       decoration: BoxDecoration(
         color: p.field,
-        borderRadius: BorderRadius.circular(8),
+        borderRadius: BorderRadius.circular(4),
         border: Border.all(color: p.border),
       ),
       child: Column(
@@ -108,7 +108,7 @@ class _KernelDialogState extends State<KernelDialog> {
       padding: const EdgeInsets.all(10),
       decoration: BoxDecoration(
         color: p.field,
-        borderRadius: BorderRadius.circular(8),
+        borderRadius: BorderRadius.circular(4),
         border: Border.all(color: p.border),
       ),
       child: Row(

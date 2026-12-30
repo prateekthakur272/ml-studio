@@ -102,7 +102,7 @@ class _FoldSectionState extends State<FoldSection> {
           InkWell(
             key: ValueKey('fold-${widget.title}'),
             onTap: () => setState(() => _open = !_open),
-            borderRadius: BorderRadius.circular(6),
+            borderRadius: BorderRadius.circular(4),
             child: Padding(
               padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
               child: Row(
@@ -245,7 +245,7 @@ class _LineFieldState extends State<LineField> {
       padding: EdgeInsets.symmetric(horizontal: 9, vertical: multiline ? 7 : 0),
       decoration: BoxDecoration(
         color: widget.enabled ? p.field : p.field.withValues(alpha: 0.5),
-        borderRadius: BorderRadius.circular(6),
+        borderRadius: BorderRadius.circular(4),
         border: Border.all(color: p.border, width: 1),
       ),
       alignment: multiline ? null : Alignment.centerLeft,
@@ -298,7 +298,7 @@ class DropdownField<V> extends StatelessWidget {
       padding: const EdgeInsets.symmetric(horizontal: 9),
       decoration: BoxDecoration(
         color: p.field,
-        borderRadius: BorderRadius.circular(6),
+        borderRadius: BorderRadius.circular(4),
         border: Border.all(color: p.border, width: 1),
       ),
       child: DropdownButtonHideUnderline(
@@ -361,7 +361,7 @@ class Segmented<V> extends StatelessWidget {
       padding: const EdgeInsets.all(2),
       decoration: BoxDecoration(
         color: p.field,
-        borderRadius: BorderRadius.circular(7),
+        borderRadius: BorderRadius.circular(4),
         border: Border.all(color: p.border, width: 1),
       ),
       child: Row(
@@ -391,7 +391,7 @@ class Segmented<V> extends StatelessWidget {
             color: selected
                 ? p.accent.withValues(alpha: 0.14)
                 : (hovered && enabled ? p.hover : Colors.transparent),
-            borderRadius: BorderRadius.circular(5),
+            borderRadius: BorderRadius.circular(3),
           ),
           child: Row(
             mainAxisSize: MainAxisSize.min,
@@ -491,7 +491,7 @@ class NoteBox extends StatelessWidget {
       padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
       decoration: BoxDecoration(
         color: color.withValues(alpha: 0.10),
-        borderRadius: BorderRadius.circular(6),
+        borderRadius: BorderRadius.circular(4),
         border: Border.all(color: color.withValues(alpha: 0.35), width: 1),
       ),
       child: Row(
@@ -533,7 +533,7 @@ class PanelCard extends StatelessWidget {
       padding: EdgeInsets.all(padding),
       decoration: BoxDecoration(
         color: p.panel,
-        borderRadius: BorderRadius.circular(8),
+        borderRadius: BorderRadius.circular(4),
         border: Border.all(color: p.border, width: 1),
       ),
       child: child,

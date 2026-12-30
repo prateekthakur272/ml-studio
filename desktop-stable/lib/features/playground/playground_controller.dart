@@ -6,6 +6,10 @@ import 'package:ml_studio_domain/ml_studio_domain.dart';
 import 'package:ml_studio_ipc/ml_studio_ipc.dart';
 
 import '../../core/log.dart';
+import 'batch_controller.dart';
+import '../../core/persistence/workspace_state.dart';
+import 'benchmark_controller.dart';
+import 'compare_controller.dart';
 import 'playground_backend.dart';
 import 'detection_settings.dart';
 import 'playground_files.dart';
@@ -14,6 +18,8 @@ import 'playground_options.dart';
 
 /// Tab ids of playgrounds are this prefix plus the artifact id.
 const playgroundTabPrefix = 'play:';
+const benchmarkTabPrefix = 'bench:';
+const compareModelsTabPrefix = 'diff:';
 
 /// One finished (or failed) run, kept in the history strip.
 class RunRecord {
@@ -86,7 +92,12 @@ class PlaygroundController extends ChangeNotifier {
     this.maxHistory = 20,
     this.readBytes = readBoundedInBackground,
     this.readLabels = readLabelsInBackground,
-  });
+    this.siblingModels = _noSiblings,
+    this.listPictures = listPicturesInBackground,
+    PlaygroundSaved? saved,
+  }) {
+    _saved = saved;
+  }
 
   final PlaygroundBackend backend;
   final String modelPath;
@@ -101,7 +112,32 @@ class PlaygroundController extends ChangeNotifier {
   final BoundedReader readBytes;
   final LabelsReader readLabels;
 
+  /// The project's other models that can take part in a comparison.
+  final List<SiblingModel> Function() siblingModels;
+  final PictureLister listPictures;
+
+  static List<SiblingModel> _noSiblings() => const [];
+
   bool _disposed = false;
+
+  /// How the playground was left last time; used once, when the model has been described.
+  PlaygroundSaved? _saved;
+
+  /// What is kept of the model's input between visits: the input kind and the provider (shared by its panels).
+  PlaygroundSaved snapshot() => PlaygroundSaved(
+    // The camera is never come back to: it must be started on purpose.
+    mode: mode == PlaygroundMode.camera ? null : mode.name,
+    provider: signature == null ? null : provider,
+  );
+
+  /// Times the current input; lives as long as the tab.
+  late final BenchmarkController benchmark = BenchmarkController(this);
+
+  /// Runs the current input on two models or providers and diffs the outputs.
+  late final CompareController compare = CompareController(this);
+
+  /// Runs a folder of pictures through the model and scores them.
+  late final BatchController batch = BatchController(this);
 
   // Signature.
   bool loading = false;
@@ -194,6 +230,7 @@ class PlaygroundController extends ChangeNotifier {
               (m) => unavailableReason(m) == null,
               orElse: () => PlaygroundMode.tensors,
             );
+      _applySaved();
     } on Object catch (failure) {
       if (_disposed) return;
       loadError = _asError(failure, 'The model could not be described.');
@@ -203,6 +240,23 @@ class PlaygroundController extends ChangeNotifier {
     _notify();
     if (loadError == null && mode == PlaygroundMode.camera) {
       unawaited(loadCameras());
+    }
+  }
+
+  /// Puts the input kind and provider of an earlier visit back, when this model can still do them.
+  void _applySaved() {
+    final saved = _saved;
+    _saved = null;
+    if (saved == null) return;
+    final wanted = PlaygroundMode.values.asNameMap()[saved.mode];
+    if (wanted != null &&
+        wanted != PlaygroundMode.camera &&
+        unavailableReason(wanted) == null) {
+      mode = wanted;
+    }
+    final names = signature?.providers ?? const <String>[];
+    if (saved.provider != null && names.contains(saved.provider)) {
+      provider = saved.provider!;
     }
   }
 
@@ -667,6 +721,16 @@ class PlaygroundController extends ChangeNotifier {
           recoverable: true,
         );
 
+  /// For the tools built on the playground's input (benchmark, compare, …):
+  /// a failure as an [AppError], logged.
+  AppError failureOf(Object failure, String fallback) {
+    final e = _asError(failure, fallback);
+    _record(e);
+    return e;
+  }
+
+  bool get disposed => _disposed;
+
   /// Logs the diagnostic id and the code, never image or tensor contents.
   void _record(AppError e) => log?.record(
     'error',
@@ -692,6 +756,9 @@ class PlaygroundController extends ChangeNotifier {
     _cameraSub?.cancel();
     _cameraSub = null;
     live.dispose();
+    benchmark.dispose();
+    compare.dispose();
+    batch.dispose();
     super.dispose();
   }
 }

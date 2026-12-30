@@ -15,7 +15,7 @@ use workers::proto::runtime::v1::inspector_service_client::InspectorServiceClien
 use workers::proto::runtime::v1::service_manager_client::ServiceManagerClient;
 use workers::proto::runtime::v1::task_service_client::TaskServiceClient;
 use workers::proto::runtime::v1::{
-    CancelTaskRequest, DescribeModelRequest, GenerateRequest, GetGraphRequest,
+    BenchmarkRequest, CancelTaskRequest, DescribeModelRequest, GenerateRequest, GetGraphRequest,
     GetTensorStatsRequest, ListCamerasRequest, ReadTensorSliceRequest, RunInferenceRequest,
     StartTaskRequest, StreamCameraRequest, StreamTaskEventsRequest,
 };
@@ -435,6 +435,52 @@ pub async fn llm_generate(
             request_id: String::new(),
             path,
             request_json,
+        })
+        .await
+        .map_err(map_status)?
+        .into_inner();
+    while let Some(event) = stream.message().await.map_err(map_status)? {
+        if events.send(event.event_json).is_err() {
+            break;
+        }
+    }
+    Ok(())
+}
+
+/// The same run repeated and timed (`{"event":"progress",...}` ... `{"event":"done","summary":{...}}`), until it ends
+/// or the UI closes the channel (which stops it; no summary is sent then).
+#[allow(clippy::too_many_arguments)]
+pub async fn benchmark_run(
+    app: &App,
+    project_id: String,
+    path: String,
+    mode: String,
+    options_json: String,
+    image_base64: Option<String>,
+    provider: Option<String>,
+    warmup: Option<i32>,
+    iterations: Option<i32>,
+    max_seconds: Option<f64>,
+    events: Channel<String>,
+) -> Reply<()> {
+    let (mut client, _lease) = inference(app, &project_id, &path).await?;
+    let image = match image_base64 {
+        Some(text) => base64::engine::general_purpose::STANDARD
+            .decode(text)
+            .map_err(|_| AppError::invalid("The picture is not valid base64."))?,
+        None => Vec::new(),
+    };
+    let mut stream = client
+        .benchmark(BenchmarkRequest {
+            request_id: String::new(),
+            path,
+            mode,
+            options_json,
+            image,
+            provider: provider.unwrap_or_default(),
+            warmup: warmup.unwrap_or(0),
+            iterations: iterations.unwrap_or(0),
+            max_seconds: max_seconds.unwrap_or(0.0),
         })
         .await
         .map_err(map_status)?

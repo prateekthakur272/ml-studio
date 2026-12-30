@@ -87,16 +87,8 @@ impl Core {
     pub async fn check_project(&self, project_id: &str) -> Result<Vec<Problem>> {
         let root = self.files.root_of(project_id).await?;
         let mut problems = self.files.check_approvals(project_id);
-        problems.extend(
-            runs::check(&self.files)
-                .into_iter()
-                .filter(|p| p.path.contains(&format!("/runs/{project_id}/"))),
-        );
-        problems.extend(
-            workflow_runs::check(&self.files)
-                .into_iter()
-                .filter(|p| p.path.contains(&format!("/runs/{project_id}/"))),
-        );
+        problems.extend(runs::check(&self.files, project_id).await);
+        problems.extend(workflow_runs::check(&self.files, project_id).await);
         problems.extend(model_versions::check(&root));
         Ok(problems)
     }

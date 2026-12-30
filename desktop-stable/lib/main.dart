@@ -143,8 +143,12 @@ Future<void> _start() async {
     log,
     backend: modelBackend,
   );
+  final datasetRepository = MountDatasetRepository(
+    host.call,
+    projectRepository.rootOf,
+  );
   final datasets = DatasetsController(
-    MountDatasetRepository(host.call, projectRepository.rootOf),
+    datasetRepository,
     HostDatasetBackend(host, hostProjects),
     log,
     pickFolder: () => getDirectoryPath(confirmButtonText: 'Add dataset'),
@@ -155,14 +159,20 @@ Future<void> _start() async {
     ))?.path,
   );
   final evaluations = EvaluationsController(
-    FileEvaluationRepository(projectRepository.rootOf),
+    FileEvaluationRepository(
+      projectRepository.rootOf,
+      datasetRepository.pathOfName,
+    ),
     HostEvaluationBackend(worker, host, hostProjects),
     datasets,
     models,
     log,
   );
   final training = TrainingController(
-    FileTrainingRepository(projectRepository.rootOf),
+    FileTrainingRepository(
+      projectRepository.rootOf,
+      datasetRepository.pathOfName,
+    ),
     HostTrainingBackend(host, hostProjects),
     datasets,
     models,

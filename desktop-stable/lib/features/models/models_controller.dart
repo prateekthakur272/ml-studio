@@ -9,13 +9,24 @@ import 'package:ml_studio_ipc/ml_studio_ipc.dart';
 import 'package:path/path.dart' as p;
 
 import '../../core/log.dart';
-import '../../core/persistence/file_repositories.dart' show newId;
+import '../../core/persistence/workspace_state.dart';
 import 'model_backend.dart';
 import 'model_formats.dart';
 import 'model_view_controller.dart';
 import 'tensors/tensor_browser_controller.dart';
 
 typedef ModelEntry = (Artifact, ModelRecord);
+
+/// The size and modification time of a file, to tell whether it is the one a view was saved for.
+String? fileSignature(String path) {
+  try {
+    final stat = File(path).statSync();
+    if (stat.type != FileSystemEntityType.file) return null;
+    return '${stat.size}:${stat.modified.millisecondsSinceEpoch}';
+  } on FileSystemException {
+    return null;
+  }
+}
 
 const modelTabPrefix = 'model:';
 
@@ -210,7 +221,10 @@ class ModelsController extends ChangeNotifier {
         path = copied!.path;
       }
       final now = DateTime.now().toUtc();
-      final artifactId = newId();
+      // A model is identified by its path from the project's folder.
+      final artifactId = p
+          .relative(path, from: project.rootPath)
+          .replaceAll('\\', '/');
       await _repository.add(
         Artifact(
           id: artifactId,
@@ -224,7 +238,7 @@ class ModelsController extends ChangeNotifier {
           availabilityStatus: 'available',
         ),
         ModelRecord(
-          id: newId(),
+          id: artifactId,
           projectId: project.id,
           artifactId: artifactId,
           name: found.modelName,
@@ -321,10 +335,19 @@ class ModelsController extends ChangeNotifier {
   ModelViewController? viewer(String artifactId) => _viewers[artifactId];
 
   /// Opens (or returns) the viewer of a model and starts loading its graph.
-  ModelViewController open(Artifact artifact) {
+  /// The open viewer of a model, if its tab is open.
+  ModelViewController? viewerOf(String artifactId) => _viewers[artifactId];
+
+  /// Opens a model's viewer; [saved] is how it was left last time, kept only if the file is the same.
+  ModelViewController open(Artifact artifact, {ModelViewSaved? saved}) {
     return _viewers[artifact.id] ??= () {
       final path = Uri.parse(artifact.uri).toFilePath();
-      final viewer = ModelViewController(() => backend.getGraph(path));
+      final viewer = ModelViewController(
+        () => backend.getGraph(path),
+        saved: saved != null && saved.signature == fileSignature(path)
+            ? saved
+            : null,
+      );
       viewer.tensorSource = backend.tensors(path);
       viewer.addListener(notifyListeners);
       viewer.load();

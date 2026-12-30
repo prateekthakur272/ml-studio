@@ -248,7 +248,7 @@ class _NavItem extends StatelessWidget {
               : hovered
               ? p.hover
               : Colors.transparent,
-          borderRadius: BorderRadius.circular(6),
+          borderRadius: BorderRadius.circular(4),
         ),
         child: Row(
           children: [
@@ -405,7 +405,7 @@ class _RuntimeCard extends StatelessWidget {
               padding: const EdgeInsets.all(12),
               decoration: BoxDecoration(
                 color: p.err.withValues(alpha: 0.10),
-                borderRadius: BorderRadius.circular(8),
+                borderRadius: BorderRadius.circular(4),
                 border: Border.all(color: p.err.withValues(alpha: 0.35)),
               ),
               child: Column(
@@ -712,7 +712,7 @@ class _ThemeOptionCard extends StatelessWidget {
           color: selected
               ? p.accent.withValues(alpha: 0.12)
               : (hovered ? p.hover : p.field),
-          borderRadius: BorderRadius.circular(8),
+          borderRadius: BorderRadius.circular(4),
           border: Border.all(
             color: selected ? p.accent : p.border,
             width: selected ? 1.5 : 1,

@@ -56,6 +56,11 @@ class InferenceServiceStub:
                 request_serializer=mlstudio_dot_runtime_dot_v1_dot_inference__pb2.GenerateRequest.SerializeToString,
                 response_deserializer=mlstudio_dot_runtime_dot_v1_dot_inference__pb2.GenerateEvent.FromString,
                 _registered_method=True)
+        self.Benchmark = channel.unary_stream(
+                '/mlstudio.runtime.v1.InferenceService/Benchmark',
+                request_serializer=mlstudio_dot_runtime_dot_v1_dot_inference__pb2.BenchmarkRequest.SerializeToString,
+                response_deserializer=mlstudio_dot_runtime_dot_v1_dot_inference__pb2.BenchmarkEvent.FromString,
+                _registered_method=True)
 
 
 class InferenceServiceServicer:
@@ -90,6 +95,14 @@ class InferenceServiceServicer:
         context.set_details('Method not implemented!')
         raise NotImplementedError('Method not implemented!')
 
+    def Benchmark(self, request, context):
+        """The same run repeated and timed: progress as it goes, then the summary.
+        Ends early when the client cancels.
+        """
+        context.set_code(grpc.StatusCode.UNIMPLEMENTED)
+        context.set_details('Method not implemented!')
+        raise NotImplementedError('Method not implemented!')
+
 
 def add_InferenceServiceServicer_to_server(servicer, server):
     rpc_method_handlers = {
@@ -112,6 +125,11 @@ def add_InferenceServiceServicer_to_server(servicer, server):
                     servicer.Generate,
                     request_deserializer=mlstudio_dot_runtime_dot_v1_dot_inference__pb2.GenerateRequest.FromString,
                     response_serializer=mlstudio_dot_runtime_dot_v1_dot_inference__pb2.GenerateEvent.SerializeToString,
+            ),
+            'Benchmark': grpc.unary_stream_rpc_method_handler(
+                    servicer.Benchmark,
+                    request_deserializer=mlstudio_dot_runtime_dot_v1_dot_inference__pb2.BenchmarkRequest.FromString,
+                    response_serializer=mlstudio_dot_runtime_dot_v1_dot_inference__pb2.BenchmarkEvent.SerializeToString,
             ),
     }
     generic_handler = grpc.method_handlers_generic_handler(
@@ -224,6 +242,33 @@ class InferenceService:
             '/mlstudio.runtime.v1.InferenceService/Generate',
             mlstudio_dot_runtime_dot_v1_dot_inference__pb2.GenerateRequest.SerializeToString,
             mlstudio_dot_runtime_dot_v1_dot_inference__pb2.GenerateEvent.FromString,
+            options,
+            channel_credentials,
+            insecure,
+            call_credentials,
+            compression,
+            wait_for_ready,
+            timeout,
+            metadata,
+            _registered_method=True)
+
+    @staticmethod
+    def Benchmark(request,
+            target,
+            options=(),
+            channel_credentials=None,
+            call_credentials=None,
+            insecure=False,
+            compression=None,
+            wait_for_ready=None,
+            timeout=None,
+            metadata=None):
+        return grpc.experimental.unary_stream(
+            request,
+            target,
+            '/mlstudio.runtime.v1.InferenceService/Benchmark',
+            mlstudio_dot_runtime_dot_v1_dot_inference__pb2.BenchmarkRequest.SerializeToString,
+            mlstudio_dot_runtime_dot_v1_dot_inference__pb2.BenchmarkEvent.FromString,
             options,
             channel_credentials,
             insecure,

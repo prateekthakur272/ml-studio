@@ -5,6 +5,7 @@ export 'src/runtime_client.dart'
         FormatDescription,
         TaskUpdate,
         ArtifactInspection;
+export 'src/benchmark_models.dart';
 export 'src/dataset_models.dart';
 export 'src/llm_models.dart';
 export 'src/notebook_models.dart';

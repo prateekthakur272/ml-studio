@@ -147,8 +147,41 @@ async fn list_kind(
             });
         }
     }
+    // A path is mounted once: whatever other names the files give it are the same data (a folder is its path).
+    out = one_per_path(out);
     out.sort_by_key(|m| m.name.to_lowercase());
     Ok(out)
+}
+
+/// Keeps one entry for each canonical path: one mounted here before one only declared, then the shortest name.
+fn one_per_path(all: Vec<MountInfo>) -> Vec<MountInfo> {
+    let mut all = all;
+    all.sort_by(|a, b| {
+        (a.source == MountSource::Declared)
+            .cmp(&(b.source == MountSource::Declared))
+            .then(a.name.len().cmp(&b.name.len()))
+            .then(a.name.cmp(&b.name))
+    });
+    let mut seen = std::collections::HashSet::new();
+    all.into_iter()
+        .filter(|m| seen.insert(canonical(Path::new(&m.path))))
+        .collect()
+}
+
+/// Takes out the extra names that earlier builds gave a path that was already mounted (`train`, `train-2`, `train-3` for
+/// one folder), keeping the shortest. Only what this computer mounted and the file declares under those names goes.
+async fn prune_duplicates(core: &Core, project_id: &str, root: &Path, kind: Kind) -> Reply<()> {
+    let mut mounted = kind.store(core).list(project_id).await?;
+    mounted.sort_by(|a, b| a.name.len().cmp(&b.name.len()).then(a.name.cmp(&b.name)));
+    let mut seen = std::collections::HashSet::new();
+    for m in mounted {
+        if seen.insert(canonical(Path::new(&m.path))) {
+            continue;
+        }
+        kind.store(core).unmount(project_id, &m.name).await?;
+        undeclare(core, project_id, root, kind, &m.name, &m.path).await?;
+    }
+    Ok(())
 }
 
 /// The datasets a service of this project may read and a run may name: what the (approved) mounts file declares,
@@ -305,11 +338,24 @@ async fn mount_kind(
     }
     let project = core.projects.get(project_id).await?;
     let root = Path::new(&project.root_path);
-    let taken: Vec<String> = list_kind(core, project_id, root, kind)
-        .await?
-        .into_iter()
-        .map(|m| m.name)
-        .collect();
+    prune_duplicates(core, project_id, root, kind).await?;
+    let listed = list_kind(core, project_id, root, kind).await?;
+    // The path is what identifies a mount: mounting what is already mounted gives back that mount, under the name it
+    // has (or the one asked for, which renames it).
+    if let Some(same) = listed
+        .iter()
+        .find(|m| canonical(Path::new(&m.path)) == found)
+    {
+        match name {
+            None => return Ok(same.clone()),
+            Some(n) if n == same.name => return Ok(same.clone()),
+            Some(_) => {
+                kind.store(core).unmount(project_id, &same.name).await?;
+                undeclare(core, project_id, root, kind, &same.name, &same.path).await?;
+            }
+        }
+    }
+    let taken: Vec<String> = listed.into_iter().map(|m| m.name).collect();
     let name = match name {
         Some(n) => n.to_string(),
         None => suggest_name(&found, &taken, kind.base_name()),
@@ -360,6 +406,13 @@ pub(crate) async fn require_mounted(core: &Core, project_id: &str, paths: &[Stri
 pub async fn dataset_mounts(app: &App, project_id: String) -> Reply<Vec<MountInfo>> {
     let state = app.state();
     let project = state.core.projects.get(&project_id).await?;
+    prune_duplicates(
+        &state.core,
+        &project_id,
+        Path::new(&project.root_path),
+        Kind::Datasets,
+    )
+    .await?;
     list_kind(
         &state.core,
         &project_id,
@@ -397,6 +450,13 @@ pub async fn dataset_unmount(app: &App, project_id: String, name: String) -> Rep
 pub async fn directory_mounts(app: &App, project_id: String) -> Reply<Vec<MountInfo>> {
     let state = app.state();
     let project = state.core.projects.get(&project_id).await?;
+    prune_duplicates(
+        &state.core,
+        &project_id,
+        Path::new(&project.root_path),
+        Kind::Directories,
+    )
+    .await?;
     list_kind(
         &state.core,
         &project_id,
@@ -803,5 +863,112 @@ mod tests {
         .unwrap();
         let e = effective_directories(&core, &pid, &root).await.unwrap_err();
         assert!(e.message.contains("dirz"), "{}", e.message);
+    }
+
+    #[tokio::test]
+    async fn a_path_is_mounted_once_whatever_it_is_called_or_spelled_like() {
+        let (core, pid, root, _dir) = setup().await;
+        let data = tempfile::tempdir().unwrap();
+        let faces = data.path().join("faces");
+        std::fs::create_dir(&faces).unwrap();
+        let first = mount_with(&core, &pid, faces.to_str().unwrap(), None)
+            .await
+            .unwrap();
+        // Again, as a training would do each time it starts: the same mount, not a second one.
+        let again = mount_with(&core, &pid, faces.to_str().unwrap(), None)
+            .await
+            .unwrap();
+        assert_eq!(again, first);
+        // The same folder spelled another way (a link to it, a trailing slash).
+        #[cfg(unix)]
+        {
+            let link = data.path().join("link-to-faces");
+            std::os::unix::fs::symlink(&faces, &link).unwrap();
+            let through = mount_with(&core, &pid, link.to_str().unwrap(), None)
+                .await
+                .unwrap();
+            assert_eq!(through.name, first.name);
+        }
+        let slash = format!("{}/", faces.display());
+        let with_slash = mount_with(&core, &pid, &slash, None).await.unwrap();
+        assert_eq!(with_slash.name, first.name);
+        assert_eq!(list_mounts(&core, &pid, &root).await.unwrap().len(), 1);
+        // A different folder with the same name is another mount, and gets a numbered name.
+        let other = data.path().join("elsewhere/faces");
+        std::fs::create_dir_all(&other).unwrap();
+        let second = mount_with(&core, &pid, other.to_str().unwrap(), None)
+            .await
+            .unwrap();
+        assert_ne!(second.name, first.name);
+        assert_eq!(list_mounts(&core, &pid, &root).await.unwrap().len(), 2);
+    }
+
+    #[tokio::test]
+    async fn asking_for_another_name_renames_the_mount_instead_of_adding_one() {
+        let (core, pid, root, _dir) = setup().await;
+        let data = tempfile::tempdir().unwrap();
+        let faces = data.path().join("faces");
+        std::fs::create_dir(&faces).unwrap();
+        mount_with(&core, &pid, faces.to_str().unwrap(), None)
+            .await
+            .unwrap();
+        let renamed = mount_with(&core, &pid, faces.to_str().unwrap(), Some("people"))
+            .await
+            .unwrap();
+        assert_eq!(renamed.name, "people");
+        let all = list_mounts(&core, &pid, &root).await.unwrap();
+        assert_eq!(all.len(), 1);
+        assert_eq!(all[0].name, "people");
+    }
+
+    #[tokio::test]
+    async fn extra_names_that_earlier_builds_gave_one_folder_are_cleared_away() {
+        let (core, pid, root, _dir) = setup().await;
+        let data = tempfile::tempdir().unwrap();
+        let train = data.path().join("train");
+        std::fs::create_dir(&train).unwrap();
+        let text = canonical(&train).display().to_string();
+        // How an earlier build left it: the one folder under three names, in the app and in the project's file.
+        for name in ["train", "train-2", "train-3"] {
+            core.datasets.mount(&pid, name, &text).await.unwrap();
+            declare(&core, &pid, &root, Kind::Datasets, name, &text)
+                .await
+                .unwrap();
+        }
+        // Another folder with the same name stays, as the different data it is.
+        let other = data.path().join("x/train");
+        std::fs::create_dir_all(&other).unwrap();
+        let other_text = canonical(&other).display().to_string();
+        core.datasets
+            .mount(&pid, "train-4", &other_text)
+            .await
+            .unwrap();
+        // Seen, the listing already shows each path once.
+        assert_eq!(list_mounts(&core, &pid, &root).await.unwrap().len(), 2);
+        prune_duplicates(&core, &pid, &root, Kind::Datasets)
+            .await
+            .unwrap();
+        let names: Vec<String> = list_mounts(&core, &pid, &root)
+            .await
+            .unwrap()
+            .into_iter()
+            .map(|m| m.name)
+            .collect();
+        assert_eq!(names, ["train", "train-4"]);
+        let stored: Vec<String> = core
+            .datasets
+            .list(&pid)
+            .await
+            .unwrap()
+            .into_iter()
+            .map(|m| m.name)
+            .collect();
+        assert_eq!(stored.len(), 2);
+        let spec = projectfile::mounts::load(&root).unwrap();
+        assert_eq!(
+            spec.datasets.len(),
+            1,
+            "the file keeps only what it had once"
+        );
     }
 }

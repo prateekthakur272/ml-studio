@@ -56,6 +56,8 @@ const _viewItems = <MenuItemSpec>[
 
 const _runtimeItems = <MenuItemSpec>[
   MenuCommand(Cmd.playgroundOpen),
+  MenuCommand(Cmd.benchmarkOpen),
+  MenuCommand(Cmd.compareOpen),
   MenuCommand(Cmd.packagesOpen),
   MenuCommand(Cmd.trainingNew),
   MenuCommand(Cmd.evaluationNew),

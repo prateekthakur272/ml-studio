@@ -358,7 +358,7 @@ class _WarningsPaneState extends State<WarningsPane> {
               height: 26,
               decoration: BoxDecoration(
                 color: p.field,
-                borderRadius: BorderRadius.circular(5),
+                borderRadius: BorderRadius.circular(3),
                 border: Border.all(
                   color: _query.isNotEmpty
                       ? p.accent.withValues(alpha: 0.5)

@@ -193,19 +193,26 @@ pub(crate) async fn policy_for(
             (folders.to_vec(), vec![])
         }
         // Cells run the project's own code: the project is theirs to change, except what the app keeps. The app's own
-        // records (approvals, run history) are in the app's folder, which is not theirs at all.
-        Role::Notebook => (
-            vec![root.clone()],
-            vec![
-                root.join(".venv"),
-                root.join("projectspec.json"),
-                // What the host's uv reads: code that runs here must not be able to point it at another package source or
-                // build step.
-                root.join("pyproject.toml"),
-                root.join("uv.toml"),
-                root.join("uv.lock"),
-            ],
-        ),
+        // records (approvals, task work folders) are in the app's folder, which is not theirs at all. The run records
+        // are the project's but are a result, not something to write by hand: they are read-only here, and the folder
+        // exists beforehand so that it can be protected.
+        Role::Notebook => {
+            let records = root.join("runs");
+            let _ = std::fs::create_dir_all(&records);
+            (
+                vec![root.clone()],
+                vec![
+                    records,
+                    root.join(".venv"),
+                    root.join("projectspec.json"),
+                    // What the host's uv reads: code that runs here must not be able to point it at another package source or
+                    // build step.
+                    root.join("pyproject.toml"),
+                    root.join("uv.toml"),
+                    root.join("uv.lock"),
+                ],
+            )
+        }
         _ => (vec![], vec![]),
     };
     Ok(Policy {
@@ -450,11 +457,11 @@ mod tests {
             "a training writes the run folders (in the app's folder) and models only"
         );
         assert!(real.join("artifacts/models").is_dir());
-        assert!(
-            !real.join("runs").exists(),
-            "nothing of the run history is put in the project"
-        );
         let notebook = policy(Role::Notebook).await;
+        assert!(
+            notebook.protected.contains(&real.join("runs")),
+            "a cell cannot rewrite the run records"
+        );
         assert_eq!(notebook.writable, vec![real.clone()]);
         assert!(notebook.protected.contains(&real.join(".venv")));
         assert!(
@@ -697,6 +704,6 @@ print(json.dumps(out))
             .iter()
             .any(|r| app.starts_with(r) || r.starts_with(&app)));
         assert!(policy.protected.contains(&root.join("projectspec.json")));
-        assert!(!root.join("runs").exists() && !root.join("registry").exists());
+        assert!(!root.join("registry").exists());
     }
 }

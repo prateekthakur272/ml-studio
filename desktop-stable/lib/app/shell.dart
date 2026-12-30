@@ -24,7 +24,10 @@ import '../features/activity/activity_sources.dart';
 import '../features/inspector/help_topics.dart';
 import '../features/inspector/item_details.dart';
 import '../features/inspector/inspector_tabs.dart';
+import '../core/persistence/workspace_state.dart';
 import '../features/navigator/find_navigator.dart';
+import '../features/playground/model_tool.dart';
+import 'workspace_keeper.dart';
 import '../features/navigator/jump_bar.dart';
 import '../features/navigator/navigator_strip.dart';
 import '../features/navigator/runs_navigator.dart';
@@ -59,6 +62,7 @@ import '../features/models/model_formats.dart';
 import '../features/models/model_list.dart';
 import '../features/models/model_tab.dart';
 import '../features/models/weights_dialog.dart';
+import '../features/models/model_view_controller.dart';
 import '../features/models/models_controller.dart';
 import '../features/models/node_inspector.dart';
 import '../features/playground/settings_store.dart';
@@ -159,6 +163,12 @@ class _WorkspaceShellState extends State<WorkspaceShell> {
   bool get _isMacDesktop => !kIsWeb && Platform.isMacOS;
 
   late final Preferences _prefs;
+
+  /// How this project was left, kept in the app's own folder (never in the project).
+  late WorkspaceKeeper _keeper;
+  ProjectSection _section = ProjectSection.general;
+  final _watched = <String>{};
+  bool _restoring = true;
   VoidCallback? _removeCommands;
   VoidCallback? _removePlayground;
   String? _playgroundCommandFor;
@@ -177,6 +187,7 @@ class _WorkspaceShellState extends State<WorkspaceShell> {
     // Opening a project brings the runtime up if it is idle or failed earlier (the status bar shows how it goes).
     unawaited(widget.tasks.worker.start());
     _prefs = AppServices.of(context).preferences;
+    _keeper = WorkspaceKeeper(widget.project.rootPath);
     final saved = _prefs.state;
     _left = saved.leftWidth;
     _right = saved.rightWidth;
@@ -246,6 +257,7 @@ class _WorkspaceShellState extends State<WorkspaceShell> {
 
   @override
   void dispose() {
+    _keeper.dispose();
     _removeCommands?.call();
     _removePlayground?.call();
     _disposePlaygrounds();
@@ -257,6 +269,13 @@ class _WorkspaceShellState extends State<WorkspaceShell> {
     super.didUpdateWidget(oldWidget);
     widget.tasks.worker.project = widget.project.rootPath;
     if (oldWidget.project.id != widget.project.id) {
+      _keeper.dispose();
+      _keeper = WorkspaceKeeper(widget.project.rootPath);
+      _watched.clear();
+      _restoring = true;
+      _navigatorTab = NavigatorTab.project;
+      _inspectorTab = InspectorTab.details;
+      _section = ProjectSection.general;
       _disposePlaygrounds();
       _openTabs
         ..clear()
@@ -284,10 +303,10 @@ class _WorkspaceShellState extends State<WorkspaceShell> {
       : null;
 
   /// The artifact shown by a playground tab, if it is one.
-  String? _playgroundId(String? tab) =>
-      tab != null && tab.startsWith(playgroundTabPrefix)
-      ? tab.substring(playgroundTabPrefix.length)
-      : null;
+  String? _playgroundId(String? tab) => ModelTool.of(tab)?.$2;
+
+  /// Which panel a model tool tab is (Playground, Benchmark or Compare).
+  ModelTool? _toolOf(String? tab) => ModelTool.of(tab)?.$1;
 
   /// The dataset shown by a tab, if it is a dataset tab.
   String? _datasetId(String? tab) =>
@@ -324,11 +343,26 @@ class _WorkspaceShellState extends State<WorkspaceShell> {
   }
 
   /// Opens (or focuses) the playground tab of a model.
-  void _openPlayground(String artifactId) {
+  void _openPlayground(String artifactId) =>
+      _openTool(ModelTool.playground, artifactId);
+
+  /// Opens one of a model's panels (Playground, Benchmark or Compare). They are editors of their own, over the one
+  /// input kept for the model. A language model only chats, so it has the Playground alone.
+  void _openTool(ModelTool tool, String artifactId) {
     final entry = _models.entry(artifactId);
     if (entry == null) return;
     final artifact = entry.$1;
     if (formatById(artifact.format)?.canRun != true) return;
+    if (artifact.format == 'gguf' && tool != ModelTool.playground) return;
+    _ensurePlayground(artifactId, saved: _keeper.state.playgrounds[artifactId]);
+    _showTab(tool.tab(artifactId));
+  }
+
+  /// Makes the controller of a model's playground (or chat, for a language model), if there is none yet.
+  void _ensurePlayground(String artifactId, {PlaygroundSaved? saved}) {
+    final entry = _models.entry(artifactId);
+    if (entry == null) return;
+    final artifact = entry.$1;
     if (artifact.format == 'gguf') {
       _chats.putIfAbsent(
         artifactId,
@@ -340,26 +374,33 @@ class _WorkspaceShellState extends State<WorkspaceShell> {
         ),
       );
     } else {
-      _playgrounds.putIfAbsent(
-        artifactId,
-        () => PlaygroundController(
+      _playgrounds.putIfAbsent(artifactId, () {
+        final controller = PlaygroundController(
           backend: RuntimeBackend(widget.tasks.worker),
           modelPath: Uri.parse(artifact.uri).toFilePath(),
           modelName: artifact.displayName,
           log: widget.log,
-          // What was set for this model comes back, from the project's folder.
+          // What was set for this model comes back, from the app's folder for this project.
           settings: FileSettingsStore(
             ProjectAppFiles.file(_project.rootPath, 'playground.json').path,
           ),
           settingsKey: artifactId,
-        ),
-      );
+          saved: saved,
+          siblingModels: () => [
+            for (final (a, _)
+                in _models.modelsOf(_project.id) ?? const <ModelEntry>[])
+              if (a.id != artifactId && a.format == 'onnx')
+                (name: a.displayName, path: Uri.parse(a.uri).toFilePath()),
+          ],
+        );
+        controller.addListener(_remember);
+        return controller;
+      });
     }
-    _showTab('$playgroundTabPrefix$artifactId');
   }
 
-  /// Keeps the "Open in Playground" command registered exactly while a model
-  /// or its playground is the active tab.
+  /// Keeps the "Open in Playground", "Open Benchmark" and "Open Compare" commands registered exactly while a model or
+  /// one of its panels is the active tab.
   void _syncPlaygroundCommand() {
     var target = _artifactId(_activeTab) ?? _playgroundId(_activeTab);
     final artifact = target == null ? null : _models.entry(target)?.$1;
@@ -370,10 +411,16 @@ class _WorkspaceShellState extends State<WorkspaceShell> {
     _playgroundCommandFor = target;
     _removePlayground?.call();
     final id = target;
+    final gguf = artifact?.format == 'gguf';
     _removePlayground = id == null
         ? null
-        : AppServices.of(context).commands
-              .register(Cmd.playgroundOpen, () => _openPlayground(id));
+        : AppServices.of(context).commands.registerAll({
+            Cmd.playgroundOpen: () => _openTool(ModelTool.playground, id),
+            if (!gguf) ...{
+              Cmd.benchmarkOpen: () => _openTool(ModelTool.benchmark, id),
+              Cmd.compareOpen: () => _openTool(ModelTool.compare, id),
+            },
+          });
   }
 
   String _title(String tab) {
@@ -390,9 +437,9 @@ class _WorkspaceShellState extends State<WorkspaceShell> {
     if (_datasetId(tab) case final id?) {
       return _datasets?.entry(id)?.name ?? '';
     }
-    if (tab.startsWith(playgroundTabPrefix)) {
-      final name = _models.entry(_playgroundId(tab)!)?.$1.displayName ?? '';
-      return 'Playground: $name';
+    if (ModelTool.of(tab) case (final tool, final model)) {
+      final name = _models.entry(model)?.$1.displayName ?? '';
+      return '${tool.label}: $name';
     }
     if (tab.startsWith(fileTabPrefix)) {
       return p.basename(tab.substring(fileTabPrefix.length));
@@ -415,7 +462,7 @@ class _WorkspaceShellState extends State<WorkspaceShell> {
         _historyAt = _history.length - 1;
       }
     });
-    _rememberTabs();
+    _remember();
   }
 
   // The Overview is where a project opens, so it is where the history starts.
@@ -444,42 +491,162 @@ class _WorkspaceShellState extends State<WorkspaceShell> {
     _walking = false;
   }
 
-  /// The models open in tabs are remembered for this project (by its folder), in the app's own state: the next time
-  /// the project is opened they are open again. Other tabs are not remembered.
-  void _rememberTabs() {
-    final open = [
-      for (final tab in _openTabs)
-        if (tab.startsWith(modelTabPrefix)) tab,
-    ];
-    final active = open.contains(_activeTab) ? _activeTab : null;
-    final next = {..._prefs.state.tabs};
-    if (open.isEmpty) {
-      next.remove(_project.rootPath);
-    } else {
-      next[_project.rootPath] = SavedTabs(open: open, active: active);
-    }
-    if (next.length > 100) next.remove(next.keys.first);
-    _prefs.updateState((s) => s.copyWith(tabs: next));
-  }
+  /// Whether a tab can be opened again on its own: its content is named by the tab id and checked when restored.
+  bool _restorable(String tab) =>
+      tab == _overviewTab ||
+      tab == projectEditorTab ||
+      tab.startsWith(modelTabPrefix) ||
+      ModelTool.of(tab) != null ||
+      tab.startsWith(packagesTabPrefix) ||
+      tab.startsWith(workflowTabPrefix) ||
+      tab.startsWith(presetTabPrefix) ||
+      tab.startsWith(notebookTabPrefix) ||
+      tab.startsWith(datasetTabPrefix) ||
+      tab.startsWith(fileTabPrefix);
 
-  /// Opens again the model tabs this project had open, the ones whose models are still in it.
-  Future<void> _restoreTabs() async {
-    final saved = _prefs.state.tabs[_project.rootPath];
-    if (saved == null) return;
-    await _models.load(_project.id);
-    if (!mounted) return;
-    for (final tab in saved.open) {
+  /// Keeps how the project is left (open editors, navigator, graph zooms…) in the app's own state for this project,
+  /// by its folder; the next time it is opened it comes back. Called after every change; the store waits a moment
+  /// and writes only what differs.
+  void _remember() {
+    if (_restoring) return;
+    final tabs = [
+      for (final tab in _openTabs)
+        if (_restorable(tab)) tab,
+    ];
+    final models = {..._keeper.state.models};
+    final playgrounds = {..._keeper.state.playgrounds};
+    for (final tab in _openTabs) {
       final id = _artifactId(tab);
       final entry = id == null ? null : _models.entry(id);
-      if (entry == null || entry.$1.availabilityStatus == 'missing') continue;
-      _models.open(entry.$1);
-      setState(() {
-        if (!_openTabs.contains(tab)) _openTabs.add(tab);
-      });
+      final viewer = id == null ? null : _models.viewerOf(id);
+      if (id != null && entry != null && viewer != null) {
+        _watchViewer(id, viewer);
+        final path = Uri.parse(entry.$1.uri).toFilePath();
+        final snapshot = viewer.snapshot(fileSignature(path));
+        if (snapshot != null) models[id] = snapshot;
+      }
     }
-    final active = saved.active;
-    if (active != null && _openTabs.contains(active)) {
-      setState(() => _activeTab = active);
+    for (final e in _playgrounds.entries) {
+      if (e.value.signature != null) playgrounds[e.key] = e.value.snapshot();
+    }
+    _keeper.update(
+      (s) => s.copyWith(
+        openTabs: tabs,
+        activeTab: () => tabs.contains(_activeTab) ? _activeTab : null,
+        navigator: _navigatorTab.name,
+        inspector: _inspectorTab.name,
+        section: _section.name,
+        models: models,
+        playgrounds: playgrounds,
+      ),
+    );
+  }
+
+  /// A model's graph is saved as it is zoomed, panned and selected.
+  void _watchViewer(String id, ModelViewController viewer) {
+    if (!_watched.add(id)) return;
+    viewer.viewport.addListener(_remember);
+    viewer.addListener(_remember);
+  }
+
+  /// Opens again what the project had open, the parts that are still there, and puts the navigator, inspector and
+  /// graph views back. Projects that were last used by an earlier build, which remembered only model tabs in the app's
+  /// preferences, are carried over once.
+  Future<void> _restoreTabs() async {
+    final restoredFor = _keeper;
+    var saved = _keeper.saved;
+    if (saved == null) {
+      final old = _prefs.state.tabs[_project.rootPath];
+      if (old != null) {
+        saved = WorkspaceState(openTabs: old.open, activeTab: old.active);
+        _prefs.updateState((s) {
+          final next = {...s.tabs}..remove(_project.rootPath);
+          return s.copyWith(tabs: next);
+        });
+      }
+    }
+    if (saved == null) {
+      _restoring = false;
+      return;
+    }
+    final state = saved;
+    setState(() {
+      _navigatorTab =
+          NavigatorTab.values.asNameMap()[state.navigator] ??
+          NavigatorTab.project;
+      _inspectorTab =
+          InspectorTab.values.asNameMap()[state.inspector] ??
+          InspectorTab.details;
+      _section =
+          ProjectSection.values.asNameMap()[state.section] ??
+          ProjectSection.general;
+    });
+    final id = _project.id;
+    await Future.wait([
+      _models.load(id),
+      if (_datasets != null) _datasets!.load(id),
+      if (_workflows != null) _workflows!.load(id),
+      if (_presets != null) _presets!.load(id),
+    ]);
+    if (!mounted || !identical(restoredFor, _keeper)) return;
+    for (final tab in state.openTabs) {
+      if (_openTabs.contains(tab) || !_canRestore(tab)) continue;
+      _reopen(tab, state);
+      setState(() => _openTabs.add(tab));
+    }
+    final active = state.activeTab;
+    setState(() {
+      if (active != null && _openTabs.contains(active)) _activeTab = active;
+    });
+    _restoring = false;
+    _remember();
+  }
+
+  /// Whether what a saved tab shows is still in the project.
+  bool _canRestore(String tab) {
+    if (tab == _overviewTab || tab == projectEditorTab) return true;
+    // A project's packages tab is named by the project: an old name (from before ids were paths) is not it.
+    if (tab.startsWith(packagesTabPrefix)) {
+      return _packages != null && tab == '$packagesTabPrefix${_project.id}';
+    }
+    if (_artifactId(tab) case final model?) {
+      final entry = _models.entry(model);
+      return entry != null && entry.$1.availabilityStatus != 'missing';
+    }
+    if (_playgroundId(tab) case final model?) {
+      final entry = _models.entry(model);
+      return entry != null &&
+          entry.$1.availabilityStatus != 'missing' &&
+          formatById(entry.$1.format)?.canRun == true &&
+          entry.$1.format != 'gguf';
+    }
+    if (_datasetId(tab) case final dataset?) {
+      return _datasets?.entry(dataset) != null;
+    }
+    if (_workflowName(tab) case final name?) {
+      return _workflows?.workflowsOf(_project.id).any((w) => w.name == name) ??
+          false;
+    }
+    if (_presetOf(tab) != null) {
+      return _presets?.presetsOf(_project.id).any((x) => x.tab == tab) ?? false;
+    }
+    if (_notebookPath(tab) case final path?) {
+      return _notebooks != null && File(path).existsSync();
+    }
+    if (tab.startsWith(fileTabPrefix)) {
+      return File(tab.substring(fileTabPrefix.length)).existsSync();
+    }
+    return false;
+  }
+
+  /// Gives a restored tab what it needs to show: its viewer or controller.
+  void _reopen(String tab, WorkspaceState state) {
+    if (_artifactId(tab) case final id?) {
+      _models.open(_models.entry(id)!.$1, saved: state.models[id]);
+    } else if (_playgroundId(tab) case final id?) {
+      _ensurePlayground(id, saved: state.playgrounds[id]);
+    } else if (_datasetId(tab) case final id?) {
+      _datasets!.open(_datasets!.entry(id)!);
     }
   }
 
@@ -508,17 +675,21 @@ class _WorkspaceShellState extends State<WorkspaceShell> {
     final artifact = _artifactId(tab);
     if (artifact != null) _models.closeViewer(artifact);
     if (_datasetId(tab) case final id?) _datasets?.closeView(id);
-    // A model's playground goes with the model.
-    final playground = artifact ?? _playgroundId(tab);
-    if (playground != null &&
-        (artifact != null || tab.startsWith(playgroundTabPrefix))) {
-      _playgrounds.remove(playground)?.dispose();
-      _chats.remove(playground)?.dispose();
-    }
+    // A model's panels go with the model; the input they share goes when the last of them closes.
+    final modelId = artifact ?? _playgroundId(tab);
     final closing = {
       tab,
-      if (artifact != null) '$playgroundTabPrefix$artifact',
+      if (artifact != null)
+        for (final t in ModelTool.values) t.tab(artifact),
     };
+    if (modelId != null &&
+        !_openTabs.any(
+          (t) => !closing.contains(t) && _playgroundId(t) == modelId,
+        )) {
+      _playgrounds.remove(modelId)?.dispose();
+      _chats.remove(modelId)?.dispose();
+      _watched.remove(modelId);
+    }
     setState(() {
       final index = _openTabs.indexOf(tab);
       final wasActive = closing.contains(_activeTab);
@@ -529,7 +700,7 @@ class _WorkspaceShellState extends State<WorkspaceShell> {
             : _openTabs[index.clamp(0, _openTabs.length - 1)];
       }
     });
-    _rememberTabs();
+    _remember();
   }
 
   /// Adds a dataset: a folder, or a COCO or CSV file.
@@ -799,6 +970,24 @@ class _WorkspaceShellState extends State<WorkspaceShell> {
             blocked == null ? () => _openPlayground(artifact.id) : null,
             note: workerUp ? 'not for this model' : 'start the worker',
           ),
+          if (artifact.format != 'gguf') ...[
+            MenuAction(
+              'Open Benchmark',
+              Icons.speed_rounded,
+              blocked == null
+                  ? () => _openTool(ModelTool.benchmark, artifact.id)
+                  : null,
+              note: workerUp ? 'not for this model' : 'start the worker',
+            ),
+            MenuAction(
+              'Open Compare',
+              Icons.compare_arrows_rounded,
+              blocked == null
+                  ? () => _openTool(ModelTool.compare, artifact.id)
+                  : null,
+              note: workerUp ? 'not for this model' : 'start the worker',
+            ),
+          ],
           MenuAction(
             'Rename…',
             Icons.drive_file_rename_outline_rounded,
@@ -1382,7 +1571,10 @@ class _WorkspaceShellState extends State<WorkspaceShell> {
                     children: [
                       InspectorStrip(
                         current: _inspectorTab,
-                        onSelect: (tab) => setState(() => _inspectorTab = tab),
+                        onSelect: (tab) {
+                          setState(() => _inspectorTab = tab);
+                          _remember();
+                        },
                       ),
                       Expanded(child: _inspectorBody(context)),
                     ],
@@ -1403,7 +1595,13 @@ class _WorkspaceShellState extends State<WorkspaceShell> {
     if (tab == projectEditorTab) return HelpKind.projectEditor;
     if (tab == settingsTab) return HelpKind.settings;
     if (tab.startsWith(packagesTabPrefix)) return HelpKind.environment;
-    if (tab.startsWith(playgroundTabPrefix)) return HelpKind.playground;
+    if (_toolOf(tab) case final tool?) {
+      return switch (tool) {
+        ModelTool.playground => HelpKind.playground,
+        ModelTool.benchmark => HelpKind.benchmark,
+        ModelTool.compare => HelpKind.modelComparison,
+      };
+    }
     if (_artifactId(tab) case final id?) {
       return _models.entry(id)?.$1.artifactKind == 'weights_only'
           ? HelpKind.weights
@@ -1461,7 +1659,10 @@ class _WorkspaceShellState extends State<WorkspaceShell> {
     final warnings = _warningsSnapshot();
     return NavigatorStrip(
       current: _navigatorTab,
-      onSelect: (tab) => setState(() => _navigatorTab = tab),
+      onSelect: (tab) {
+        setState(() => _navigatorTab = tab);
+        _remember();
+      },
       issues: warnings.totalCount,
       issuesAreErrors: warnings.errorCount > 0,
       busy:
@@ -1480,9 +1681,14 @@ class _WorkspaceShellState extends State<WorkspaceShell> {
       overviewTabId: _overviewTab,
       onOpenOverview: () => _showTab(_overviewTab),
       onOpenModel: (artifact) {
-        _models.open(artifact);
+        _models.open(artifact, saved: _keeper.state.models[artifact.id]);
         _showTab('$modelTabPrefix${artifact.id}');
       },
+      initialCollapsed: _keeper.state.collapsed,
+      initialExpandedDirs: _keeper.state.expandedDirs,
+      onLayoutChanged: (collapsed, dirs) => _keeper.update(
+        (s) => s.copyWith(collapsed: collapsed, expandedDirs: dirs),
+      ),
       onOpenFile: (path) =>
           path.toLowerCase().endsWith('.ipynb') && _notebooks != null
           ? _showTab('$notebookTabPrefix$path')
@@ -1741,7 +1947,7 @@ class _WorkspaceShellState extends State<WorkspaceShell> {
                   alignment: Alignment.center,
                   decoration: BoxDecoration(
                     color: badgeColor,
-                    borderRadius: BorderRadius.circular(6),
+                    borderRadius: BorderRadius.circular(4),
                     border: Border.all(color: p.panel, width: 1),
                   ),
                   child: T(
@@ -1766,7 +1972,7 @@ class _WorkspaceShellState extends State<WorkspaceShell> {
                   alignment: Alignment.center,
                   decoration: BoxDecoration(
                     color: badgeColor,
-                    borderRadius: BorderRadius.circular(6),
+                    borderRadius: BorderRadius.circular(4),
                     border: Border.all(color: p.panel, width: 1),
                   ),
                   child: T(
@@ -1900,11 +2106,8 @@ class _WorkspaceShellState extends State<WorkspaceShell> {
           label: entry?.$1.displayName ?? '',
           icon: weights ? Icons.data_array_rounded : Icons.account_tree_rounded,
         ),
-        if (tab.startsWith(playgroundTabPrefix))
-          const JumpSegment(
-            label: 'Playground',
-            icon: Icons.play_circle_outline_rounded,
-          ),
+        if (_toolOf(tab) case final tool?)
+          JumpSegment(label: tool.label, icon: tool.icon),
       ];
     }
     if (_datasetId(tab) case final id?) {
@@ -2069,7 +2272,7 @@ class _WorkspaceShellState extends State<WorkspaceShell> {
                   padding: const EdgeInsets.all(24),
                   decoration: BoxDecoration(
                     color: p.panel,
-                    borderRadius: BorderRadius.circular(10),
+                    borderRadius: BorderRadius.circular(4),
                     border: Border.all(color: p.border, width: 1),
                   ),
                   child: Column(
@@ -2132,8 +2335,8 @@ class _WorkspaceShellState extends State<WorkspaceShell> {
                           ? Icons.dashboard_outlined
                           : tab.startsWith(fileTabPrefix)
                           ? Icons.description_outlined
-                          : tab.startsWith(playgroundTabPrefix)
-                          ? Icons.play_circle_outline_rounded
+                          : _toolOf(tab) != null
+                          ? _toolOf(tab)!.icon
                           : tab.startsWith(datasetTabPrefix)
                           ? Icons.dataset_outlined
                           : tab.startsWith(packagesTabPrefix)
@@ -2166,17 +2369,18 @@ class _WorkspaceShellState extends State<WorkspaceShell> {
                     path: active.substring(fileTabPrefix.length),
                     rootPath: _project.rootPath,
                   )
-                : active.startsWith(playgroundTabPrefix) &&
+                : _toolOf(active) == ModelTool.playground &&
                       _chats[_playgroundId(active)] != null
                 ? ChatView(
                     key: ValueKey(active),
                     controller: _chats[_playgroundId(active)]!,
                     onOpenSettings: () => _showTab(settingsTab),
                   )
-                : active.startsWith(playgroundTabPrefix) &&
+                : _toolOf(active) != null &&
                       _playgrounds[_playgroundId(active)] != null
                 ? PlaygroundView(
                     key: ValueKey(active),
+                    tool: _toolOf(active)!,
                     controller: _playgrounds[_playgroundId(active)]!,
                     onOpenSettings: () => _showTab(settingsTab),
                   )
@@ -2289,6 +2493,20 @@ class _WorkspaceShellState extends State<WorkspaceShell> {
                     artifactId: _artifactId(active)!,
                     onOpenPlayground: () =>
                         _openPlayground(_artifactId(active)!),
+                    onOpenBenchmark:
+                        _models.entry(_artifactId(active)!)?.$1.format == 'gguf'
+                        ? null
+                        : () => _openTool(
+                            ModelTool.benchmark,
+                            _artifactId(active)!,
+                          ),
+                    onOpenCompare:
+                        _models.entry(_artifactId(active)!)?.$1.format == 'gguf'
+                        ? null
+                        : () => _openTool(
+                            ModelTool.compare,
+                            _artifactId(active)!,
+                          ),
                     onEvaluate:
                         _evaluations == null ||
                             _datasets?.datasetsOf(_project.id)?.isEmpty != false
@@ -2299,6 +2517,11 @@ class _WorkspaceShellState extends State<WorkspaceShell> {
                 : active == projectEditorTab
                 ? ProjectEditor(
                     key: ValueKey('$projectEditorTab-${_project.id}'),
+                    initial: _section,
+                    onSectionChanged: (section) {
+                      _section = section;
+                      _remember();
+                    },
                     project: _project,
                     models: _models,
                     datasets: _datasets,

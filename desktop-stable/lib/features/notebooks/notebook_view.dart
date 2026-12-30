@@ -312,7 +312,7 @@ class _Toolbar extends StatelessWidget {
           const SizedBox(width: 12),
           InkWell(
             key: const ValueKey('nb-kernel'),
-            borderRadius: BorderRadius.circular(12),
+            borderRadius: BorderRadius.circular(4),
             onTap: () => showDialog<void>(
               context: context,
               builder: (_) => KernelDialog(
@@ -519,7 +519,7 @@ class _CellState extends State<_Cell> {
       padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
       decoration: BoxDecoration(
         color: _cell.isCode ? p.field : p.panel,
-        borderRadius: BorderRadius.circular(6),
+        borderRadius: BorderRadius.circular(4),
         border: Border.all(
           color: _selected ? p.accent.withValues(alpha: 0.6) : p.border,
         ),
@@ -651,7 +651,7 @@ class _TypeMenu extends StatelessWidget {
       child: Container(
         padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
         decoration: BoxDecoration(
-          borderRadius: BorderRadius.circular(5),
+          borderRadius: BorderRadius.circular(3),
           border: Border.all(color: p.border),
         ),
         child: Row(

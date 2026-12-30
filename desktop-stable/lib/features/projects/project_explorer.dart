@@ -40,6 +40,9 @@ class ProjectExplorer extends StatefulWidget {
     required this.onOpenFile,
     required this.onImportModel,
     this.onOpenEnvironment,
+    this.initialCollapsed = const [],
+    this.initialExpandedDirs = const [],
+    this.onLayoutChanged,
     this.onOpenProject,
     this.workflows,
     this.onOpenWorkflow,
@@ -108,6 +111,13 @@ class ProjectExplorer extends StatefulWidget {
   final VoidCallback? onAddDataset;
   final VoidCallback? onNewEvaluation;
 
+  /// How the tree was left last time: the folded groups and the open folders. [onLayoutChanged] is told of each
+  /// change (folded groups, open folders).
+  final List<String> initialCollapsed;
+  final List<String> initialExpandedDirs;
+  final void Function(List<String> collapsed, List<String> expandedDirs)?
+  onLayoutChanged;
+
   @override
   State<ProjectExplorer> createState() => _ProjectExplorerState();
 }
@@ -133,7 +143,63 @@ class _ProjectExplorerState extends State<ProjectExplorer> {
   @override
   void initState() {
     super.initState();
-    _expandedDirs.add(widget.project.rootPath);
+    _expandedDirs
+      ..add(widget.project.rootPath)
+      ..addAll(widget.initialExpandedDirs);
+    _applyCollapsed(widget.initialCollapsed);
+    _lastLayout = _layoutKey();
+  }
+
+  /// The groups of the tree and whether each is open, by name.
+  Map<String, bool> get _groups => {
+    'project': _projectExpanded,
+    'artifacts': _artifactsExpanded,
+    'models': _modelsExpanded,
+    'weights': _weightsExpanded,
+    'workflows': _workflowsExpanded,
+    'presets': _presetsExpanded,
+    'allRuns': _allRunsExpanded,
+    'datasets': _datasetsExpanded,
+    'runs': _runsExpanded,
+    'training': _trainingExpanded,
+    'notebooks': _notebooksExpanded,
+  };
+
+  void _applyCollapsed(List<String> names) {
+    bool open(String name) => !names.contains(name);
+    _projectExpanded = open('project');
+    _artifactsExpanded = open('artifacts');
+    _modelsExpanded = open('models');
+    _weightsExpanded = open('weights');
+    _workflowsExpanded = open('workflows');
+    _presetsExpanded = open('presets');
+    _allRunsExpanded = open('allRuns');
+    _datasetsExpanded = open('datasets');
+    _runsExpanded = open('runs');
+    _trainingExpanded = open('training');
+    _notebooksExpanded = open('notebooks');
+  }
+
+  String _lastLayout = '';
+
+  String _layoutKey() {
+    final dirs = _expandedDirs.toList()..sort();
+    return '${_groups.entries.where((e) => !e.value).map((e) => e.key).join(',')}|${dirs.join(',')}';
+  }
+
+  /// Every change of the tree goes through setState, so it is noticed there.
+  @override
+  void setState(VoidCallback fn) {
+    super.setState(fn);
+    final key = _layoutKey();
+    if (key == _lastLayout) return;
+    _lastLayout = key;
+    final callback = widget.onLayoutChanged;
+    if (callback == null) return;
+    callback([
+      for (final e in _groups.entries)
+        if (!e.value) e.key,
+    ], (_expandedDirs.toList()..sort()));
   }
 
   @override
@@ -253,13 +319,13 @@ class _ProjectExplorerState extends State<ProjectExplorer> {
               padding: const EdgeInsets.symmetric(horizontal: 8),
               child: Row(
                 children: [
-                  Icon(Icons.dashboard_outlined, size: 13.5, color: pal.accent),
-                  const SizedBox(width: 6),
+                  const SizedBox(width: 4),
                   T(
                     'Project',
-                    size: 12,
+                    size: 11,
                     weight: FontWeight.w600,
-                    color: pal.text,
+                    color: pal.muted,
+                    letterSpacing: 0.4,
                   ),
                   const Spacer(),
                   IconBtn(
@@ -289,7 +355,7 @@ class _ProjectExplorerState extends State<ProjectExplorer> {
               height: 26,
               decoration: BoxDecoration(
                 color: pal.field,
-                borderRadius: BorderRadius.circular(5),
+                borderRadius: BorderRadius.circular(3),
                 border: Border.all(
                   color: _filter.isNotEmpty
                       ? pal.accent.withValues(alpha: 0.5)

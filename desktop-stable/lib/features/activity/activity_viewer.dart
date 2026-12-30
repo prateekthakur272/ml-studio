@@ -71,13 +71,13 @@ class ActivityViewer extends StatelessWidget {
           padding: const EdgeInsets.symmetric(horizontal: 10),
           decoration: BoxDecoration(
             color: p.field,
-            borderRadius: BorderRadius.circular(6),
+            borderRadius: BorderRadius.circular(4),
             border: Border.all(
               color: first != null && hovered ? p.accent : p.border,
             ),
           ),
           child: ClipRRect(
-            borderRadius: BorderRadius.circular(6),
+            borderRadius: BorderRadius.circular(4),
             child: Stack(
               alignment: Alignment.center,
               children: [
@@ -173,12 +173,12 @@ class _ActivityList extends StatelessWidget {
           child: Material(
             color: p.panel,
             elevation: 8,
-            borderRadius: BorderRadius.circular(8),
+            borderRadius: BorderRadius.circular(4),
             child: Container(
               key: const ValueKey('activity-list'),
               padding: const EdgeInsets.all(10),
               decoration: BoxDecoration(
-                borderRadius: BorderRadius.circular(8),
+                borderRadius: BorderRadius.circular(4),
                 border: Border.all(color: p.border),
               ),
               child: Column(

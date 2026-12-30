@@ -1,17 +1,25 @@
 import 'dart:convert';
 import 'dart:isolate';
+import 'dart:ui' show Offset;
 
 import 'package:flutter/foundation.dart';
 import 'package:ml_studio_domain/ml_studio_domain.dart';
 import 'package:ml_studio_graph_view/ml_studio_graph_view.dart';
 
+import '../../core/persistence/workspace_state.dart';
 import 'tensors/tensor_data_source.dart';
 
 typedef GraphLoader = Future<Uint8List> Function();
 
 /// One open model tab: the parsed IR, the shown graph and the selection.
 class ModelViewController extends ChangeNotifier {
-  ModelViewController(this._loadBytes);
+  ModelViewController(this._loadBytes, {ModelViewSaved? saved})
+    : _saved = saved {
+    horizontal = saved?.horizontal ?? false;
+  }
+
+  /// How the view was left last time; used once, when the graph first appears.
+  ModelViewSaved? _saved;
 
   final GraphLoader _loadBytes;
   final viewport = GraphViewportController();
@@ -57,6 +65,7 @@ class ModelViewController extends ChangeNotifier {
         scene = null;
       } else {
         await showGraph(ir!.graphs.first.id);
+        _applySaved();
       }
     } on AppError catch (failure) {
       error = failure;
@@ -71,6 +80,33 @@ class ModelViewController extends ChangeNotifier {
     }
     loading = false;
     _notify();
+  }
+
+  /// Puts the zoom, pan and selection of an earlier visit back, if the node is still there.
+  void _applySaved() {
+    final saved = _saved;
+    _saved = null;
+    final shown = scene;
+    if (saved == null || shown == null) return;
+    final node = saved.selected;
+    if (node != null && shown.indexOf(node) >= 0) {
+      selectedId = node;
+      _refreshFocus();
+    }
+    viewport.restore(saved.scale, Offset(saved.dx, saved.dy), shown);
+  }
+
+  /// The view as it is now, to be kept; null while there is no graph to look at.
+  ModelViewSaved? snapshot(String? signature) {
+    if (scene == null) return null;
+    return ModelViewSaved(
+      scale: viewport.scale,
+      dx: viewport.offset.dx,
+      dy: viewport.offset.dy,
+      horizontal: horizontal,
+      selected: selectedId,
+      signature: signature,
+    );
   }
 
   static Future<ModelIr> _parse(Uint8List bytes) => Isolate.run(() {

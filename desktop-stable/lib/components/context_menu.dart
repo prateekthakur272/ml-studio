@@ -68,7 +68,7 @@ Future<void> showContextMenu(
     elevation: 14,
     menuPadding: const EdgeInsets.symmetric(vertical: 6, horizontal: 6),
     shape: RoundedRectangleBorder(
-      borderRadius: BorderRadius.circular(10),
+      borderRadius: BorderRadius.circular(4),
       side: BorderSide(color: pal.border),
     ),
     constraints: const BoxConstraints(minWidth: 230, maxWidth: 360),
@@ -187,7 +187,7 @@ class _RowState extends State<ContextMenuRow> {
       enabled: enabled,
       label: action.label,
       child: InkWell(
-        borderRadius: BorderRadius.circular(6),
+        borderRadius: BorderRadius.circular(4),
         mouseCursor: enabled
             ? SystemMouseCursors.click
             : SystemMouseCursors.basic,
@@ -208,7 +208,7 @@ class _RowState extends State<ContextMenuRow> {
             color: enabled && _lit
                 ? accent.withValues(alpha: p.dark ? 0.16 : 0.09)
                 : Colors.transparent,
-            borderRadius: BorderRadius.circular(6),
+            borderRadius: BorderRadius.circular(4),
           ),
           child: Row(
             children: [

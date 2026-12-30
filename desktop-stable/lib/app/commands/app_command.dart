@@ -44,6 +44,8 @@ abstract final class Cmd {
   static const workerStop = 'runtime.stop';
   static const workerSelfTest = 'runtime.selfTest';
   static const playgroundOpen = 'playground.open';
+  static const benchmarkOpen = 'benchmark.open';
+  static const compareOpen = 'compare.open';
 
   static const undo = 'edit.undo';
   static const redo = 'edit.redo';
@@ -287,6 +289,20 @@ final List<CommandSpec> kCommandSpecs = [
     'Runtime',
     Icons.play_circle_outline_rounded,
     subtitle: 'Run the open model on your own input',
+  ),
+  CommandSpec(
+    Cmd.benchmarkOpen,
+    'Open Benchmark',
+    'Runtime',
+    Icons.speed_rounded,
+    subtitle: 'Time the open model on an input',
+  ),
+  CommandSpec(
+    Cmd.compareOpen,
+    'Open Compare',
+    'Runtime',
+    Icons.compare_arrows_rounded,
+    subtitle: 'Compare two models or providers on an input',
   ),
   CommandSpec(
     Cmd.workerStart,

@@ -181,7 +181,7 @@ class _CommandPaletteState extends State<CommandPalette> {
           margin: const EdgeInsets.symmetric(horizontal: 24),
           decoration: BoxDecoration(
             color: p.panel,
-            borderRadius: BorderRadius.circular(10),
+            borderRadius: BorderRadius.circular(4),
             border: Border.all(color: p.border),
             boxShadow: [
               BoxShadow(

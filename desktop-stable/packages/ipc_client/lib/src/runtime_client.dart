@@ -4,6 +4,7 @@ import 'dart:typed_data';
 
 import 'package:ml_studio_domain/ml_studio_domain.dart';
 
+import 'benchmark_models.dart';
 import 'host_client.dart';
 import 'host_support.dart';
 import 'llm_models.dart';
@@ -434,6 +435,35 @@ class RuntimeClient {
           error: '${f['error'] ?? ''}',
         );
       });
+
+  /// The same run repeated and timed: progress as it goes, then the summary.
+  /// Cancelling the listener stops it, and no summary comes. [mode] is `image`, `text` or
+  /// `tensors`. A count of 0 means the runtime's default.
+  Stream<BenchmarkEvent> benchmark(
+    String path,
+    String mode,
+    Map<String, Object?> options, {
+    Uint8List? image,
+    String provider = '',
+    int warmup = 0,
+    int iterations = 0,
+    double maxSeconds = 0,
+  }) => _channel(
+    'playground',
+    path,
+    'benchmark_run',
+    (id) => {
+      'projectId': id,
+      'path': path,
+      'mode': mode,
+      'optionsJson': jsonEncode(options),
+      'imageBase64': image == null ? null : base64Encode(image),
+      'provider': provider,
+      'warmup': warmup,
+      'iterations': iterations,
+      'maxSeconds': maxSeconds,
+    },
+  ).map((item) => BenchmarkEvent.parse('$item'));
 
   /// A model's answer, piece by piece. The stream ends with the stats; when
   /// the listener cancels, the model is stopped.

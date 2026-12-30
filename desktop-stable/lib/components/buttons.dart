@@ -82,7 +82,7 @@ class Btn extends StatelessWidget {
           padding: const EdgeInsets.symmetric(horizontal: 12),
           decoration: BoxDecoration(
             color: bg,
-            borderRadius: BorderRadius.circular(6),
+            borderRadius: BorderRadius.circular(4),
             border: border,
           ),
           child: Row(
@@ -161,7 +161,7 @@ class IconBtn extends StatelessWidget {
           height: size,
           decoration: BoxDecoration(
             color: bg,
-            borderRadius: BorderRadius.circular(6),
+            borderRadius: BorderRadius.circular(4),
           ),
           child: Center(
             child: child ?? Icon(icon, size: iconSize, color: c),

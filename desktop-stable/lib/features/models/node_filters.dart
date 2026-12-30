@@ -83,7 +83,7 @@ class _Chip extends StatelessWidget {
           color: active
               ? color.withValues(alpha: 0.2)
               : (hovered ? p.hover : Colors.transparent),
-          borderRadius: BorderRadius.circular(10),
+          borderRadius: BorderRadius.circular(4),
           border: Border.all(
             color: active ? color : p.border,
             width: active ? 1.2 : 1,

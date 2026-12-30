@@ -7,7 +7,7 @@ class T extends StatelessWidget {
   const T(
     this.text, {
     super.key,
-    this.size = 13,
+    this.size = 12.5,
     this.weight,
     this.color,
     this.maxLines,

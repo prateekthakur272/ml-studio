@@ -338,6 +338,13 @@ void main() {
       expect(found.map((e) => e.$1.displayName), ['net.onnx', 'w.safetensors']);
       final net = found.firstWhere((e) => e.$1.displayName == 'net.onnx');
       expect((net.$2.nodeCount, net.$2.supportLevel), (7, 'full'));
+      // A model is identified by its path from the project, which is already unique.
+      expect(net.$1.id, 'artifacts/models/net.onnx');
+      expect(net.$2.artifactId, net.$1.id);
+      expect(found.map((e) => e.$1.id), [
+        'artifacts/models/net.onnx',
+        'artifacts/weights/w.safetensors',
+      ]);
       expect(
         found
             .firstWhere((e) => e.$1.displayName == 'w.safetensors')
@@ -441,11 +448,11 @@ void main() {
     // Described once and remembered while the app runs.
     await datasets.list(project.id);
     expect(host.described, 1);
-    // The same path under another name is the same dataset.
-    await expectLater(
-      datasets.save(make('again', '/data/pets')),
-      throwsA(isA<AppError>()),
-    );
+    // The path is what identifies a dataset: the same path under another name is that same dataset, not a second one.
+    await datasets.save(make('again', '/data/pets'));
+    listed = await datasets.list(project.id);
+    expect(listed, hasLength(1));
+    expect(listed.single.id, '/data/pets', reason: 'a dataset is its path');
     // A split chosen for it is kept in the app's folder, not in the project.
     await datasets.save(make('pets', '/data/pets', split: '{"train":0.8}'));
     listed = await datasets.list(project.id);
@@ -457,6 +464,65 @@ void main() {
     await datasets.remove(project.id, listed.single.id);
     expect(await datasets.list(project.id), isEmpty);
   });
+
+  test('a record is named by when it was made, never by chance', () {
+    final a = newId();
+    final b = newId();
+    expect(a, matches(RegExp(r'^\d{8}-\d{6}-\d{6}$')));
+    expect(a.compareTo(b), lessThan(0), reason: 'later ones sort later');
+    expect({for (var i = 0; i < 2000; i++) newId()}, hasLength(2000));
+  });
+
+  test(
+    'a record from before datasets were named by path is given the path',
+    () async {
+      final project = await makeProject('L');
+      final mounted = MountDatasetRepository(host.call, repository.rootOf);
+      await mounted.save(
+        Dataset(
+          id: '/data/pets',
+          projectId: project.id,
+          name: 'pets',
+          path: '/data/pets',
+          format: 'folders',
+          task: 'classification',
+          sampleCount: 1,
+          classCount: 1,
+          fingerprint: 'f',
+          createdAt: DateTime.utc(2026),
+        ),
+      );
+      final repo = FileEvaluationRepository(
+        repository.rootOf,
+        mounted.pathOfName,
+      );
+      EvaluationRun run(String id, String datasetId, String datasetName) =>
+          EvaluationRun(
+            id: id,
+            projectId: project.id,
+            modelName: 'net',
+            datasetId: datasetId,
+            datasetName: datasetName,
+            task: 'classification',
+            split: 'val',
+            status: 'completed',
+            resultPath: '/r.json',
+            createdAt: DateTime.utc(2026),
+          );
+      // As an earlier build wrote it: a hash of the name.
+      await repo.save(run('old', 'd-0123456789abcdef', 'pets'));
+      await repo.save(run('gone', 'd-fedcba9876543210', 'deleted-dataset'));
+      await repo.save(run('new', '/data/pets', 'pets'));
+      final listed = {for (final r in await repo.list(project.id)) r.id: r};
+      expect(listed['old']!.datasetId, '/data/pets');
+      expect(
+        listed['gone']!.datasetId,
+        'd-fedcba9876543210',
+        reason: 'a dataset that is no longer mounted keeps what it had',
+      );
+      expect(listed['new']!.datasetId, '/data/pets');
+    },
+  );
 
   test(
     'tasks, evaluations and training runs are kept by the app, one file each',

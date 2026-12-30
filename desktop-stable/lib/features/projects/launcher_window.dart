@@ -524,7 +524,7 @@ class _LauncherWindowState extends State<LauncherWindow> {
           padding: const EdgeInsets.all(14),
           decoration: BoxDecoration(
             color: pal.panel,
-            borderRadius: BorderRadius.circular(8),
+            borderRadius: BorderRadius.circular(4),
             border: Border.all(color: pal.border, width: 1),
           ),
           child: Column(
@@ -581,7 +581,7 @@ class _LauncherWindowState extends State<LauncherWindow> {
           height: 32,
           decoration: BoxDecoration(
             color: pal.field,
-            borderRadius: BorderRadius.circular(6),
+            borderRadius: BorderRadius.circular(4),
             border: Border.all(color: pal.border, width: 1),
           ),
           child: Row(
@@ -624,7 +624,7 @@ class _LauncherWindowState extends State<LauncherWindow> {
             padding: const EdgeInsets.all(20),
             decoration: BoxDecoration(
               color: pal.panel,
-              borderRadius: BorderRadius.circular(8),
+              borderRadius: BorderRadius.circular(4),
               border: Border.all(color: pal.border, width: 1),
             ),
             child: Column(
@@ -661,7 +661,7 @@ class _LauncherWindowState extends State<LauncherWindow> {
             constraints: const BoxConstraints(maxHeight: 380),
             decoration: BoxDecoration(
               color: pal.panel,
-              borderRadius: BorderRadius.circular(8),
+              borderRadius: BorderRadius.circular(4),
               border: Border.all(color: pal.border, width: 1),
             ),
             child: ListView.separated(
@@ -745,7 +745,7 @@ class _StartLinkRow extends StatelessWidget {
           padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
           decoration: BoxDecoration(
             color: hovered ? pal.panel : Colors.transparent,
-            borderRadius: BorderRadius.circular(7),
+            borderRadius: BorderRadius.circular(4),
             border: Border.all(
               color: hovered
                   ? pal.accent.withValues(alpha: 0.4)
@@ -760,7 +760,7 @@ class _StartLinkRow extends StatelessWidget {
                 height: 28,
                 decoration: BoxDecoration(
                   color: pal.accent.withValues(alpha: hovered ? 0.18 : 0.12),
-                  borderRadius: BorderRadius.circular(6),
+                  borderRadius: BorderRadius.circular(4),
                 ),
                 child: Center(child: Icon(icon, size: 15, color: pal.accent)),
               ),
@@ -863,7 +863,7 @@ class _RecentProjectRow extends StatelessWidget {
           padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
           decoration: BoxDecoration(
             color: hovered ? pal.hover : Colors.transparent,
-            borderRadius: BorderRadius.circular(6),
+            borderRadius: BorderRadius.circular(4),
           ),
           child: Row(
             children: [
@@ -874,7 +874,7 @@ class _RecentProjectRow extends StatelessWidget {
                   color: hovered
                       ? pal.accent.withValues(alpha: 0.16)
                       : pal.field,
-                  borderRadius: BorderRadius.circular(6),
+                  borderRadius: BorderRadius.circular(4),
                   border: Border.all(
                     color: hovered
                         ? pal.accent.withValues(alpha: 0.45)

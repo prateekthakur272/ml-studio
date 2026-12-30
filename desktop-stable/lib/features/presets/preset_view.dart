@@ -266,7 +266,7 @@ class _PresetViewState extends State<PresetView> {
                   padding: const EdgeInsets.all(12),
                   decoration: BoxDecoration(
                     color: p.panel,
-                    borderRadius: BorderRadius.circular(8),
+                    borderRadius: BorderRadius.circular(4),
                     border: Border.all(color: p.border),
                   ),
                   child: editable

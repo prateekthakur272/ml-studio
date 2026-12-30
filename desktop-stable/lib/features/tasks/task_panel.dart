@@ -242,7 +242,7 @@ class _TaskPanelState extends State<TaskPanel> {
               height: 24,
               decoration: BoxDecoration(
                 color: p.field,
-                borderRadius: BorderRadius.circular(5),
+                borderRadius: BorderRadius.circular(3),
                 border: Border.all(
                   color: _logQuery.isNotEmpty
                       ? p.accent.withValues(alpha: 0.5)
@@ -593,7 +593,7 @@ class _PaneTab extends StatelessWidget {
                     ),
                     decoration: BoxDecoration(
                       color: badgeColor!.withValues(alpha: 0.16),
-                      borderRadius: BorderRadius.circular(10),
+                      borderRadius: BorderRadius.circular(4),
                       border: Border.all(
                         color: badgeColor!.withValues(alpha: 0.35),
                       ),

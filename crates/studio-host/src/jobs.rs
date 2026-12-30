@@ -161,12 +161,41 @@ pub(crate) fn task_config(
 }
 
 pub(crate) fn new_id() -> String {
-    // Time-ordered and unique enough for a local app; the store rejects a repeat.
-    let nanos = std::time::SystemTime::now()
+    // The time it was made, so a run's folder reads as when it happened and sorts that way; the store rejects a repeat.
+    format!("run-{}", time_stamp())
+}
+
+/// `20261230-172405-123456` (UTC, to the microsecond; never the same twice in one run of the app).
+fn time_stamp() -> String {
+    static LAST: std::sync::Mutex<u64> = std::sync::Mutex::new(0);
+    let now = std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
-        .map(|d| d.as_nanos())
-        .unwrap_or(0);
-    format!("run-{nanos:x}")
+        .unwrap_or_default();
+    let micros_total = {
+        let mut last = LAST.lock().unwrap_or_else(|e| e.into_inner());
+        *last = (now.as_micros() as u64).max(*last + 1);
+        *last
+    };
+    let secs = (micros_total / 1_000_000) as i64;
+    let micros = (micros_total % 1_000_000) as u32;
+    // Civil date from days since 1970 (Howard Hinnant's algorithm), so no date crate is needed.
+    let days = secs.div_euclid(86_400);
+    let rest = secs.rem_euclid(86_400);
+    let z = days + 719_468;
+    let era = z.div_euclid(146_097);
+    let doe = z.rem_euclid(146_097);
+    let yoe = (doe - doe / 1_460 + doe / 36_524 - doe / 146_096) / 365;
+    let doy = doe - (365 * yoe + yoe / 4 - yoe / 100);
+    let mp = (5 * doy + 2) / 153;
+    let day = doy - (153 * mp + 2) / 5 + 1;
+    let month = if mp < 10 { mp + 3 } else { mp - 9 };
+    let year = yoe + era * 400 + i64::from(month <= 2);
+    format!(
+        "{year:04}{month:02}{day:02}-{:02}{:02}{:02}-{micros:06}",
+        rest / 3_600,
+        rest % 3_600 / 60,
+        rest % 60
+    )
 }
 
 /// Follows one task to its end, writing what happens into the run's row. `changed` tells the UI.
@@ -1144,7 +1173,7 @@ mod tests {
                 project_python.clone(),
             );
             async move {
-                let dir = root.join("runs").join(id);
+                let dir = core.runs.folder(&pid, id);
                 std::fs::create_dir_all(&dir).unwrap();
                 let mut config = task_config(kind, id, &root, &dir, &chosen).unwrap();
                 config["python"] = json!(py.display().to_string());
@@ -1258,7 +1287,7 @@ mod tests {
         // Nor can a file that is being loaded change the project's own models or other runs: it has one empty folder.
         let kept = [
             root.join("artifacts/models/kept.onnx"),
-            core.runs.folder(&project.id, "c1").join("run.json"),
+            root.join("runs/c1/run.json"),
         ];
         std::fs::write(&kept[0], "mine").unwrap();
         for (number, target) in kept.iter().enumerate() {
@@ -1286,5 +1315,21 @@ mod tests {
                 || hostile.status == "completed"
         );
         pool.shutdown().await;
+    }
+
+    #[test]
+    fn a_run_is_named_by_when_it_was_made() {
+        let a = new_id();
+        let b = new_id();
+        assert!(a < b, "later ones sort later: {a} {b}");
+        assert!(studio_core::files::safe_id(&a), "{a}");
+        // run-YYYYMMDD-HHMMSS-micros
+        let parts: Vec<&str> = a.split('-').collect();
+        assert_eq!(parts.len(), 4, "{a}");
+        assert_eq!((parts[1].len(), parts[2].len(), parts[3].len()), (8, 6, 6));
+        let year: i32 = parts[1][..4].parse().unwrap();
+        assert!((2024..2200).contains(&year), "{a}");
+        let many: std::collections::HashSet<String> = (0..2_000).map(|_| new_id()).collect();
+        assert_eq!(many.len(), 2_000, "never the same twice");
     }
 }

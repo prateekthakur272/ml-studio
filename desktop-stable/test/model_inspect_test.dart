@@ -1,5 +1,6 @@
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:ml_studio_desktop/core/persistence/workspace_state.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:ml_studio_desktop/features/models/model_view.dart';
 import 'package:ml_studio_desktop/features/models/model_view_controller.dart';
@@ -49,6 +50,7 @@ Future<void> select(
 }
 
 void main() {
+  viewRestoreTests();
   group('model properties', () {
     testWidgets('list format, metadata, parameters and operators', (
       tester,
@@ -371,6 +373,62 @@ void main() {
       expect(controller.consumersOf('c'), ['main/n1', 'main/n3']);
       expect(controller.consumersOf('y'), ['output:0']);
       controller.dispose();
+    });
+  });
+}
+
+void viewRestoreTests() {
+  group('a saved view', () {
+    test(
+      'zoom, pan, direction and selection come back after the graph loads',
+      () async {
+        final first = ModelViewController(() async => sampleBytes());
+        await first.load();
+        final node = first.scene!.nodes.first.id;
+        first.select(node);
+        first.viewport.restore(0.4, const Offset(-50, 20), first.scene!);
+        final saved = first.snapshot('sig')!;
+        expect(saved.selected, node);
+
+        final again = ModelViewController(
+          () async => sampleBytes(),
+          saved: saved,
+        );
+        await again.load();
+        expect(again.viewport.scale, 0.4);
+        expect(again.viewport.offset, const Offset(-50, 20));
+        expect(again.selectedId, node);
+      },
+    );
+
+    test('a node that is no longer there is not selected', () async {
+      final c = ModelViewController(
+        () async => sampleBytes(),
+        saved: const ModelViewSaved(
+          scale: 0.5,
+          dx: 1,
+          dy: 2,
+          selected: 'main/does-not-exist',
+        ),
+      );
+      await c.load();
+      expect(c.selectedId, isNull);
+      expect(c.viewport.scale, 0.5);
+    });
+
+    test('the layout direction is the saved one', () async {
+      final c = ModelViewController(
+        () async => sampleBytes(),
+        saved: const ModelViewSaved(scale: 1, dx: 0, dy: 0, horizontal: true),
+      );
+      await c.load();
+      expect(c.horizontal, isTrue);
+    });
+
+    test('with nothing saved the graph is fitted as before', () async {
+      final c = ModelViewController(() async => sampleBytes());
+      await c.load();
+      expect(c.viewport.scale, 1, reason: 'fitted when first drawn');
     });
   });
 }

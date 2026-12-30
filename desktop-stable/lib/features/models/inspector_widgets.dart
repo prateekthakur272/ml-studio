@@ -254,7 +254,7 @@ class TensorStatsView extends StatelessWidget {
       padding: const EdgeInsets.all(7),
       decoration: BoxDecoration(
         color: p.field,
-        borderRadius: BorderRadius.circular(5),
+        borderRadius: BorderRadius.circular(3),
         border: Border.all(color: p.border),
       ),
       child: Column(

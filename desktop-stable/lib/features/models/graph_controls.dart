@@ -8,7 +8,7 @@ import 'model_view_controller.dart';
 
 BoxDecoration _floating(Pal p) => BoxDecoration(
   color: p.panel,
-  borderRadius: BorderRadius.circular(8),
+  borderRadius: BorderRadius.circular(4),
   border: Border.all(color: p.border, width: 1),
   boxShadow: [
     BoxShadow(
@@ -25,6 +25,8 @@ class GraphOptionsBar extends StatelessWidget {
     super.key,
     required this.controller,
     this.onOpenPlayground,
+    this.onOpenBenchmark,
+    this.onOpenCompare,
     this.playgroundReason,
     this.onEvaluate,
   });
@@ -33,6 +35,10 @@ class GraphOptionsBar extends StatelessWidget {
 
   /// Opens the playground for this model; the button is hidden when null.
   final VoidCallback? onOpenPlayground;
+
+  /// Opens the benchmark and the comparison of this model; the buttons are hidden when null.
+  final VoidCallback? onOpenBenchmark;
+  final VoidCallback? onOpenCompare;
 
   /// Why the model cannot be run; the button is then disabled.
   final String? playgroundReason;
@@ -97,6 +103,36 @@ class GraphOptionsBar extends StatelessWidget {
                 height: 28,
                 outlined: true,
                 onClick: playgroundReason == null ? onOpenPlayground : null,
+              ),
+            ),
+          ],
+          if (onOpenBenchmark != null) ...[
+            const SizedBox(width: 6),
+            Tooltip(
+              message: playgroundReason ?? 'Time the model on an input',
+              child: Btn(
+                key: const ValueKey('open-benchmark'),
+                label: 'Benchmark',
+                icon: Icons.speed_rounded,
+                height: 28,
+                outlined: true,
+                onClick: playgroundReason == null ? onOpenBenchmark : null,
+              ),
+            ),
+          ],
+          if (onOpenCompare != null) ...[
+            const SizedBox(width: 6),
+            Tooltip(
+              message:
+                  playgroundReason ??
+                  'Compare two models or providers on an input',
+              child: Btn(
+                key: const ValueKey('open-compare'),
+                label: 'Compare',
+                icon: Icons.compare_arrows_rounded,
+                height: 28,
+                outlined: true,
+                onClick: playgroundReason == null ? onOpenCompare : null,
               ),
             ),
           ],

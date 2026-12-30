@@ -11,6 +11,8 @@ enum HelpKind {
   model,
   weights,
   playground,
+  benchmark,
+  modelComparison,
   dataset,
   notebook,
   workflow,
@@ -80,10 +82,28 @@ HelpTopic helpFor(HelpKind kind) => switch (kind) {
   ),
   HelpKind.playground => const HelpTopic(
     'Playground',
-    'Runs a model on input of your choice, in the project’s sandbox.',
+    'Tests a model on input of your choice and shows what it answers, in the project’s sandbox.',
     [
       'Choose an image, a camera or text, depending on the model.',
       'Results are not saved; evaluating on a dataset is.',
+      'Benchmark and Compare are their own panels, on the same input.',
+    ],
+  ),
+  HelpKind.benchmark => const HelpTopic(
+    'Benchmark',
+    'Times the model on one input again and again: warm-up runs, then timed runs.',
+    [
+      'The first run is the cold start and is not counted.',
+      'Tick more than one execution provider to compare them.',
+      'Copy the numbers as CSV.',
+    ],
+  ),
+  HelpKind.modelComparison => const HelpTopic(
+    'Compare',
+    'Runs one input on two models, or one model on two providers, and diffs every output.',
+    [
+      'An element matches when |A − B| ≤ absolute + relative · |B|.',
+      'Use it to check a quantised or converted model against the original.',
     ],
   ),
   HelpKind.dataset => const HelpTopic(

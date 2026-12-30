@@ -119,7 +119,7 @@ class StatusChip extends StatelessWidget {
           color: color.withValues(
             alpha: hovered && onTap != null ? 0.22 : 0.13,
           ),
-          borderRadius: BorderRadius.circular(9),
+          borderRadius: BorderRadius.circular(4),
           border: Border.all(
             color: color.withValues(
               alpha: hovered && onTap != null ? 0.55 : 0.35,
@@ -178,7 +178,7 @@ class CountBadge extends StatelessWidget {
       padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
       decoration: BoxDecoration(
         color: c.withValues(alpha: 0.12),
-        borderRadius: BorderRadius.circular(10),
+        borderRadius: BorderRadius.circular(4),
       ),
       child: T('$count', size: 10.5, weight: FontWeight.w600, color: c),
     );
@@ -218,7 +218,7 @@ class CompactTextField extends StatelessWidget {
       padding: const EdgeInsets.symmetric(horizontal: 10),
       decoration: BoxDecoration(
         color: p.field,
-        borderRadius: BorderRadius.circular(6),
+        borderRadius: BorderRadius.circular(4),
         border: Border.all(color: p.border, width: 1),
       ),
       child: Row(
@@ -282,7 +282,7 @@ class ModalScaffold extends StatelessWidget {
         child: Container(
           decoration: BoxDecoration(
             color: p.panel,
-            borderRadius: BorderRadius.circular(10),
+            borderRadius: BorderRadius.circular(4),
             border: Border.all(color: p.border, width: 1),
             boxShadow: [
               BoxShadow(

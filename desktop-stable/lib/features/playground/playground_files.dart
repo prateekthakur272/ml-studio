@@ -1,5 +1,6 @@
 import 'dart:convert';
 import 'dart:io';
+import 'dart:math' as math;
 import 'dart:isolate';
 import 'dart:typed_data';
 
@@ -99,11 +100,13 @@ typedef FilePicker = Future<String?> Function();
 
 class PlaygroundPickers {
   const PlaygroundPickers({
+    this.pickFolder = _pickFolder,
     this.pickImage = _pickImage,
     this.pickLabels = _pickLabels,
     this.pickTokenizer = _pickTokenizer,
   });
 
+  final FilePicker pickFolder;
   final FilePicker pickImage;
   final FilePicker pickLabels;
   final FilePicker pickTokenizer;
@@ -138,3 +141,108 @@ Future<String?> _pickTokenizer() async => (await openFile(
     ),
   ],
 ))?.path;
+
+Future<String?> _pickFolder() => getDirectoryPath();
+
+/// A picture in a folder to be run, and the class its own folder names (null
+/// for a picture lying directly in the chosen folder).
+class PictureRef {
+  const PictureRef(this.path, this.truth);
+
+  final String path;
+  final String? truth;
+}
+
+/// What a folder of pictures holds.
+class PictureListing {
+  const PictureListing({
+    required this.pictures,
+    required this.found,
+    required this.classes,
+    this.problem,
+  });
+
+  /// The pictures to run (a seeded shuffle of those found, cut to the limit).
+  final List<PictureRef> pictures;
+
+  /// Pictures in the folder altogether.
+  final int found;
+
+  /// Sub-folders that hold pictures; each is a class.
+  final int classes;
+  final String? problem;
+}
+
+const pictureExtensions = {
+  'png',
+  'jpg',
+  'jpeg',
+  'bmp',
+  'gif',
+  'webp',
+  'tif',
+  'tiff',
+};
+
+/// Lists the pictures of [folder]: those directly in it have no class, those
+/// in a sub-folder take the sub-folder's name. Deeper folders are not read. A
+/// seeded shuffle then the [limit] choose which are run, so a labelled folder
+/// is not cut to its first classes.
+typedef PictureLister = Future<PictureListing> Function(
+  String folder,
+  int limit,
+);
+
+PictureListing _list(String folder, int limit) {
+  try {
+    final root = Directory(folder);
+    if (!root.existsSync()) {
+      return const PictureListing(
+        pictures: [],
+        found: 0,
+        classes: 0,
+        problem: 'That folder does not exist.',
+      );
+    }
+    final all = <PictureRef>[];
+    final classes = <String>{};
+    bool isPicture(String path) {
+      final dot = path.lastIndexOf('.');
+      return dot >= 0 &&
+          pictureExtensions.contains(path.substring(dot + 1).toLowerCase());
+    }
+
+    String leaf(String path) =>
+        path.split(Platform.pathSeparator).where((s) => s.isNotEmpty).last;
+    for (final entry in root.listSync(followLinks: false)) {
+      if (entry is File && isPicture(entry.path)) {
+        all.add(PictureRef(entry.path, null));
+      } else if (entry is Directory && !leaf(entry.path).startsWith('.')) {
+        final name = leaf(entry.path);
+        for (final inner in entry.listSync(followLinks: false)) {
+          if (inner is File && isPicture(inner.path)) {
+            all.add(PictureRef(inner.path, name));
+            classes.add(name);
+          }
+        }
+      }
+    }
+    all.sort((a, b) => a.path.compareTo(b.path));
+    final shuffled = [...all]..shuffle(math.Random(1));
+    return PictureListing(
+      pictures: shuffled.take(limit).toList(),
+      found: all.length,
+      classes: classes.length,
+    );
+  } on FileSystemException {
+    return const PictureListing(
+      pictures: [],
+      found: 0,
+      classes: 0,
+      problem: 'The folder could not be read.',
+    );
+  }
+}
+
+Future<PictureListing> listPicturesInBackground(String folder, int limit) =>
+    Isolate.run(() => _list(folder, limit));

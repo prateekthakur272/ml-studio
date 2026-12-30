@@ -809,7 +809,7 @@ async fn approvals_are_per_project_and_go_with_it() {
 }
 
 #[tokio::test]
-async fn a_run_is_a_folder_in_the_app_and_paths_inside_the_project_are_relative() {
+async fn a_run_record_is_in_the_project_and_its_work_folder_in_the_app() {
     let core = core().await;
     let (pid, dir) = project(&core).await;
     let root = std::fs::canonicalize(dir.path()).unwrap();
@@ -825,13 +825,23 @@ async fn a_run_is_a_folder_in_the_app_and_paths_inside_the_project_are_relative(
         })
         .await
         .unwrap();
-    // The run is the app's history: its folder is in the app's own folder, not in the project.
-    let folder = core.files.app_dir().join("runs").join(&pid).join("a");
-    assert_eq!(run.run_dir, folder.display().to_string());
-    assert!(folder.join("run.json").is_file());
+    // What the task makes is the app's: its folder is in the app's own folder, not in the project.
+    let work = core
+        .files
+        .app_dir()
+        .join("runs")
+        .join(crate::project_files::file_key(&pid))
+        .join("a");
+    assert_eq!(run.run_dir, work.display().to_string());
+    assert!(work.is_dir());
+    assert!(!work.join("run.json").exists(), "the record is not there");
+    // The record is the project's: it goes where the project goes.
+    let record = root.join("runs/a/run.json");
+    assert!(record.is_file());
+    std::fs::write(work.join("metrics.jsonl"), "{\"epoch\":1}\n").unwrap();
     assert!(
-        !root.join("runs").exists(),
-        "nothing is added to the project"
+        !root.join("runs/a/metrics.jsonl").exists(),
+        "not until the run is over"
     );
     let result = root.join("artifacts/models/m.onnx").display().to_string();
     core.runs
@@ -844,7 +854,7 @@ async fn a_run_is_a_folder_in_the_app_and_paths_inside_the_project_are_relative(
         )
         .await
         .unwrap();
-    let text = std::fs::read_to_string(folder.join("run.json")).unwrap();
+    let text = std::fs::read_to_string(&record).unwrap();
     assert!(
         text.contains("artifacts/models/m.onnx") && !text.contains(&root.display().to_string()),
         "a file in the project is named from the project's folder:\n{text}"
@@ -853,9 +863,68 @@ async fn a_run_is_a_folder_in_the_app_and_paths_inside_the_project_are_relative(
         core.runs.get("a").await.unwrap().output.as_deref(),
         Some(result.as_str())
     );
-    // Taking the project off the list takes its run history with it; the project's own files stay.
+    // The metrics are kept with the record when the run is over, so they outlive the work folder.
+    assert!(root.join("runs/a/metrics.jsonl").is_file());
+    std::fs::remove_dir_all(&work).unwrap();
+    let again = core.runs.get("a").await.unwrap();
+    assert_eq!(again.metrics.as_array().unwrap().len(), 1);
+    // Taking the project off the list forgets the app's work folders; the record stays in the project.
+    std::fs::create_dir_all(&work).unwrap();
     core.projects.remove(&pid).await.unwrap();
-    assert!(!folder.exists());
+    assert!(!work.exists());
+    assert!(record.is_file());
+}
+
+#[tokio::test]
+async fn history_kept_in_the_app_by_earlier_builds_is_copied_into_the_project_once() {
+    let core = core().await;
+    let (pid, dir) = project(&core).await;
+    let root = std::fs::canonicalize(dir.path()).unwrap();
+    let app = core
+        .files
+        .app_dir()
+        .join("runs")
+        .join(crate::project_files::file_key(&pid));
+    // How an earlier build left a run and a workflow run: whole records in the app's folder.
+    let old = app.join("old1");
+    std::fs::create_dir_all(&old).unwrap();
+    std::fs::write(
+        old.join("run.json"),
+        r#"{"version":1,"id":"old1","kind":"train","name":"old","status":"completed","createdAt":5,"finishedAt":6}"#,
+    )
+    .unwrap();
+    std::fs::write(old.join("metrics.jsonl"), "{\"epoch\":1}\n{\"epoch\":2}\n").unwrap();
+    std::fs::write(old.join("model.pt"), "big checkpoint").unwrap();
+    let flow = app.join("workflows/w1");
+    std::fs::create_dir_all(&flow).unwrap();
+    std::fs::write(
+        flow.join("run.json"),
+        r#"{"version":1,"id":"w1","workflowName":"nightly","status":"failed","createdAt":7}"#,
+    )
+    .unwrap();
+
+    let runs = core.runs.list(&pid).await.unwrap();
+    assert_eq!(runs.len(), 1);
+    assert_eq!(runs[0].id, "old1");
+    assert_eq!(runs[0].metrics.as_array().unwrap().len(), 2);
+    assert!(root.join("runs/old1/run.json").is_file());
+    assert!(root.join("runs/old1/metrics.jsonl").is_file());
+    assert!(
+        !root.join("runs/old1/model.pt").exists(),
+        "checkpoints stay in the app"
+    );
+    assert_eq!(core.workflow_runs.list(&pid).await.unwrap().len(), 1);
+    assert!(root.join("runs/workflows/w1/run.json").is_file());
+    // Nothing of the app's was removed, and a second look adds nothing.
+    assert!(old.join("run.json").is_file() && old.join("model.pt").is_file());
+    assert_eq!(core.runs.list(&pid).await.unwrap().len(), 1);
+    // A record the project already has is not overwritten by the app's older copy.
+    std::fs::write(
+        root.join("runs/old1/run.json"),
+        r#"{"version":1,"id":"old1","kind":"train","name":"renamed","status":"completed","createdAt":5}"#,
+    )
+    .unwrap();
+    assert_eq!(core.runs.list(&pid).await.unwrap()[0].name, "renamed");
 }
 
 #[tokio::test]
@@ -1038,7 +1107,7 @@ async fn the_app_keeps_only_where_a_project_is_and_the_project_keeps_the_rest() 
         .files
         .app_dir()
         .join("approvals")
-        .join(format!("{id}.json"))
+        .join(format!("{}.json", crate::project_files::file_key(&id)))
         .is_file());
     assert!(files_under(dir.path()).is_empty());
     // And there is no database anywhere.
@@ -1118,8 +1187,8 @@ async fn a_project_folder_that_arrives_from_elsewhere_brings_no_approvals() {
     assert_eq!(opened.name, "Shared", "named by its own project file");
     // What is plain data in the folder comes along; the app's layout does not (it is the other app's).
     assert_eq!(there.workspaces.load(&opened.id).await.unwrap(), None);
-    // The runs were this computer's history: they are not in the folder, so they do not come along.
-    assert!(there.runs.list(&opened.id).await.unwrap().is_empty());
+    // The runs are the project's own record, so they come along with the folder.
+    assert_eq!(there.runs.list(&opened.id).await.unwrap().len(), 1);
     // What the person approved there is not approved here.
     assert!(there.access.list(&opened.id).await.unwrap().is_empty());
     assert!(there.datasets.list(&opened.id).await.unwrap().is_empty());
@@ -1135,11 +1204,10 @@ async fn a_project_folder_that_arrives_from_elsewhere_brings_no_approvals() {
         .unwrap());
     assert_eq!(there.interpreters.get(&opened.id).await.unwrap(), None);
     // And an entry written by hand without this machine's seal grants nothing.
-    let file = there
-        .files
-        .app_dir()
-        .join("approvals")
-        .join(format!("{}.json", opened.id));
+    let file = there.files.app_dir().join("approvals").join(format!(
+        "{}.json",
+        crate::project_files::file_key(&opened.id)
+    ));
     std::fs::create_dir_all(file.parent().unwrap()).unwrap();
     std::fs::write(
         &file,
@@ -1302,7 +1370,7 @@ async fn a_damaged_file_is_set_aside_or_skipped_and_never_stops_the_project() {
     let (id, dir, _run) = project_with_run(&core).await;
     let root = std::fs::canonicalize(dir.path()).unwrap();
     // A second run whose record is not readable: the first is still listed.
-    let bad = core.runs.folder(&id, "bad");
+    let bad = root.join("runs/bad");
     std::fs::create_dir_all(&bad).unwrap();
     std::fs::write(bad.join("run.json"), "{ not: [valid").unwrap();
     assert_eq!(core.runs.list(&id).await.unwrap().len(), 1);
@@ -1316,7 +1384,7 @@ async fn a_damaged_file_is_set_aside_or_skipped_and_never_stops_the_project() {
         .files
         .app_dir()
         .join("approvals")
-        .join(format!("{id}.json"));
+        .join(format!("{}.json", crate::project_files::file_key(&id)));
     std::fs::write(&approvals, "\u{0}: [").unwrap();
     assert!(!core.manifest_trust.is_trusted(&id, "fp").await.unwrap());
     // A project file that cannot be read does not stop the project from opening: it is named by its folder.
@@ -1357,7 +1425,7 @@ async fn the_check_names_files_that_cannot_be_used_and_changes_nothing() {
     let (pid, dir, _run) = project_with_run(&core).await;
     let root = std::fs::canonicalize(dir.path()).unwrap();
     assert!(core.check_project(&pid).await.unwrap().is_empty());
-    let bad = core.runs.folder(&pid, "bad");
+    let bad = root.join("runs/bad");
     std::fs::create_dir_all(&bad).unwrap();
     std::fs::write(bad.join("run.json"), "{ not: [valid").unwrap();
     let a = register(&core, &pid, "m1", "net").await.unwrap();
@@ -1383,4 +1451,29 @@ async fn the_check_names_files_that_cannot_be_used_and_changes_nothing() {
     );
     assert_eq!(problems.len(), 3, "{text:?}");
     assert!(bad.join("run.json").is_file(), "nothing was changed");
+}
+
+#[tokio::test]
+async fn a_project_is_identified_by_its_path_and_its_files_by_a_hash_of_it() {
+    let core = core().await;
+    let (pid, dir) = project(&core).await;
+    let root = std::fs::canonicalize(dir.path()).unwrap();
+    assert_eq!(
+        pid,
+        root.to_string_lossy(),
+        "the id is the folder's own (resolved) path"
+    );
+    assert_eq!(crate::project_files::project_id(&root), pid);
+    // A path cannot be a file name, so what the app keeps for the project is named by a hash of its id, as before.
+    let key = crate::project_files::file_key(&pid);
+    assert!(key.starts_with("p-") && key.len() == 18, "{key}");
+    assert!(!key.contains('/'));
+    assert_eq!(
+        key,
+        crate::project_files::file_key(&pid),
+        "the same every time"
+    );
+    assert_ne!(key, crate::project_files::file_key(&format!("{pid}-copy")));
+    // The id finds the folder again.
+    assert_eq!(core.files.root_of(&pid).await.unwrap(), root);
 }

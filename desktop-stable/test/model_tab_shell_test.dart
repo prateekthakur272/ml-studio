@@ -140,11 +140,14 @@ void main() {
     backend = FakeModelBackend(graph: sampleBytes())..supportedOperations = [];
     await open(tester, 'net.onnx', 'onnx', 'complete');
     expect(fake.services.commands.isEnabled(Cmd.playgroundOpen), isFalse);
+    expect(fake.services.commands.isEnabled(Cmd.benchmarkOpen), isFalse);
+    expect(fake.services.commands.isEnabled(Cmd.compareOpen), isFalse);
+    // The Playground, Benchmark and Compare buttons each say why.
     expect(
       find.byTooltip(
         'The running worker cannot run models. Check the runtime in Settings.',
       ),
-      findsOneWidget,
+      findsNWidgets(3),
     );
   });
 }

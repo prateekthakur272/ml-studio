@@ -1,7 +1,6 @@
 import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
-import 'dart:math';
 
 import 'package:ml_studio_domain/ml_studio_domain.dart';
 import 'package:ml_studio_ipc/ml_studio_ipc.dart';
@@ -12,12 +11,19 @@ import 'project_app_files.dart';
 /// The version of what a project's folder holds, shown in the project's details.
 const schemaVersion = 6;
 
+var _lastStamp = 0;
+
+/// The name of a new record (a task, a training, an evaluation): when it was made, to the microsecond and never the
+/// same twice, so it reads as what it is and sorts by time. `20261230-172405-123456`.
 String newId() {
-  final random = Random.secure();
-  return List.generate(
-    16,
-    (_) => random.nextInt(256).toRadixString(16).padLeft(2, '0'),
-  ).join();
+  var micros = DateTime.now().toUtc().microsecondsSinceEpoch;
+  if (micros <= _lastStamp) micros = _lastStamp + 1;
+  _lastStamp = micros;
+  final t = DateTime.fromMicrosecondsSinceEpoch(micros, isUtc: true);
+  String two(int n) => n.toString().padLeft(2, '0');
+  return '${t.year.toString().padLeft(4, '0')}${two(t.month)}${two(t.day)}'
+      '-${two(t.hour)}${two(t.minute)}${two(t.second)}'
+      '-${(micros % 1000000).toString().padLeft(6, '0')}';
 }
 
 AppError _invalid(String message, {String component = 'projects'}) => AppError(
@@ -262,7 +268,8 @@ class SpecArtifactRepository implements ArtifactRepository {
   final Future<ArtifactInspection> Function(String path) _inspect;
   final _seen = <String, ArtifactInspection>{};
 
-  String _idOf(String rel) => 'a-${ProjectAppFiles.keyOf(rel)}';
+  /// A model is identified by its path from the project's folder (`artifacts/models/net.onnx`), which is already unique.
+  String _idOf(String rel) => rel.replaceAll('\\', '/');
 
   String _stamp(String path) {
     final stat = File(path).statSync();
@@ -357,7 +364,7 @@ class SpecArtifactRepository implements ArtifactRepository {
           availabilityStatus: exists ? 'available' : 'missing',
         ),
         ModelRecord(
-          id: 'm-${id.substring(2)}',
+          id: id,
           projectId: projectId,
           artifactId: id,
           name: found?.modelName ?? p.basenameWithoutExtension(path),
@@ -439,7 +446,13 @@ class MountDatasetRepository implements DatasetRepository {
       (m as Map).cast<String, Object?>(),
   ];
 
-  String _id(String name) => 'd-${ProjectAppFiles.keyOf(name)}';
+  /// Where the mount called [name] is, if the project has one by that name (for records that kept only the name).
+  Future<String?> pathOfName(String projectId, String name) async {
+    for (final m in await _mounts(projectId)) {
+      if (m['name'] == name) return m['path']! as String;
+    }
+    return null;
+  }
 
   @override
   Future<void> save(Dataset d) async {
@@ -448,14 +461,8 @@ class MountDatasetRepository implements DatasetRepository {
     final same = mounts.where((m) => m['path'] == path).toList();
     String name;
     if (same.isNotEmpty) {
+      // The path identifies the dataset: saving it again changes nothing but what the app notes about it.
       name = same.first['name']! as String;
-      if (_id(name) != d.id && same.first['name'] != d.name) {
-        throw AppError(
-          ErrorCode.invalidRequest,
-          'This dataset is already in the project.',
-          component: 'datasets',
-        );
-      }
     } else {
       final made = (await _host('dataset_mount', {
         'projectId': d.projectId,
@@ -498,7 +505,8 @@ class MountDatasetRepository implements DatasetRepository {
       }
       out.add(
         Dataset(
-          id: _id(name),
+          // A dataset is identified by its path, which is already unique.
+          id: path,
           projectId: projectId,
           name: name,
           path: path,
@@ -528,11 +536,28 @@ class MountDatasetRepository implements DatasetRepository {
   }
 }
 
+/// Where a project's dataset called a name is, to give a record written by an earlier build the path that now names
+/// its dataset.
+typedef DatasetPathOf = Future<String?> Function(String projectId, String name);
+
+final _legacyDatasetId = RegExp(r'^d-[0-9a-f]{16}$');
+
+Future<String> _datasetIdOf(
+  DatasetPathOf? pathOf,
+  String projectId,
+  String id,
+  String name,
+) async {
+  if (!_legacyDatasetId.hasMatch(id) || pathOf == null) return id;
+  return await pathOf(projectId, name) ?? id;
+}
+
 class FileEvaluationRepository implements EvaluationRepository {
-  FileEvaluationRepository(RootOf rootOf)
+  FileEvaluationRepository(RootOf rootOf, [this._pathOf])
     : _records = _AppRecords(rootOf, 'evaluations');
 
   final _AppRecords _records;
+  final DatasetPathOf? _pathOf;
 
   @override
   Future<void> save(EvaluationRun r) async {
@@ -560,7 +585,12 @@ class FileEvaluationRepository implements EvaluationRepository {
           id: r['id']! as String,
           projectId: projectId,
           modelName: r['modelName']! as String,
-          datasetId: r['datasetId']! as String,
+          datasetId: await _datasetIdOf(
+            _pathOf,
+            projectId,
+            r['datasetId']! as String,
+            r['datasetName']! as String,
+          ),
           datasetName: r['datasetName']! as String,
           task: r['task']! as String,
           split: r['split']! as String,
@@ -580,10 +610,11 @@ class FileEvaluationRepository implements EvaluationRepository {
 }
 
 class FileTrainingRepository implements TrainingRepository {
-  FileTrainingRepository(RootOf rootOf)
+  FileTrainingRepository(RootOf rootOf, [this._pathOf])
     : _records = _AppRecords(rootOf, 'training');
 
   final _AppRecords _records;
+  final DatasetPathOf? _pathOf;
 
   @override
   Future<void> save(TrainingRun r) async {
@@ -615,7 +646,12 @@ class FileTrainingRepository implements TrainingRepository {
           projectId: projectId,
           name: r['name']! as String,
           architecture: r['architecture']! as String,
-          datasetId: r['datasetId']! as String,
+          datasetId: await _datasetIdOf(
+            _pathOf,
+            projectId,
+            r['datasetId']! as String,
+            r['datasetName']! as String,
+          ),
           datasetName: r['datasetName']! as String,
           status: r['status']! as String,
           runDir: r['runDir']! as String,

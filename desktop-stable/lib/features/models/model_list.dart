@@ -147,7 +147,7 @@ class _ModelListState extends State<ModelList> {
             padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
             decoration: BoxDecoration(
               color: pal.err.withValues(alpha: 0.12),
-              borderRadius: BorderRadius.circular(8),
+              borderRadius: BorderRadius.circular(4),
               border: Border.all(color: pal.err.withValues(alpha: 0.35)),
             ),
             child: Row(
@@ -176,7 +176,7 @@ class _ModelListState extends State<ModelList> {
             padding: const EdgeInsets.all(24),
             decoration: BoxDecoration(
               color: pal.panel,
-              borderRadius: BorderRadius.circular(10),
+              borderRadius: BorderRadius.circular(4),
               border: Border.all(color: pal.border, width: 1),
             ),
             child: Row(
@@ -322,7 +322,7 @@ class _ModelCard extends StatelessWidget {
               padding: const EdgeInsets.all(14),
               decoration: BoxDecoration(
                 color: pal.panel,
-                borderRadius: BorderRadius.circular(8),
+                borderRadius: BorderRadius.circular(4),
                 border: Border.all(
                   color: hovered && !missing
                       ? pal.accent.withValues(alpha: 0.6)
@@ -339,7 +339,7 @@ class _ModelCard extends StatelessWidget {
                       color: (missing ? pal.err : pal.accent).withValues(
                         alpha: 0.14,
                       ),
-                      borderRadius: BorderRadius.circular(7),
+                      borderRadius: BorderRadius.circular(4),
                     ),
                     child: Icon(
                       missing

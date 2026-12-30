@@ -307,7 +307,7 @@ class _PackagesViewState extends State<PackagesView> {
       padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
       decoration: BoxDecoration(
         color: p.accent.withValues(alpha: 0.12),
-        borderRadius: BorderRadius.circular(8),
+        borderRadius: BorderRadius.circular(4),
       ),
       child: Row(
         children: [
@@ -381,7 +381,7 @@ class _PackagesViewState extends State<PackagesView> {
                   padding: const EdgeInsets.all(8),
                   decoration: BoxDecoration(
                     color: p.field,
-                    borderRadius: BorderRadius.circular(6),
+                    borderRadius: BorderRadius.circular(4),
                     border: Border.all(color: p.border),
                   ),
                   child: SingleChildScrollView(

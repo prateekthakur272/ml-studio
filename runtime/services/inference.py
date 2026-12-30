@@ -8,6 +8,7 @@ from mlstudio.runtime.v1 import inference_pb2_grpc as pb_grpc
 
 from adapters import registry
 from adapters.base.errors import AdapterError
+from services import benchmark
 from services.common import abort, adapt, dump
 
 
@@ -55,6 +56,40 @@ class Inference(pb_grpc.InferenceServiceServicer):
             stop.set()
             if events is not None:
                 events.close()
+
+    def Benchmark(self, request, context):
+        # A refused run (bad mode, wrong model) fails the call at once, from the cold run.
+        stop = threading.Event()
+        context.add_callback(stop.set)
+        try:
+            adapter = registry.runner_for(request.path)
+
+            def run_once():
+                return adapter.run_inference(
+                    request.path,
+                    request.mode,
+                    request.options_json,
+                    request.image,
+                    request.provider,
+                )
+
+            for event in benchmark.measure(
+                run_once,
+                request.warmup,
+                request.iterations,
+                request.max_seconds,
+                is_active=lambda: not stop.is_set() and context.is_active(),
+            ):
+                yield pb.BenchmarkEvent(event_json=dump(event))
+        except (AdapterError, ImportError, MemoryError) as error:
+            abort(context, error)
+        except grpc.RpcError:
+            raise
+        except Exception as error:
+            if not stop.is_set():
+                abort(context, error)
+        finally:
+            stop.set()
 
     def StreamCamera(self, request, context):
         stop = threading.Event()

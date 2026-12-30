@@ -1,5 +1,6 @@
 """Bounded summaries of model outputs and classification predictions."""
 
+import base64
 import math
 
 import numpy as np
@@ -179,3 +180,31 @@ def input_summary(feed: dict[str, np.ndarray]) -> list[dict]:
         }
         for name, array in feed.items()
     ]
+
+
+# The most elements of one output that are sent whole, for comparing runs (4 MB as float32).
+RAW_LIMIT = 1 << 20
+
+
+def raw_outputs(results) -> list[dict]:
+    """Every numeric output as little-endian float32 bytes (base64), for comparing two runs.
+    An output that is not numeric or is larger than RAW_LIMIT is named with the reason instead."""
+    blocks = []
+    for name, value in results:
+        if not isinstance(value, np.ndarray) or value.dtype.kind not in _NUMERIC:
+            blocks.append({"name": name, "omitted": "not a numeric tensor"})
+        elif value.size > RAW_LIMIT:
+            blocks.append(
+                {"name": name, "omitted": f"larger than {RAW_LIMIT:,} elements", "size": value.size}
+            )
+        else:
+            data = np.ascontiguousarray(value, dtype="<f4").tobytes()
+            blocks.append(
+                {
+                    "name": name,
+                    "dtype": value.dtype.name,
+                    "shape": [int(d) for d in value.shape],
+                    "f32_base64": base64.b64encode(data).decode("ascii"),
+                }
+            )
+    return blocks

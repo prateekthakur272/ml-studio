@@ -215,7 +215,7 @@ class _InspectorPanelState extends State<InspectorPanel> {
               height: 26,
               decoration: BoxDecoration(
                 color: p.field,
-                borderRadius: BorderRadius.circular(5),
+                borderRadius: BorderRadius.circular(3),
                 border: Border.all(
                   color: _query.isNotEmpty
                       ? p.accent.withValues(alpha: 0.5)
@@ -320,7 +320,7 @@ class _InspectorPanelState extends State<InspectorPanel> {
       child: Container(
         decoration: BoxDecoration(
           color: p.bg,
-          borderRadius: BorderRadius.circular(6),
+          borderRadius: BorderRadius.circular(4),
           border: Border.all(color: p.border, width: 1),
         ),
         child: Column(
@@ -450,7 +450,7 @@ class InspectorTargetCard extends StatelessWidget {
       padding: const EdgeInsets.all(9),
       decoration: BoxDecoration(
         color: p.field,
-        borderRadius: BorderRadius.circular(6),
+        borderRadius: BorderRadius.circular(4),
         border: Border.all(color: p.border, width: 1),
       ),
       child: Row(
@@ -460,7 +460,7 @@ class InspectorTargetCard extends StatelessWidget {
             height: 26,
             decoration: BoxDecoration(
               color: tint.withValues(alpha: 0.14),
-              borderRadius: BorderRadius.circular(5),
+              borderRadius: BorderRadius.circular(3),
               border: Border.all(color: tint.withValues(alpha: 0.35)),
             ),
             child: Icon(icon, size: 14, color: tint),

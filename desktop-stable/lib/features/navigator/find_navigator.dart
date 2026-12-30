@@ -255,7 +255,7 @@ class _FindNavigatorState extends State<FindNavigator> {
             padding: const EdgeInsets.symmetric(horizontal: 8),
             decoration: BoxDecoration(
               color: pal.field,
-              borderRadius: BorderRadius.circular(5),
+              borderRadius: BorderRadius.circular(3),
               border: Border.all(color: pal.border),
             ),
             child: Row(

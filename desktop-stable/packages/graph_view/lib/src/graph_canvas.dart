@@ -153,6 +153,14 @@ class GraphViewportController extends ChangeNotifier {
     notifyListeners();
   }
 
+  /// Puts the view back to a zoom and pan that were saved for [scene], in place of fitting it afresh.
+  void restore(double scale, Offset offset, GraphScene scene) {
+    this.scale = scale.clamp(_minScale, _maxScale);
+    this.offset = offset;
+    _fitted = scene;
+    notifyListeners();
+  }
+
   void fit(GraphScene scene) {
     if (_size.isEmpty || scene.bounds.isEmpty) return;
     final bounds = scene.bounds.inflate(24);

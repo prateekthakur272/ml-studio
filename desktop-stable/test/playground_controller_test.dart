@@ -2,6 +2,7 @@ import 'dart:typed_data';
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:ml_studio_desktop/core/log.dart';
+import 'package:ml_studio_desktop/core/persistence/workspace_state.dart';
 
 import 'fake_playground_backend.dart';
 
@@ -698,6 +699,60 @@ void main() {
       c.setMode(PlaygroundMode.camera);
       await Future<void>.delayed(Duration.zero);
       expect(c.cameraError!.message, 'no opencv');
+    });
+  });
+
+  group('how it was left', () {
+    test('the input kind and provider come back', () async {
+      final backend = FakePlaygroundBackend(signature: sampleSignature());
+      final c = PlaygroundController(
+        backend: backend,
+        modelPath: '/models/resnet.onnx',
+        modelName: 'resnet.onnx',
+        saved: const PlaygroundSaved(
+          mode: 'tensors',
+          provider: 'CoreMLExecutionProvider',
+        ),
+      );
+      addTearDown(c.dispose);
+      await c.load();
+      expect(c.mode, PlaygroundMode.tensors);
+      expect(c.provider, 'CoreMLExecutionProvider');
+      expect(c.snapshot().mode, 'tensors');
+    });
+
+    test('a mode or provider the model cannot do is ignored', () async {
+      final backend = FakePlaygroundBackend(
+        signature: sampleSignature(text: false),
+      );
+      final c = PlaygroundController(
+        backend: backend,
+        modelPath: '/models/resnet.onnx',
+        modelName: 'resnet.onnx',
+        saved: const PlaygroundSaved(
+          mode: 'text',
+          provider: 'NoSuchExecutionProvider',
+        ),
+      );
+      addTearDown(c.dispose);
+      await c.load();
+      expect(c.mode, isNot(PlaygroundMode.text));
+      expect(c.provider, 'CPUExecutionProvider');
+    });
+
+    test('the camera is never come back to', () async {
+      final backend = FakePlaygroundBackend(signature: sampleSignature());
+      final c = PlaygroundController(
+        backend: backend,
+        modelPath: '/models/resnet.onnx',
+        modelName: 'resnet.onnx',
+        saved: const PlaygroundSaved(mode: 'camera'),
+      );
+      addTearDown(c.dispose);
+      await c.load();
+      expect(c.mode, isNot(PlaygroundMode.camera));
+      c.setMode(PlaygroundMode.camera);
+      expect(c.snapshot().mode, isNull);
     });
   });
 }

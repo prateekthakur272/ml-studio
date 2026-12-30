@@ -390,7 +390,7 @@ class _Bubble extends StatelessWidget {
         constraints: const BoxConstraints(maxWidth: 640),
         decoration: BoxDecoration(
           color: user ? p.accent.withValues(alpha: 0.14) : p.panel,
-          borderRadius: BorderRadius.circular(10),
+          borderRadius: BorderRadius.circular(4),
           border: Border.all(color: p.border),
         ),
         child: Column(

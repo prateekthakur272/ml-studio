@@ -335,6 +335,95 @@ for cls, colour in (("blue", (0, 0, 255)), ("red", (255, 0, 0))):
   );
 
   test(
+    'a benchmark streams progress and a summary from the runtime, and stops when cancelled',
+    () async {
+      final data = Directory.systemTemp.createTempSync('mlshost');
+      final project = Directory.systemTemp.createTempSync('mlsproj');
+      addTearDown(() {
+        data.deleteSync(recursive: true);
+        project.deleteSync(recursive: true);
+      });
+      File(p.join(project.path, 'projectspec.json'))
+          .writeAsStringSync('{"version": 1, "name": "t"}');
+      final model = p.join(
+        env['ML_STUDIO_RUNTIME']!,
+        'fixtures',
+        'onnx',
+        'tiny_cnn.onnx',
+      );
+      final host = HostClient.start(
+        library: library!,
+        dataDir: data.path,
+        resources: env['ML_STUDIO_TEST_RESOURCES'],
+      );
+      addTearDown(host.close);
+      final projects = HostProjects(host);
+      final worker = WorkerManager(host, projects: projects);
+      addTearDown(worker.dispose);
+      await worker.start();
+      worker.project = project.path;
+      final client = worker.client!;
+
+      final events = await client
+          .benchmark(model, 'tensors', {}, warmup: 2, iterations: 6)
+          .toList();
+      final progress = events.where((e) => e.summary == null).toList();
+      expect(progress.first.phase, BenchmarkPhase.cold);
+      expect(
+        progress.where((e) => e.phase == BenchmarkPhase.measure),
+        hasLength(6),
+      );
+      final summary = events.last.summary!;
+      expect(summary.iterations, 6);
+      expect(summary.coldMs, greaterThan(0));
+      expect(summary.latency.p95, greaterThanOrEqualTo(summary.latency.p50));
+      expect(summary.latency.p50, greaterThan(0));
+      expect(summary.histogram.counts.fold<int>(0, (a, b) => a + b), 6);
+      expect(summary.inference, isNotNull);
+
+      // Leaving early stops the runtime: a long benchmark ends at once.
+      final seen = <BenchmarkEvent>[];
+      final sub = client
+          .benchmark(model, 'tensors', {}, warmup: 1, iterations: 5000)
+          .listen(seen.add);
+      while (seen.length < 3) {
+        await Future<void>.delayed(const Duration(milliseconds: 20));
+      }
+      await sub.cancel();
+      final stopped = seen.length;
+      await Future<void>.delayed(const Duration(milliseconds: 300));
+      expect(seen.length, stopped, reason: 'nothing arrives after cancelling');
+
+      // Whole outputs come only when asked, and the same input gives the same numbers.
+      final plain = await client.runInference(model, 'tensors', {});
+      expect(plain.rawOutputs, isEmpty);
+      final first = await client.runInference(model, 'tensors', {
+        'raw_outputs': true,
+      });
+      final second = await client.runInference(model, 'tensors', {
+        'raw_outputs': true,
+      });
+      expect(first.rawOutputs, isNotEmpty);
+      final tensor = first.rawOutputs.first;
+      expect(tensor.values, isNotNull);
+      expect(tensor.values!.length, tensor.shape.fold<int>(1, (a, b) => a * b));
+      expect(tensor.values, second.rawOutputs.first.values);
+
+      // A bad request is an error, not a hang.
+      await expectLater(
+        client.benchmark(model, 'nonsense', {}, iterations: 2).toList(),
+        throwsA(isA<AppError>()),
+      );
+    },
+    skip:
+        library != null &&
+            env['ML_STUDIO_PYTHON'] != null &&
+            env['ML_STUDIO_RUNTIME'] != null
+        ? null
+        : 'set ML_STUDIO_BRIDGE, ML_STUDIO_PYTHON and ML_STUDIO_RUNTIME',
+  );
+
+  test(
     'the runtime client reads a model, its graph and tensors, and runs the diagnostics, through the host',
     () async {
       final data = Directory.systemTemp.createTempSync('mlshost');

@@ -291,7 +291,7 @@ class _TensorValuesViewState extends State<TensorValuesView> {
     height: (rows * _rowHeight + 22).clamp(0.0, widget.height),
     decoration: BoxDecoration(
       color: p.field,
-      borderRadius: BorderRadius.circular(5),
+      borderRadius: BorderRadius.circular(3),
       border: Border.all(color: p.border),
     ),
     clipBehavior: Clip.antiAlias,
@@ -404,7 +404,7 @@ class TensorErrorBox extends StatelessWidget {
       padding: const EdgeInsets.all(8),
       decoration: BoxDecoration(
         color: p.err.withValues(alpha: 0.10),
-        borderRadius: BorderRadius.circular(5),
+        borderRadius: BorderRadius.circular(3),
         border: Border.all(color: p.err.withValues(alpha: 0.35)),
       ),
       child: T(

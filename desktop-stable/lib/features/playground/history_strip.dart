@@ -112,7 +112,7 @@ class _RunCell extends StatelessWidget {
           color: selected
               ? p.accent.withValues(alpha: 0.12)
               : (hovered ? p.hover : p.panel),
-          borderRadius: BorderRadius.circular(6),
+          borderRadius: BorderRadius.circular(4),
           border: Border.all(
             color: selected ? p.accent.withValues(alpha: 0.6) : p.border,
             width: 1,

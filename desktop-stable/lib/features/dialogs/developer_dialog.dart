@@ -43,7 +43,7 @@ class DeveloperDialog extends StatelessWidget {
             padding: const EdgeInsets.all(14),
             decoration: BoxDecoration(
               color: p.field,
-              borderRadius: BorderRadius.circular(8),
+              borderRadius: BorderRadius.circular(4),
               border: Border.all(color: p.border),
             ),
             child: Row(
@@ -166,7 +166,7 @@ class DeveloperDialog extends StatelessWidget {
             padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
             decoration: BoxDecoration(
               color: p.panel,
-              borderRadius: BorderRadius.circular(6),
+              borderRadius: BorderRadius.circular(4),
               border: Border.all(color: p.border),
             ),
             child: Row(
@@ -208,7 +208,7 @@ class _Pill extends StatelessWidget {
     padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 2),
     decoration: BoxDecoration(
       color: color.withValues(alpha: strong ? 0.2 : 0.12),
-      borderRadius: BorderRadius.circular(12),
+      borderRadius: BorderRadius.circular(4),
       border: Border.all(color: color.withValues(alpha: strong ? 1 : 0.3)),
     ),
     child: T(label, size: 10.5, weight: FontWeight.w600, color: color),
@@ -241,7 +241,7 @@ class _ActionTile extends StatelessWidget {
         padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
         decoration: BoxDecoration(
           color: hovered ? p.hover : p.field,
-          borderRadius: BorderRadius.circular(8),
+          borderRadius: BorderRadius.circular(4),
           border: Border.all(
             color: hovered ? color.withValues(alpha: 0.6) : p.border,
           ),
@@ -254,7 +254,7 @@ class _ActionTile extends StatelessWidget {
               alignment: Alignment.center,
               decoration: BoxDecoration(
                 color: color.withValues(alpha: hovered ? 0.2 : 0.12),
-                borderRadius: BorderRadius.circular(6),
+                borderRadius: BorderRadius.circular(4),
               ),
               child: Icon(icon, size: 16, color: color),
             ),
@@ -314,7 +314,7 @@ class _LinkCardState extends State<_LinkCard> {
       padding: const EdgeInsets.all(10),
       decoration: BoxDecoration(
         color: p.field,
-        borderRadius: BorderRadius.circular(8),
+        borderRadius: BorderRadius.circular(4),
         border: Border.all(color: p.border),
       ),
       child: Column(
@@ -331,7 +331,7 @@ class _LinkCardState extends State<_LinkCard> {
             ),
             decoration: BoxDecoration(
               color: p.panel,
-              borderRadius: BorderRadius.circular(6),
+              borderRadius: BorderRadius.circular(4),
               border: Border.all(color: p.border),
             ),
             child: Row(

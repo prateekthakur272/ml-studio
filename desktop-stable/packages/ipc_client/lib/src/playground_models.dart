@@ -576,6 +576,7 @@ class InferenceResult {
     required this.predictions,
     required this.tokens,
     required this.notes,
+    this.rawOutputs = const [],
   });
 
   factory InferenceResult.fromJson(Map<String, Object?> json) =>
@@ -591,6 +592,9 @@ class InferenceResult {
         ],
         tokens: TokenInfo.fromJson(json['tokens']),
         notes: _strings(json['notes']),
+        rawOutputs: [
+          for (final r in _list(json['raw_outputs'])) RawOutput.fromJson(r),
+        ],
       );
 
   factory InferenceResult.parse(String text) =>
@@ -605,6 +609,45 @@ class InferenceResult {
   /// Present in text mode only.
   final TokenInfo? tokens;
   final List<String> notes;
+
+  /// The whole outputs, only when the run asked for them (`raw_outputs`).
+  final List<RawOutput> rawOutputs;
+}
+
+/// One whole output tensor, as float32, for comparing two runs. [values] is
+/// null when the runtime did not send it; [omitted] then says why.
+class RawOutput {
+  const RawOutput({
+    required this.name,
+    required this.dtype,
+    required this.shape,
+    this.values,
+    this.omitted,
+  });
+
+  factory RawOutput.fromJson(Object? json) {
+    final m = json is Map ? json.cast<String, Object?>() : <String, Object?>{};
+    final data = m['f32_base64'];
+    Float32List? values;
+    if (data is String) {
+      final bytes = base64Decode(data);
+      // Copied, so the view is aligned whatever the decoder returned.
+      values = Float32List.view(Uint8List.fromList(bytes).buffer);
+    }
+    return RawOutput(
+      name: _stringOr(m['name'], ''),
+      dtype: _stringOr(m['dtype'], ''),
+      shape: [for (final d in _list(m['shape'])) (d as num).toInt()],
+      values: values,
+      omitted: m['omitted'] is String ? m['omitted'] as String : null,
+    );
+  }
+
+  final String name;
+  final String dtype;
+  final List<int> shape;
+  final Float32List? values;
+  final String? omitted;
 }
 
 class CameraDevice {

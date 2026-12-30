@@ -84,26 +84,37 @@ its numbers). A model's `<name>.run.json` may sit beside it with how it was made
 ├─ settings.json
 ├─ trust.json                the key that signs approvals
 ├─ approvals/<project id>.json     what was approved on this computer, each entry signed
-├─ workspaces/<hash>.json    layout, open tabs, breakpoints
+├─ workspaces/<hash>.json    layout, open tabs, breakpoints (Tauri app)
 ├─ processes/<id>.json       processes the app started
 ├─ pythons/                  Pythons uv downloaded, shared by all projects
-└─ runs/<project id>/<run id>/
-   ├─ run.json               settings, status, progress, result, error, the run it continues
-   ├─ metrics.jsonl          one row per epoch
+└─ runs/<project id>/<run id>/     the work folder of a run (D-090): what a task makes while it goes
+   ├─ metrics.jsonl          one row per epoch, as the task writes it
    ├─ output.jsonl           the end of the run's output
    └─ ...                    checkpoints (last.pt, best.pt), result.json, whatever the task made
 ```
 
-Workflow runs are runs too: `runs/<project id>/workflows/<id>/run.json`. The Flutter app's own bookkeeping (sandbox choice,
-notebook list, playground settings, dataset splits, task, training and evaluation lists) is JSON in `<support>/projects/<key>/`.
+The record of a run is the project's, next to its other files (D-090):
+
+```
+<project>/runs/<run id>/
+   ├─ run.json               settings, status, progress, result, error, the run it continues
+   └─ metrics.jsonl          one row per epoch, copied here when the run is over
+<project>/runs/workflows/<id>/run.json     workflow runs
+```
+
+Notebook cells cannot write `runs/`. Builds before D-090 kept the records in the app folder: they are copied into the project
+the first time the project's runs are listed (nothing is removed from the app's folder). The Flutter app's own bookkeeping (sandbox choice,
+notebook list, playground settings, dataset splits, task, training and evaluation lists) is JSON in `<support>/projects/<key>/`,
+and so is how the project was left (`workspace.json`, D-091): open editors, navigator, graph zoom, playground workbench.
 
 ### What this means
 
-- **Moving or copying a project** takes its models, registry, workflows, presets, notebooks and spec with it. It does not take run
-  history, checkpoints or approvals. Moving a folder on the same computer also loses them, because they are keyed by the path.
-- **A model made by a run** is in `artifacts/models/` and listed in the spec; the run that made it stays in the app's history.
+- **Moving or copying a project** takes its models, registry, workflows, presets, notebooks, spec and the records and metrics of its
+  runs with it. It does not take checkpoints, raw output or approvals. Moving a folder on the same computer loses those, because
+  they are keyed by the path (a project's id is made from its path).
+- **A model made by a run** is in `artifacts/models/` and listed in the spec; the record of the run that made it is in the project's `runs/`.
 - **Resuming a training** reads its checkpoint from the app folder.
-- **Removing a project** from the list deletes its approvals, layout and runs in the app. The folder is kept.
+- **Removing a project** from the list deletes its approvals, layout and the work folders of its runs in the app. The folder, with its run records, is kept.
 - **The Python runtime is stateless** (D-073): it keeps none of this. The host writes every file here.
 
 ## What changed in the code
@@ -134,7 +145,7 @@ Pets/
   notebooks/               one tile per notebook, named without `.ipynb`
   workflows/               one tile per workflow, opening a panel to edit, run and cancel it
     presets/               one tile per preset, opening a panel with the same fields as a run
-  runs/                    training/ and evaluations/ (the app keeps these, not the project folder)
+  runs/                    training/ and evaluations/ (the records are in the project's own `runs/`; checkpoints are in the app's folder)
   data/ ...                anything else the person put in the folder, listed as it is
 ```
 

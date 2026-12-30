@@ -144,7 +144,7 @@ class _TensorBrowserState extends State<TensorBrowser> {
               padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
               decoration: BoxDecoration(
                 color: p.warn.withValues(alpha: 0.12),
-                borderRadius: BorderRadius.circular(7),
+                borderRadius: BorderRadius.circular(4),
                 border: Border.all(color: p.warn.withValues(alpha: 0.45)),
               ),
               child: Row(
@@ -285,7 +285,7 @@ class _TensorBrowserState extends State<TensorBrowser> {
         color: active
             ? p.accent.withValues(alpha: 0.14)
             : (hovered ? p.hover : Colors.transparent),
-        borderRadius: BorderRadius.circular(6),
+        borderRadius: BorderRadius.circular(4),
         border: Border.all(
           color: active ? p.accent.withValues(alpha: 0.5) : p.border,
         ),
@@ -382,7 +382,7 @@ class _TensorBrowserState extends State<TensorBrowser> {
       padding: const EdgeInsets.symmetric(horizontal: 8),
       decoration: BoxDecoration(
         color: p.field,
-        borderRadius: BorderRadius.circular(6),
+        borderRadius: BorderRadius.circular(4),
         border: Border.all(color: p.border),
       ),
       child: DropdownButtonHideUnderline(
