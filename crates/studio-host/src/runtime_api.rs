@@ -7,20 +7,19 @@ use std::path::{Path, PathBuf};
 
 use base64::Engine;
 use serde::Serialize;
-use serde_json::Value;
 use studio_core::{AppError, ErrorCode};
 use ts_rs::TS;
-use workers::proto::binder::v1::service_manager_client::ServiceManagerClient;
-use workers::proto::binder::v1::{CapabilitiesRequest, HealthRequest};
 use workers::proto::runtime::v1::camera_service_client::CameraServiceClient;
 use workers::proto::runtime::v1::inference_service_client::InferenceServiceClient;
 use workers::proto::runtime::v1::inspector_service_client::InspectorServiceClient;
+use workers::proto::runtime::v1::service_manager_client::ServiceManagerClient;
 use workers::proto::runtime::v1::task_service_client::TaskServiceClient;
 use workers::proto::runtime::v1::{
     CancelTaskRequest, DescribeModelRequest, GenerateRequest, GetGraphRequest,
     GetTensorStatsRequest, ListCamerasRequest, ReadTensorSliceRequest, RunInferenceRequest,
     StartTaskRequest, StreamCameraRequest, StreamTaskEventsRequest,
 };
+use workers::proto::runtime::v1::{CapabilitiesRequest, HealthRequest};
 use workers::{Role, WorkerSpec};
 
 use crate::services::{app_python, map_status, map_worker, runtime_dir, spec_for};
@@ -476,11 +475,14 @@ pub async fn runtime_self_test(
         .start_task(StartTaskRequest {
             request_id: String::new(),
             task_id: id.clone(),
-            task_type: "diagnostics.self_test".into(),
-            configuration_json: serde_json::to_vec(
-                &serde_json::json!({"steps": steps, "step_seconds": step_seconds}),
-            )
-            .unwrap_or_default(),
+            spec: Some(workers::proto::runtime::v1::TaskSpec {
+                task: Some(workers::proto::runtime::v1::task_spec::Task::SelfTest(
+                    workers::proto::runtime::v1::SelfTest {
+                        steps: i32::try_from(steps).ok(),
+                        step_seconds: Some(step_seconds),
+                    },
+                )),
+            }),
         })
         .await
         .map_err(map_status)?;
@@ -492,24 +494,28 @@ pub async fn runtime_self_test(
         .map_err(map_status)?
         .into_inner();
     while let Some(event) = stream.message().await.map_err(map_status)? {
-        let payload: Value = serde_json::from_slice(&event.payload_json).unwrap_or(Value::Null);
-        let item = TaskEventItem {
-            status: (event.event_type == "status")
-                .then(|| {
-                    payload
-                        .get("status")
-                        .and_then(Value::as_str)
-                        .map(String::from)
-                })
-                .flatten(),
-            progress: (event.event_type == "progress")
-                .then(|| payload.get("progress").and_then(Value::as_f64))
-                .flatten(),
-            error: payload
-                .get("error")
-                .and_then(|e| e.get("message").or(Some(e)))
-                .and_then(Value::as_str)
+        use workers::proto::runtime::v1::task_event::Event;
+        use workers::proto::runtime::v1::TaskState;
+        let item = match event.event {
+            Some(Event::State(change)) => TaskEventItem {
+                status: match TaskState::try_from(change.state) {
+                    Ok(TaskState::Running) => Some("running"),
+                    Ok(TaskState::Cancelling) => Some("cancelling"),
+                    Ok(TaskState::Completed) => Some("completed"),
+                    Ok(TaskState::Failed) => Some("failed"),
+                    Ok(TaskState::Cancelled) => Some("cancelled"),
+                    _ => None,
+                }
                 .map(String::from),
+                progress: None,
+                error: Some(change.error).filter(|e| !e.is_empty()),
+            },
+            Some(Event::Progress(p)) => TaskEventItem {
+                status: None,
+                progress: Some(p.value),
+                error: None,
+            },
+            _ => continue,
         };
         let finished = matches!(
             item.status.as_deref(),

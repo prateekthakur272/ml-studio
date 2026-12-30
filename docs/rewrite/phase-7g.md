@@ -17,12 +17,12 @@ Each service of a project is started inside an operating-system sandbox built fr
 |---|---|---|---|
 | inspector, tables, datasets, inference | the project, folders its approved manifest names, what the person allowed | nothing (a private scratch folder only) | none |
 | tasks (training, evaluation) | the same, and the project's Python | `runs/`, `models/` | none |
-| notebooks (host and kernels) | the same, and the project's Python | the project, except `.mlstudio`, `.venv` and `mlstudio.yaml` | only if the **approved** manifest allows |
+| notebooks (host and kernels) | the same, and the project's Python | the project, except `.mlstudio`, `.venv` and `projectspec.yaml` | only if the **approved** manifest allows |
 | language server | the project and its Python | nothing | none |
 | debugger's program | as a notebook | as a notebook | as a notebook, plus this computer's loopback (how the debugger reaches it) |
 
 Everything else in the user's home folder (and `/Volumes`) is hidden from them. The rest of the system stays readable so
-programs run. Terminals are the user's own shell and are not confined. The camera service is not confined (not wired).
+programs run. Terminals are the user's own shell and are not confined. The camera service is confined on macOS only (D-075).
 
 - **`crates/sandbox`** (new project): `Policy` and `wrap`. macOS: `sandbox-exec` with a generated profile (ported from the
   tested Python helper); Linux: bubblewrap (**not run**); elsewhere: unconfined, and it says so. `Policy::fingerprint`
@@ -55,7 +55,7 @@ programs run. Terminals are the user's own shell and are not confined. The camer
   home folder, and after a grant restarts under the new policy and reads it; ten model formats and the DuckDB table service
   through confined workers; the playground runs ONNX and TFLite confined; **a real torch training in a confined service**
   trains, exports ONNX, resumes, registers, and **fails on a dataset it was not given**; **a real notebook cell** writes in the
-  project and is refused reading the home folder, writing elsewhere, the network, `.venv` and `mlstudio.yaml`; the language
+  project and is refused reading the home folder, writing elsewhere, the network, `.venv` and `projectspec.yaml`; the language
   server answers inside the sandbox; **a program run by the debugger** writes in the project, is refused the home folder and
   the network, and the debugger still reaches it.
 - Host 90 (policy per role, network only for approved notebooks, manifest folders readable, grants cover folders and not
@@ -69,7 +69,7 @@ programs run. Terminals are the user's own shell and are not confined. The camer
 - **The project's interpreter is run once outside the sandbox** to check that it works (a version probe), and the packages
   and environment tools (`uv`) run as the app. A hostile `.venv` or pinned interpreter is only stopped by the manifest
   approval, not by the sandbox.
-- **Terminals are not confined** (they are the user's shell). The camera service is not.
+- **Terminals are not confined** (they are the user's shell). The camera service is confined on macOS only (D-075).
 - The sandbox hides files from services; it is not a defence against a bug in the operating system's sandbox, and
   `sandbox-exec` is deprecated by Apple (still working, and still what browsers' tools use).
 - A file is allowed for the whole project, not per action; there is no "allow once".

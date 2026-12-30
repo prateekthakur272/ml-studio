@@ -95,6 +95,13 @@ pub(crate) async fn extra_readable(
             .into_values()
             .map(|p| canonical(&p)),
     );
+    // The folders of sample data (`mounts.dir` in `projectspec.json`), read-only places a notebook can use by name.
+    found.extend(
+        crate::mounts::effective_directories(core, project_id, root)
+            .await?
+            .into_values()
+            .map(|p| canonical(&p)),
+    );
     for grant in core.access.list(project_id).await? {
         let path = canonical(Path::new(&grant.path));
         if path.is_file() {
@@ -173,21 +180,30 @@ pub(crate) async fn policy_for(
     let network =
         role == Role::Notebook && manifest.and_then(|m| m.sandbox).is_some_and(|s| s.network);
     let (writable, protected) = match role {
-        // A training writes its run folder and the models it makes, and nothing else.
+        // A training writes its run folders (the app's history of the project, in the app's folder) and the models it
+        // makes in the project, and nothing else.
         Role::Tasks => {
-            let folders = [root.join("runs"), root.join("models")];
+            let folders = [
+                canonical(&core.files.runs_dir(project_id)),
+                root.join("artifacts/models"),
+            ];
             for f in &folders {
                 let _ = std::fs::create_dir_all(f);
             }
             (folders.to_vec(), vec![])
         }
-        // Cells run the project's own code: the project is theirs to change, except what the app keeps.
+        // Cells run the project's own code: the project is theirs to change, except what the app keeps. The app's own
+        // records (approvals, run history) are in the app's folder, which is not theirs at all.
         Role::Notebook => (
             vec![root.clone()],
             vec![
-                root.join(".mlstudio"),
                 root.join(".venv"),
-                root.join("mlstudio.yaml"),
+                root.join("projectspec.json"),
+                // What the host's uv reads: code that runs here must not be able to point it at another package source or
+                // build step.
+                root.join("pyproject.toml"),
+                root.join("uv.toml"),
+                root.join("uv.lock"),
             ],
         ),
         _ => (vec![], vec![]),
@@ -427,19 +443,29 @@ mod tests {
         let tasks = policy(Role::Tasks).await;
         assert_eq!(
             tasks.writable,
-            vec![real.join("runs"), real.join("models")],
-            "a training writes runs and models only"
+            vec![
+                canonical(&core.files.runs_dir(&pid)),
+                real.join("artifacts/models")
+            ],
+            "a training writes the run folders (in the app's folder) and models only"
         );
-        assert!(real.join("runs").is_dir() && real.join("models").is_dir());
+        assert!(real.join("artifacts/models").is_dir());
+        assert!(
+            !real.join("runs").exists(),
+            "nothing of the run history is put in the project"
+        );
         let notebook = policy(Role::Notebook).await;
         assert_eq!(notebook.writable, vec![real.clone()]);
+        assert!(notebook.protected.contains(&real.join(".venv")));
         assert!(
-            notebook.protected.contains(&real.join(".venv"))
-                && notebook.protected.contains(&real.join(".mlstudio"))
+            ["pyproject.toml", "uv.toml", "uv.lock"]
+                .iter()
+                .all(|f| notebook.protected.contains(&real.join(f))),
+            "the files the host's uv reads cannot be changed by code in the sandbox"
         );
         assert!(
-            notebook.protected.contains(&real.join("mlstudio.yaml")),
-            "a cell cannot rewrite its own permissions"
+            notebook.protected.contains(&real.join("projectspec.json")),
+            "a cell cannot rewrite its own permissions or what it has mounted (both are in the project file)"
         );
     }
 
@@ -447,8 +473,8 @@ mod tests {
     async fn the_network_is_only_for_notebooks_of_a_project_that_asked_and_was_approved() {
         let (core, pid, root, _dir) = setup().await;
         std::fs::write(
-            root.join("mlstudio.yaml"),
-            "version: 1\nname: x\nsandbox:\n  network: true\n",
+            root.join("projectspec.json"),
+            "{\"version\": 1, \"name\": \"x\", \"sandbox\": {\"network\": true}}",
         )
         .unwrap();
         // Not approved yet: the project's services do not start at all.
@@ -489,9 +515,9 @@ mod tests {
         let (core, pid, root, _dir) = setup().await;
         let shared = tempfile::tempdir().unwrap();
         std::fs::write(
-            root.join("mlstudio.yaml"),
+            root.join("projectspec.json"),
             format!(
-                "version: 1\nname: x\nsandbox:\n  readable: ['{}']\n",
+                "{{\"version\": 1, \"name\": \"x\", \"sandbox\": {{\"readable\": [\"{}\"]}}}}",
                 shared.path().display()
             ),
         )
@@ -510,18 +536,13 @@ mod tests {
         assert!(p.readable.contains(&shared.path().canonicalize().unwrap()));
     }
 
-    /// With the real runtime and a Python that has ipykernel (ML_STUDIO_TEST_KERNEL_PYTHON), the app's Python
-    /// (ML_STUDIO_TEST_PYTHON) and the runtime folder (ML_STUDIO_TEST_RUNTIME). The project and the places the cell
-    /// tries to reach are in the home folder, which the sandbox hides.
+    /// With a Python that has ipykernel (ML_STUDIO_TEST_KERNEL_PYTHON). The project and the places the cell tries to reach
+    /// are in the home folder, which the sandbox hides.
     #[cfg(target_os = "macos")]
     #[tokio::test]
-    #[ignore = "needs the real runtime and a Python with ipykernel: see the doc comment"]
+    #[ignore = "needs a Python with ipykernel: see the doc comment"]
     async fn a_notebook_cell_runs_in_the_project_sandbox() {
-        use workers::proto::runtime::v1::notebook_service_client::NotebookServiceClient;
-        use workers::proto::runtime::v1::{ExecuteRequest, StartKernelRequest};
-        let app_python = PathBuf::from(std::env::var("ML_STUDIO_TEST_PYTHON").unwrap());
         let kernel_python = PathBuf::from(std::env::var("ML_STUDIO_TEST_KERNEL_PYTHON").unwrap());
-        let runtime = PathBuf::from(std::env::var("ML_STUDIO_TEST_RUNTIME").unwrap());
         let home = PathBuf::from(std::env::var("HOME").unwrap());
         let in_home = |prefix: &str| {
             tempfile::Builder::new()
@@ -547,46 +568,42 @@ mod tests {
             root.join(".venv"),
         )
         .unwrap();
-        std::fs::write(root.join("mlstudio.yaml"), "version: 1\nname: p\n").unwrap();
+        std::fs::write(
+            root.join("projectspec.json"),
+            "{\"version\": 1, \"name\": \"p\"}",
+        )
+        .unwrap();
         let notebook = root.join("n.ipynb");
         std::fs::write(&notebook, "{}").unwrap();
         let project_python = root.join(".venv/bin/python");
 
-        let pool = workers::WorkerPool::new(
-            supervisor::Supervisor::new(supervisor::Config::default()),
-            workers::PoolConfig::default(),
-        );
-        let mut spec =
-            workers::WorkerSpec::new(Role::Notebook, &project.id, &root, &app_python, &runtime);
-        spec.sandbox = Some(
-            policy_for(
-                &core,
-                &project.id,
-                &root,
-                Role::Notebook,
-                Some(&project_python),
+        let jupyter =
+            jupyter::Jupyter::new(supervisor::Supervisor::new(supervisor::Config::default()));
+        let key = notebook.display().to_string();
+        let policy = policy_for(
+            &core,
+            &project.id,
+            &root,
+            Role::Notebook,
+            Some(&project_python),
+        )
+        .await
+        .unwrap();
+        let started = jupyter
+            .start(
+                &key,
+                jupyter::Launch {
+                    python: project_python.clone(),
+                    working_dir: root.clone(),
+                    env: Default::default(),
+                    policy,
+                    project_id: Some(project.id.clone()),
+                },
             )
             .await
-            .unwrap(),
-        );
-        let key = notebook.display().to_string();
-        let lease = pool.get(&spec, Some(&key)).await.unwrap();
-        assert_eq!(lease.worker.sandbox, "confined (sandbox-exec)");
-        let mut client =
-            NotebookServiceClient::with_interceptor(lease.worker.channel(), lease.worker.auth());
-        let started = client
-            .start_kernel(StartKernelRequest {
-                request_id: "t".into(),
-                path: key.clone(),
-                python: project_python.display().to_string(),
-                working_dir: String::new(),
-                env_json: String::new(),
-                sandbox_json: String::new(),
-            })
-            .await
-            .unwrap()
-            .into_inner();
+            .unwrap();
         assert_eq!(started.state, "idle", "{started:?}");
+        assert_eq!(started.sandbox, "confined", "{started:?}");
 
         let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
         let port = listener.local_addr().unwrap().port();
@@ -612,24 +629,18 @@ print(json.dumps(out))
             secret = secret_dir.path().join("key.txt").display(),
             other = other_dir.path().join("new.txt").display(),
             venv = root.join(".venv/tampered").display(),
-            manifest = root.join("mlstudio.yaml").display(),
+            manifest = root.join("projectspec.json").display(),
         );
-        let mut events = client
-            .execute(ExecuteRequest {
-                request_id: "t".into(),
-                path: key,
-                code,
+        let mut printed = String::new();
+        jupyter
+            .execute(&key, &code, |v| {
+                if v["type"] == "stream" {
+                    printed.push_str(v["text"].as_str().unwrap_or(""));
+                }
+                true
             })
             .await
-            .unwrap()
-            .into_inner();
-        let mut printed = String::new();
-        while let Some(event) = events.message().await.unwrap() {
-            let v: serde_json::Value = serde_json::from_str(&event.event_json).unwrap();
-            if v["type"] == "stream" {
-                printed.push_str(v["text"].as_str().unwrap_or(""));
-            }
-        }
+            .unwrap();
         let out: serde_json::Value =
             serde_json::from_str(printed.trim()).unwrap_or_else(|e| panic!("{e}: {printed:?}"));
         assert!(
@@ -654,11 +665,38 @@ print(json.dumps(out))
             !other_dir.path().join("new.txt").exists() && !root.join(".venv/tampered").exists()
         );
         assert_eq!(
-            std::fs::read_to_string(root.join("mlstudio.yaml")).unwrap(),
-            "version: 1\nname: p\n"
+            std::fs::read_to_string(root.join("projectspec.json")).unwrap(),
+            "{\"version\": 1, \"name\": \"p\"}"
         );
-        drop(lease);
         drop(listener);
-        pool.shutdown().await;
+        jupyter.shutdown().await;
+    }
+
+    #[tokio::test]
+    async fn cells_cannot_reach_the_apps_records_or_rewrite_the_project_file() {
+        let dir = tempfile::tempdir().unwrap();
+        let core = studio_core::Core::in_memory().await.unwrap();
+        let project = core
+            .projects
+            .create("p", dir.path().to_str().unwrap())
+            .await
+            .unwrap();
+        let root = Path::new(&project.root_path);
+        let policy = policy_for(&core, &project.id, root, Role::Notebook, None)
+            .await
+            .unwrap();
+        let root = canonical(root);
+        // Run history and approvals are in the app's folder, which a cell can neither read nor write.
+        let app = canonical(core.files.app_dir());
+        assert!(!policy
+            .writable
+            .iter()
+            .any(|w| app.starts_with(w) || w.starts_with(&app)));
+        assert!(!policy
+            .readable
+            .iter()
+            .any(|r| app.starts_with(r) || r.starts_with(&app)));
+        assert!(policy.protected.contains(&root.join("projectspec.json")));
+        assert!(!root.join("runs").exists() && !root.join("registry").exists());
     }
 }

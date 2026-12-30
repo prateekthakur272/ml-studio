@@ -2,19 +2,121 @@ syntax = "proto3";
 
 package mlstudio.runtime.v1;
 
-// Long-running work with progress and cancellation.
+// Long-running work with progress and cancellation. Every kind of task has a message of its own, so what a task takes
+// and what it reports are in this file, not in either side's code. Fields marked `optional` have a default the
+// runtime applies when they are left out; the others are plain values, where an empty string means "not given".
 service TaskService {
   rpc StartTask(StartTaskRequest) returns (StartTaskResponse);
   rpc CancelTask(CancelTaskRequest) returns (CancelTaskResponse);
   rpc StreamTaskEvents(StreamTaskEventsRequest) returns (stream TaskEvent);
+  // What a task would import on the project's own Python, so the caller can make sure it is installed before starting
+  // it. The runtime is the one that knows; callers keep no list of their own.
+  rpc GetTaskRequirements(TaskRequirementsRequest) returns (TaskRequirementsResponse);
+}
+
+// Which task, and what it is asked to do.
+message TaskSpec {
+  oneof task {
+    SelfTest self_test = 1;
+    TrainClassifier train = 2;
+    EvaluateModel evaluate = 3;
+    ConvertModel convert_model = 4;
+    ConvertWeights convert_weights = 5;
+    LoadModel load_model = 6;
+  }
+}
+
+// Steps of waiting that report progress: shows that tasks start, report and stop.
+message SelfTest {
+  optional int32 steps = 1;           // 1 to 1000, default 20
+  optional double step_seconds = 2;   // 0 to 5, default 0.2
+}
+
+// Trains an image classifier on the project's Python. Paths are absolute.
+message TrainClassifier {
+  string project = 1;
+  string dataset = 2;
+  // The dataset's options as the dataset service takes them (split, seed, ...), a JSON object as text.
+  string dataset_options = 3;
+  string run_dir = 4;
+  string output_dir = 5;
+  // The project's Python, chosen and passed by the app.
+  string python = 6;
+  // Weights to start from (fine-tuning); empty to start from scratch.
+  string weights = 7;
+  string name = 8;
+  optional string model = 9;       // an architecture the runtime builds, default resnet18
+  optional string optimizer = 10;  // adamw, sgd, ...
+  optional string device = 11;     // auto, cpu, cuda, mps
+  optional int32 epochs = 12;
+  optional int32 batch_size = 13;
+  optional int32 image_size = 14;
+  optional double lr = 15;
+  optional double weight_decay = 16;
+  optional int32 seed = 17;
+  optional bool resume = 18;
+  optional Augmentation augment = 19;
+}
+
+message Augmentation {
+  optional bool flip = 1;
+  optional bool color = 2;
+  optional int32 shift = 3;  // pixels
+}
+
+// Scores a model on a dataset and writes the result as JSON at `output`.
+message EvaluateModel {
+  string project = 1;
+  string python = 2;
+  string model = 3;
+  string dataset = 4;
+  string dataset_options = 5;
+  string output = 6;
+  // Which part of the dataset (train, val, test); empty for all of it.
+  string split = 7;
+  // Dataset class per model class, in order; a missing entry (-1) is a model class the dataset does not have.
+  repeated int32 mapping = 8;
+  optional double confidence = 9;  // 0 to 1, default 0.25
+  optional double overlap = 10;    // 0 to 1, default 0.45
+}
+
+// Runs a whole PyTorch model's own code (in a sandbox) to make an ONNX file. The caller must have the person's consent.
+message ConvertModel {
+  string project = 1;
+  string python = 2;
+  string source = 3;
+  string output_dir = 4;
+  bool allow_code_execution = 5;
+  repeated int32 input_shape = 6;
+}
+
+// Makes a runnable ONNX model from a file of weights (tensors only; nothing in the file runs).
+message ConvertWeights {
+  string project = 1;
+  string python = 2;
+  string source = 3;
+  string output_dir = 4;
+  // An architecture the runtime knows, or empty / "auto" for the first the weights fit exactly.
+  string architecture = 5;
+  optional int32 classes = 6;
+  repeated string class_names = 7;
+  optional int32 image_size = 8;  // 16 to 4096, default 224
+}
+
+// Loads a pickled or PyTorch file in a sandbox and saves its tensors as SafeTensors. Needs the person's consent.
+message LoadModel {
+  string project = 1;
+  string python = 2;
+  string source = 3;
+  string output_dir = 4;
+  bool allow_code_execution = 5;
 }
 
 message StartTaskRequest {
   string request_id = 1;
   // Chosen by the client so it can be persisted before the call.
   string task_id = 2;
-  string task_type = 3;
-  bytes configuration_json = 4;
+  TaskSpec spec = 3;
 }
 
 message StartTaskResponse {
@@ -36,10 +138,72 @@ message StreamTaskEventsRequest {
   string task_id = 1;
 }
 
+enum TaskState {
+  TASK_STATE_UNSPECIFIED = 0;
+  TASK_STATE_RUNNING = 1;
+  TASK_STATE_CANCELLING = 2;
+  // The last three end the task: nothing follows them.
+  TASK_STATE_COMPLETED = 3;
+  TASK_STATE_FAILED = 4;
+  TASK_STATE_CANCELLED = 5;
+}
+
 message TaskEvent {
   string task_id = 1;
-  // "status" or "progress".
-  string event_type = 2;
-  int64 timestamp_unix_ms = 3;
-  bytes payload_json = 4;
+  int64 timestamp_unix_ms = 2;
+  oneof event {
+    StateChange state = 3;
+    Progress progress = 4;
+    LogLine log = 5;
+    EpochMetrics metrics = 6;
+  }
+}
+
+message StateChange {
+  TaskState state = 1;
+  // With COMPLETED: the file the task made (absolute path), if it made one.
+  string output = 2;
+  // With FAILED: what went wrong, for the person.
+  string error = 3;
+  oneof result {
+    TrainResult train = 10;
+  }
+}
+
+message Progress {
+  double value = 1;  // 0 to 1
+}
+
+message LogLine {
+  string text = 1;
+}
+
+// One finished epoch of a training.
+message EpochMetrics {
+  int32 epoch = 1;
+  int32 epochs = 2;
+  double train_loss = 3;
+  double train_acc = 4;
+  double val_loss = 5;
+  double val_acc = 6;
+  double lr = 7;
+  double seconds = 8;
+}
+
+message TrainResult {
+  int32 best_epoch = 1;
+  double best_val_acc = 2;
+  string device = 3;
+  repeated string classes = 4;
+  // The dataset had no usable split, so the whole of it was used for both parts.
+  bool split_fallback = 5;
+}
+
+message TaskRequirementsRequest {
+  TaskSpec spec = 1;
+}
+
+message TaskRequirementsResponse {
+  // Package names as PyPI spells them (`pillow`, not `PIL`).
+  repeated string packages = 1;
 }

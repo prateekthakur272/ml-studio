@@ -10,7 +10,7 @@ Rust core (`phase-10.md`). No proxy or binder process exists.
 | `ipc.md` | React↔Rust commands and events, Rust↔Python protocol, large data |
 | `process-supervisor.md` | registry, states, spawning, trees, buffering, recovery |
 | `python-runtime.md` | interpreter discovery, uv/Conda/venv, worker protocol, project isolation |
-| `storage.md` | SQLite schema, filesystem layout, DuckDB/Parquet, MLflow |
+| `storage.md` | what the app keeps (project paths, settings), what each project folder keeps, sealed approvals, older data |
 | `security.md` | trust model, validation, secrets, plugin permissions, sandboxing |
 | `milestones.md` | phases with acceptance checks, migration map from the old code, risks |
 | `phase-*.md` | what each phase built, verified and left out; `phase-10.md` is the shared host (`studio-host`, `studio-bridge`) and the Flutter app on it |

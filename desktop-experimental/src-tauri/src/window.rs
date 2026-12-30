@@ -28,12 +28,6 @@ pub async fn open_project_window(
 ) -> Result<Project, AppError> {
     let state = app.state();
     let project = state.core.projects.touch(&id).await?;
-    studio_host::layout::migrate_project(
-        &state.core,
-        &project.id,
-        std::path::Path::new(&project.root_path),
-    )
-    .await;
     let label = format!("project-{id}");
     if let Some(window) = handle.get_webview_window(&label) {
         window.set_focus().map_err(|e| {

@@ -1,4 +1,4 @@
-//! The project's `mlstudio.yaml`: what the app takes from it (the pinned interpreter, the sandbox, dataset
+//! The project's `projectspec.json`: what the app takes from it (the pinned interpreter, the sandbox, dataset
 //! names) and how it tells the person when the file cannot be used. A broken manifest stops what depends on it
 //! with the line of the mistake; it is never replaced by defaults, because a defaulted sandbox would be a
 //! different sandbox than the one the file says.
@@ -28,6 +28,29 @@ fn describe(e: &ParseError) -> AppError {
 /// The manifest of the project at `root`: `None` when there is none, an error when it cannot be used.
 pub(crate) fn load(root: &Path) -> Reply<Option<Manifest>> {
     projectfile::load(root).map_err(|e| describe(&e))
+}
+
+/// What the project asks the app to allow: its specification's requests, and the places outside the project that its
+/// mounts name. An error when either file cannot be used.
+pub(crate) fn grants_at(root: &Path) -> Reply<(Option<Manifest>, Grants)> {
+    let manifest = load(root)?;
+    let mounts = projectfile::mounts::load(root)
+        .map_err(|e| AppError::new(ErrorCode::InvalidRequest, e.to_string()))?;
+    let grants = projectfile::grants_of(manifest.as_ref(), &mounts);
+    Ok((manifest, grants))
+}
+
+/// After the person changed the mounts themselves (mounted or unmounted one): what is asked now is approved, as what
+/// was asked before was. Only called when the old request was approved or empty.
+pub(crate) async fn keep_approved(core: &Core, project_id: &str, root: &Path) -> Reply<()> {
+    let (_, grants) = grants_at(root)?;
+    if grants.is_empty() {
+        core.manifest_trust.revoke(project_id).await
+    } else {
+        core.manifest_trust
+            .trust(project_id, &grants.fingerprint())
+            .await
+    }
 }
 
 /// The interpreter the manifest pins (`python.interpreter`), as a full path.
@@ -69,23 +92,26 @@ pub(crate) fn describe_grants(grants: &Grants) -> String {
             grants.datasets.join(", ")
         ));
     }
+    if !grants.directories.is_empty() {
+        parts.push(format!(
+            "read the sample folders at {}",
+            grants.directories.join(", ")
+        ));
+    }
     parts.join("; ")
 }
 
 /// The manifest, but only when what it asks for is approved for this project. A manifest that asks for nothing
 /// is always usable; one that asks for something needs the person's approval of exactly that.
 pub(crate) async fn gate(core: &Core, project_id: &str, root: &Path) -> Reply<Option<Manifest>> {
-    let Some(manifest) = load(root)? else {
-        return Ok(None);
-    };
-    let grants = manifest.grants();
+    let (manifest, grants) = grants_at(root)?;
     if grants.is_empty()
         || core
             .manifest_trust
             .is_trusted(project_id, &grants.fingerprint())
             .await?
     {
-        Ok(Some(manifest))
+        Ok(manifest)
     } else {
         Err(untrusted(&grants))
     }
@@ -122,33 +148,6 @@ pub(crate) async fn refuse_if_pinned(state: &AppState, project_id: &str) -> Repl
     Ok(())
 }
 
-/// The sandbox for notebook kernels as the service takes it, from the manifest's `sandbox` section. The default
-/// is no network, and the project folder is the only place a kernel can write. (An older
-/// `.mlstudio/sandbox.json` is no longer read: it was a second way for a project to open the network, with no
-/// approval step.)
-pub(crate) fn sandbox_json(manifest: Option<&Manifest>, root: &Path) -> String {
-    let section = manifest.and_then(|m| m.sandbox.as_ref());
-    let network = section.is_some_and(|s| s.network);
-    let readable: Vec<String> = section
-        .map(|s| {
-            s.readable
-                .iter()
-                .map(|p| projectfile::resolve(root, p).display().to_string())
-                .collect()
-        })
-        .unwrap_or_default();
-    serde_json::json!({ "network": network, "readable": readable, "writable": [root.display().to_string()] })
-        .to_string()
-}
-
-/// The sandbox of the project at `root`: refused when its manifest asks for something not yet approved.
-pub(crate) async fn sandbox_for(core: &Core, project_id: &str, root: &Path) -> Reply<String> {
-    Ok(sandbox_json(
-        gate(core, project_id, root).await?.as_ref(),
-        root,
-    ))
-}
-
 /// Approves exactly the requests whose fingerprint the person saw. If the file changed since they looked, nothing
 /// is approved and they are told to look again.
 pub(crate) async fn approve(
@@ -157,15 +156,9 @@ pub(crate) async fn approve(
     root: &Path,
     fingerprint: &str,
 ) -> Reply<()> {
-    let Some(manifest) = load(root)? else {
-        return Err(AppError::invalid(format!(
-            "There is no {} to approve.",
-            projectfile::FILE
-        )));
-    };
-    let grants = manifest.grants();
+    let (_, grants) = grants_at(root)?;
     if grants.is_empty() {
-        return Err(AppError::invalid("This manifest asks for no permissions."));
+        return Err(AppError::invalid("This project asks for no permissions."));
     }
     if grants.fingerprint() != fingerprint {
         return Err(AppError::new(
@@ -196,7 +189,7 @@ pub struct ManifestStatus {
     pub needs_approval: bool,
 }
 
-/// What `mlstudio.yaml` says now (read again every time, so a hand edit shows at once).
+/// What `projectspec.json` says now (read again every time, so a hand edit shows at once).
 pub async fn project_manifest(app: &App, project_id: String) -> Reply<ManifestStatus> {
     let state = app.state();
     let project = state.core.projects.get(&project_id).await?;
@@ -210,13 +203,17 @@ pub async fn project_manifest(app: &App, project_id: String) -> Reply<ManifestSt
         fingerprint: None,
         needs_approval: false,
     };
+    let mounts = match projectfile::mounts::load(root) {
+        Ok(mounts) => mounts,
+        Err(problem) => return Ok(plain(projectfile::load(root).ok().flatten(), Some(problem))),
+    };
     Ok(match projectfile::load(root) {
         Err(problem) => plain(None, Some(problem)),
-        Ok(None) => plain(None, None),
-        Ok(Some(manifest)) => {
-            let grants = manifest.grants();
+        Ok(None) if mounts == projectfile::mounts::Mounts::default() => plain(None, None),
+        Ok(found) => {
+            let grants = projectfile::grants_of(found.as_ref(), &mounts);
             if grants.is_empty() {
-                plain(Some(manifest), None)
+                plain(found, None)
             } else {
                 let fingerprint = grants.fingerprint();
                 let trusted = state
@@ -226,7 +223,7 @@ pub async fn project_manifest(app: &App, project_id: String) -> Reply<ManifestSt
                     .await?;
                 ManifestStatus {
                     file,
-                    manifest: Some(manifest),
+                    manifest: found,
                     problem: None,
                     grants: Some(grants),
                     fingerprint: Some(fingerprint),
@@ -276,7 +273,7 @@ mod tests {
     ) {
         let dir = tempfile::tempdir().unwrap();
         assert_eq!(pinned_interpreter(dir.path()).unwrap(), None);
-        write(dir.path(), "version: 1\nname: x\n");
+        write(dir.path(), "{\"version\": 1, \"name\": \"x\"}");
         assert_eq!(
             pinned_interpreter(dir.path()).unwrap(),
             None,
@@ -284,7 +281,7 @@ mod tests {
         );
         write(
             dir.path(),
-            "version: 1\nname: x\npython:\n  interpreter: .venv/bin/python\n",
+            "{\"version\": 1, \"name\": \"x\", \"python\": {\"interpreter\": \".venv/bin/python\"}}",
         );
         let pinned = pinned_interpreter(dir.path()).unwrap().unwrap();
         assert_eq!(
@@ -294,17 +291,44 @@ mod tests {
         assert_eq!(pinned.kind, "custom");
         write(
             dir.path(),
-            "version: 1\nname: x\npython:\n  interpreter: /opt/py/bin/python\n",
+            "{\"version\": 1, \"name\": \"x\", \"python\": {\"interpreter\": \"/opt/py/bin/python\"}}",
         );
         assert_eq!(
             pinned_interpreter(dir.path()).unwrap().unwrap().path,
             "/opt/py/bin/python"
         );
-        write(dir.path(), "version: 1\nname: x\npython: {interp: a}\n");
+        write(
+            dir.path(),
+            "{\"version\": 1, \"name\": \"x\", \"python\": {\"interp\": \"a\"}}",
+        );
         assert!(pinned_interpreter(dir.path())
             .unwrap_err()
             .message
             .contains("interp"));
+    }
+
+    /// What the manifest gives a kernel (network and readable folders, as JSON), once its requests are approved: the gate
+    /// these tests are about.
+    fn sandbox_json(manifest: Option<&Manifest>, root: &Path) -> String {
+        let section = manifest.and_then(|m| m.sandbox.as_ref());
+        let network = section.is_some_and(|s| s.network);
+        let readable: Vec<String> = section
+            .map(|s| {
+                s.readable
+                    .iter()
+                    .map(|p| projectfile::resolve(root, p).display().to_string())
+                    .collect()
+            })
+            .unwrap_or_default();
+        serde_json::json!({ "network": network, "readable": readable, "writable": [root.display().to_string()] })
+            .to_string()
+    }
+
+    async fn sandbox_for(core: &Core, project_id: &str, root: &Path) -> Reply<String> {
+        Ok(sandbox_json(
+            gate(core, project_id, root).await?.as_ref(),
+            root,
+        ))
     }
 
     async fn setup() -> (Core, String, tempfile::TempDir) {
@@ -319,7 +343,7 @@ mod tests {
     }
 
     const ASKS: &str =
-        "version: 1\nname: x\nsandbox:\n  network: true\n  readable: [data, /opt/shared]\n";
+        "{\"version\": 1, \"name\": \"x\", \"sandbox\": {\"network\": true, \"readable\": [\"data\", \"/opt/shared\"]}}";
 
     #[tokio::test]
     async fn without_a_manifest_or_asking_for_nothing_the_sandbox_is_closed_and_needs_no_approval()
@@ -327,8 +351,8 @@ mod tests {
         let (core, pid, dir) = setup().await;
         for text in [
             None,
-            Some("version: 1\nname: x\n"),
-            Some("version: 1\nname: x\nsandbox:\n  network: false\ndatasets:\n  d: data\n"),
+            Some("{\"version\": 1, \"name\": \"x\"}"),
+            Some("{\"version\": 1, \"name\": \"x\", \"sandbox\": {\"network\": false}}"),
         ] {
             if let Some(t) = text {
                 write(dir.path(), t);
@@ -370,12 +394,12 @@ mod tests {
         write(dir.path(), ASKS);
         let fp = load(dir.path()).unwrap().unwrap().grants().fingerprint();
         approve(&core, &pid, dir.path(), &fp).await.unwrap();
-        write(dir.path(), "version: 1\nname: x\nsandbox:\n  network: true\n  readable: [data, /opt/shared, /home/me/.ssh]\n");
+        write(dir.path(), "{\"version\": 1, \"name\": \"x\", \"sandbox\": {\"network\": true, \"readable\": [\"data\", \"/opt/shared\", \"/home/me/.ssh\"]}}");
         assert_eq!(
             sandbox_for(&core, &pid, dir.path()).await.unwrap_err().code,
             ErrorCode::Untrusted
         );
-        write(dir.path(), "# edited\nversion: 1\nname: renamed\ndatasets:\n  d: data\nsandbox:\n  readable: [/opt/shared, data]\n  network: true\n");
+        write(dir.path(), "{\"version\": 1, \"name\": \"renamed\", \"sandbox\": {\"readable\": [\"/opt/shared\", \"data\"], \"network\": true}}");
         assert!(
             sandbox_for(&core, &pid, dir.path()).await.is_ok(),
             "only things that ask for nothing changed"
@@ -389,7 +413,7 @@ mod tests {
         let shown = load(dir.path()).unwrap().unwrap().grants().fingerprint();
         write(
             dir.path(),
-            "version: 1\nname: x\nsandbox:\n  network: true\n  readable: [/etc]\n",
+            "{\"version\": 1, \"name\": \"x\", \"sandbox\": {\"network\": true, \"readable\": [\"/etc\"]}}",
         );
         assert_eq!(
             approve(&core, &pid, dir.path(), &shown)
@@ -402,7 +426,7 @@ mod tests {
             sandbox_for(&core, &pid, dir.path()).await.unwrap_err().code,
             ErrorCode::Untrusted
         );
-        write(dir.path(), "version: 1\nname: x\n");
+        write(dir.path(), "{\"version\": 1, \"name\": \"x\"}");
         assert!(approve(&core, &pid, dir.path(), &shown)
             .await
             .unwrap_err()
@@ -413,7 +437,7 @@ mod tests {
             .await
             .unwrap_err()
             .message
-            .contains("no mlstudio.yaml"));
+            .contains("no permissions"));
     }
 
     #[tokio::test]
@@ -421,7 +445,7 @@ mod tests {
         let (core, pid, dir) = setup().await;
         write(
             dir.path(),
-            "version: 1\nname: x\npython:\n  interpreter: bin/start.sh\n",
+            "{\"version\": 1, \"name\": \"x\", \"python\": {\"interpreter\": \"bin/start.sh\"}}",
         );
         let e = gate(&core, &pid, dir.path()).await.unwrap_err();
         assert_eq!(e.code, ErrorCode::Untrusted);
@@ -442,33 +466,17 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn an_older_sandbox_json_no_longer_opens_anything() {
-        let (core, pid, dir) = setup().await;
-        std::fs::create_dir_all(dir.path().join(".mlstudio")).unwrap();
-        std::fs::write(
-            dir.path().join(".mlstudio/sandbox.json"),
-            r#"{"network": true, "readable": ["/opt/a"]}"#,
-        )
-        .unwrap();
-        let v = parsed(&sandbox_for(&core, &pid, dir.path()).await.unwrap());
-        assert_eq!(
-            (v["network"].clone(), v["readable"].clone()),
-            (serde_json::json!(false), serde_json::json!([]))
-        );
-    }
-
-    #[tokio::test]
     async fn a_broken_manifest_stops_the_sandbox_with_its_line_instead_of_a_default() {
         let (core, pid, dir) = setup().await;
         write(
             dir.path(),
-            "version: 1\nname: x\nsandbox:\n  netwrok: true\n",
+            "{\n  \"version\": 1,\n  \"name\": \"x\",\n  \"sandbox\": {\n    \"netwrok\": true\n  }\n}",
         );
         let e = sandbox_for(&core, &pid, dir.path()).await.unwrap_err();
         assert_eq!(e.code, ErrorCode::InvalidRequest);
         assert!(
-            e.message.contains("mlstudio.yaml")
-                && e.message.contains("line 4")
+            e.message.contains("projectspec.json")
+                && e.message.contains("line 5")
                 && e.message.contains("netwrok"),
             "{}",
             e.message

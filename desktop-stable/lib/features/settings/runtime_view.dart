@@ -650,10 +650,10 @@ class _StorageCard extends StatelessWidget {
       title: 'Storage',
       children: [
         T(
-          'A project keeps its own models, datasets and evaluation runs in its '
-          'folder, under .mlstudio, so the folder can be moved or opened on '
-          'another computer. The app itself only remembers which projects it '
-          'has opened, plus these settings and its log.',
+          'A project is its folder: its models, dataset mounts, runs and '
+          'registry are files in it, and nothing hidden is added. The app '
+          'keeps which projects it has opened, what you approved for each, '
+          'its layout choices, these settings and its log.',
           size: 12,
           color: p.muted,
           maxLines: 5,

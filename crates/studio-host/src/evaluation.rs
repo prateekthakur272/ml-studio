@@ -365,7 +365,6 @@ mod tests {
                         kind,
                         name: id,
                         config: &json!({}),
-                        run_dir: "/r",
                         resumed_from: None,
                     })
                     .await
@@ -476,6 +475,12 @@ mod tests {
             .await
             .unwrap();
         let root = std::path::PathBuf::from(&project.root_path);
+        // Evaluation runs on the project's own environment: point it at the one that has the libraries.
+        std::os::unix::fs::symlink(
+            python.parent().unwrap().parent().unwrap(),
+            root.join(".venv"),
+        )
+        .unwrap();
         crate::mounts::mount_with(
             &core,
             &project.id,
@@ -492,9 +497,15 @@ mod tests {
         let mut spec =
             workers::WorkerSpec::new(workers::Role::Tasks, &project.id, &root, &python, &runtime);
         spec.sandbox = Some(
-            crate::access::policy_for(&core, &project.id, &root, workers::Role::Tasks, None)
-                .await
-                .unwrap(),
+            crate::access::policy_for(
+                &core,
+                &project.id,
+                &root,
+                workers::Role::Tasks,
+                Some(&root.join(".venv/bin/python")),
+            )
+            .await
+            .unwrap(),
         );
         let named =
             json!({"model": root.join("m.onnx").display().to_string(), "dataset": "colours"});
@@ -511,7 +522,6 @@ mod tests {
                 kind: "evaluate",
                 name: "e",
                 config: &chosen,
-                run_dir: run_dir.to_str().unwrap(),
                 resumed_from: None,
             })
             .await

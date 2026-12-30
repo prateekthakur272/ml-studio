@@ -26,6 +26,7 @@ class TensorBrowser extends StatefulWidget {
     required this.controller,
     this.onOpenPlayground,
     this.playgroundReason,
+    this.onMakeRunnable,
   });
 
   final TensorBrowserController controller;
@@ -33,6 +34,9 @@ class TensorBrowser extends StatefulWidget {
 
   /// Why the model cannot be run; the button is then disabled.
   final String? playgroundReason;
+
+  /// Turns these weights into a runnable ONNX model; the button is hidden when null.
+  final VoidCallback? onMakeRunnable;
 
   @override
   State<TensorBrowser> createState() => _TensorBrowserState();
@@ -198,6 +202,15 @@ class _TensorBrowserState extends State<TensorBrowser> {
                     height: 28,
                     outlined: true,
                     onClick: widget.onOpenPlayground,
+                  ),
+                if (widget.onMakeRunnable != null)
+                  Btn(
+                    key: const ValueKey('browser-make-runnable'),
+                    label: 'Make runnable (ONNX)…',
+                    icon: Icons.transform_rounded,
+                    height: 28,
+                    outlined: true,
+                    onClick: widget.onMakeRunnable,
                   ),
               ],
             ),

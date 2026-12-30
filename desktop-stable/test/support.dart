@@ -11,7 +11,7 @@ import 'package:ml_studio_desktop/features/updates/update_controller.dart';
 import 'dart:async';
 
 import 'package:ml_studio_desktop/core/log.dart';
-import 'package:ml_studio_desktop/core/persistence/sqlite_repositories.dart';
+import 'package:ml_studio_desktop/core/persistence/file_repositories.dart';
 import 'package:ml_studio_domain/ml_studio_domain.dart';
 import 'package:path/path.dart' as p;
 
@@ -47,7 +47,7 @@ class MemoryProjects implements ProjectRepository {
     }
     final resolvedPath = p.join(
       rootPath,
-      SqliteProjectRepository.sanitizeSubfolderName(name),
+      HostProjectRepository.sanitizeSubfolderName(name),
     );
     final now = DateTime.utc(2026);
     final project = Project(

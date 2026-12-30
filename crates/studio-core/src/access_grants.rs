@@ -1,10 +1,11 @@
-//! What a project may read outside its own folder, as allowed by the person (see migration 0009).
+//! What a project may read outside its own folder, as allowed by the person (in the app's folder, `approvals/<project id>.json`).
 
 use serde::Serialize;
 use ts_rs::TS;
 
 use crate::error::{AppError, Result};
-use crate::storage::{now, Db};
+use crate::files::now;
+use crate::project_files::{ProjectFiles, Sealed};
 
 #[derive(Debug, Clone, Serialize, TS, PartialEq, Eq)]
 #[serde(rename_all = "camelCase")]
@@ -17,12 +18,12 @@ pub struct AccessGrant {
 
 #[derive(Clone)]
 pub struct AccessGrants {
-    db: Db,
+    files: ProjectFiles,
 }
 
 impl AccessGrants {
-    pub fn new(db: Db) -> Self {
-        Self { db }
+    pub fn new(files: ProjectFiles) -> Self {
+        Self { files }
     }
 
     /// Allows the project to read `path` (a full path, already resolved by the caller; a folder includes what is
@@ -34,42 +35,46 @@ impl AccessGrants {
         {
             return Err(AppError::invalid("A permission is given for a full path."));
         }
-        let saved = sqlx::query(
-            "INSERT INTO access_grants (project_id, path, granted_at) VALUES (?, ?, ?) ON CONFLICT(project_id, path) DO NOTHING",
-        )
-        .bind(project_id)
-        .bind(path)
-        .bind(now())
-        .execute(&self.db.pool)
-        .await;
-        match saved {
-            Ok(_) => Ok(()),
-            Err(sqlx::Error::Database(e)) if e.is_foreign_key_violation() => {
-                Err(AppError::not_found("That project is not in the list."))
-            }
-            Err(e) => Err(e.into()),
-        }
+        let mac = self.files.seal().mac(&["grant", project_id, path]);
+        self.files
+            .edit_approvals(project_id, |a| {
+                match a.grants.iter_mut().find(|g| g.key == path) {
+                    Some(existing) => existing.mac = mac,
+                    None => a.grants.push(Sealed {
+                        key: path.to_string(),
+                        value: String::new(),
+                        at: now(),
+                        mac,
+                    }),
+                }
+            })
+            .await
     }
 
     /// Oldest first.
     pub async fn list(&self, project_id: &str) -> Result<Vec<AccessGrant>> {
-        let rows: Vec<(String, i64)> =
-            sqlx::query_as("SELECT path, granted_at FROM access_grants WHERE project_id = ? ORDER BY granted_at, path")
-                .bind(project_id)
-                .fetch_all(&self.db.pool)
-                .await?;
-        Ok(rows
+        let approvals = self.files.approvals(project_id).await?;
+        let mut grants: Vec<AccessGrant> = approvals
+            .grants
             .into_iter()
-            .map(|(path, granted_at)| AccessGrant { path, granted_at })
-            .collect())
+            // Only what this machine's seal is on: a record that came with the folder grants nothing.
+            .filter(|g| {
+                self.files
+                    .seal()
+                    .verify(&["grant", project_id, &g.key], &g.mac)
+            })
+            .map(|g| AccessGrant {
+                path: g.key,
+                granted_at: g.at,
+            })
+            .collect();
+        grants.sort_by(|a, b| a.granted_at.cmp(&b.granted_at).then(a.path.cmp(&b.path)));
+        Ok(grants)
     }
 
     pub async fn remove(&self, project_id: &str, path: &str) -> Result<()> {
-        sqlx::query("DELETE FROM access_grants WHERE project_id = ? AND path = ?")
-            .bind(project_id)
-            .bind(path)
-            .execute(&self.db.pool)
-            .await?;
-        Ok(())
+        self.files
+            .edit_approvals(project_id, |a| a.grants.retain(|g| g.key != path))
+            .await
     }
 }

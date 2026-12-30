@@ -14,14 +14,20 @@ import '../models/model_list.dart' show formatBytes;
 import '../datasets/datasets_controller.dart';
 import '../evaluations/evaluation_list.dart' show headline;
 import '../evaluations/evaluations_controller.dart';
+import '../../app/app_services.dart';
 import '../../components/context_menu.dart';
+import '../packages/packages_controller.dart' show packagesTabPrefix;
+import '../presets/presets_controller.dart';
+import '../workflows/workflow_models.dart' show workflowTabPrefix;
+import 'project_editor.dart' show projectEditorTab;
+import '../workflows/workflows_controller.dart';
 import '../training/training_controller.dart';
 import 'explorer_target.dart';
 import '../models/models_controller.dart';
 
-enum _ExplorerViewMode { project, files }
-
-/// Left side pane supporting Android Studio-style Project and Files tree views.
+/// The project's side pane: its real folders (`artifacts/`, `notebooks/`, `workflows/`), each holding tiles that open a panel of
+/// the app instead of a raw file; files that make up one thing are one tile. The Python environment is one tile, and the
+/// project's own settings and environment files are not shown. Everything else in the project folder is listed as it is.
 class ProjectExplorer extends StatefulWidget {
   const ProjectExplorer({
     super.key,
@@ -33,6 +39,14 @@ class ProjectExplorer extends StatefulWidget {
     required this.onOpenModel,
     required this.onOpenFile,
     required this.onImportModel,
+    this.onOpenEnvironment,
+    this.onOpenProject,
+    this.workflows,
+    this.onOpenWorkflow,
+    this.onNewWorkflow,
+    this.presets,
+    this.onOpenPreset,
+    this.onNewPreset,
     this.datasets,
     this.evaluations,
     this.training,
@@ -57,6 +71,22 @@ class ProjectExplorer extends StatefulWidget {
   /// Opens a read-only view of a file that is not an imported model.
   final ValueChanged<String> onOpenFile;
   final VoidCallback? onImportModel;
+
+  /// Opens the Environment tab: the project's Python and its packages.
+  final VoidCallback? onOpenEnvironment;
+
+  /// Opens the project editor: the project row itself, as in a build system's navigator.
+  final VoidCallback? onOpenProject;
+
+  /// The project's workflows: a tile each, opening a panel; without this the folder is read as files.
+  final WorkflowsController? workflows;
+  final ValueChanged<String>? onOpenWorkflow;
+  final VoidCallback? onNewWorkflow;
+
+  /// The project's presets: a tile each, opening a panel; without this they are read as files.
+  final PresetsController? presets;
+  final ValueChanged<Preset>? onOpenPreset;
+  final VoidCallback? onNewPreset;
 
   /// Datasets and evaluation runs, shown beside the models when given.
   final DatasetsController? datasets;
@@ -87,10 +117,14 @@ class _ProjectExplorerState extends State<ProjectExplorer> {
   final Set<String> _expandedDirs = {};
   final Map<String, List<_FsNode>> _dirCache = {};
 
-  _ExplorerViewMode _viewMode = _ExplorerViewMode.project;
   String _filter = '';
   bool _projectExpanded = true;
+  bool _artifactsExpanded = true;
   bool _modelsExpanded = true;
+  bool _weightsExpanded = true;
+  bool _workflowsExpanded = true;
+  bool _presetsExpanded = true;
+  bool _allRunsExpanded = true;
   bool _datasetsExpanded = true;
   bool _runsExpanded = true;
   bool _trainingExpanded = true;
@@ -124,25 +158,15 @@ class _ProjectExplorerState extends State<ProjectExplorer> {
       _filter.isEmpty || label.toLowerCase().contains(_filter);
 
   void _toggleAll() {
-    if (_viewMode == _ExplorerViewMode.files) {
-      setState(() {
-        if (_expandedDirs.contains(widget.project.rootPath)) {
-          _expandedDirs.clear();
-        } else {
-          _expandedDirs.add(widget.project.rootPath);
-        }
-      });
-      return;
-    }
     final expand = !_projectExpanded;
     setState(() {
       _projectExpanded = expand;
+      _artifactsExpanded = expand;
       _modelsExpanded = expand;
+      _weightsExpanded = expand;
+      _workflowsExpanded = expand;
+      _allRunsExpanded = expand;
     });
-  }
-
-  void _refreshFiles() {
-    setState(() => _dirCache.clear());
   }
 
   List<_FsNode> _readDir(String path) {
@@ -202,6 +226,8 @@ class _ProjectExplorerState extends State<ProjectExplorer> {
       ?widget.datasets,
       ?widget.evaluations,
       ?widget.training,
+      ?widget.workflows,
+      ?widget.presets,
     ]),
     builder: (context, child) =>
         _MenuScope(menuFor: widget.menuFor, child: _build(context, child)),
@@ -211,14 +237,8 @@ class _ProjectExplorerState extends State<ProjectExplorer> {
     final pal = context.pal;
     final allModels =
         widget.models.modelsOf(widget.project.id) ?? const <ModelEntry>[];
-    final entries = [
-      for (final entry in allModels)
-        if (_matches(entry.$1.displayName)) entry,
-    ];
     final importing = widget.models.importing.contains(widget.project.id);
-    final rootExpanded = _viewMode == _ExplorerViewMode.files
-        ? _expandedDirs.contains(widget.project.rootPath)
-        : _projectExpanded;
+    final rootExpanded = _projectExpanded;
 
     return Container(
       color: pal.sidebar,
@@ -233,33 +253,22 @@ class _ProjectExplorerState extends State<ProjectExplorer> {
               padding: const EdgeInsets.symmetric(horizontal: 8),
               child: Row(
                 children: [
-                  _ExplorerViewMenu(
-                    mode: _viewMode,
-                    onSelected: (mode) => setState(() {
-                      _viewMode = mode;
-                      if (mode == _ExplorerViewMode.files) {
-                        _dirCache.clear();
-                        _expandedDirs.add(widget.project.rootPath);
-                      }
-                    }),
+                  Icon(Icons.dashboard_outlined, size: 13.5, color: pal.accent),
+                  const SizedBox(width: 6),
+                  T(
+                    'Project',
+                    size: 12,
+                    weight: FontWeight.w600,
+                    color: pal.text,
                   ),
                   const Spacer(),
-                  if (_viewMode == _ExplorerViewMode.files)
-                    IconBtn(
-                      icon: Icons.refresh_rounded,
-                      tooltip: 'Refresh files',
-                      size: 22,
-                      iconSize: 13.5,
-                      onClick: _refreshFiles,
-                    )
-                  else
-                    IconBtn(
-                      icon: Icons.add_rounded,
-                      tooltip: 'Import model',
-                      size: 22,
-                      iconSize: 14,
-                      onClick: widget.onImportModel,
-                    ),
+                  IconBtn(
+                    icon: Icons.add_rounded,
+                    tooltip: 'Import model',
+                    size: 22,
+                    iconSize: 14,
+                    onClick: widget.onImportModel,
+                  ),
                   const SizedBox(width: 2),
                   IconBtn(
                     icon: rootExpanded
@@ -301,9 +310,7 @@ class _ProjectExplorerState extends State<ProjectExplorer> {
                           setState(() => _filter = v.trim().toLowerCase()),
                       decoration: InputDecoration(
                         isDense: true,
-                        hintText: _viewMode == _ExplorerViewMode.files
-                            ? 'Filter files…'
-                            : 'Filter workspace…',
+                        hintText: 'Filter project…',
                         hintStyle: TextStyle(fontSize: 11.5, color: pal.muted),
                         border: InputBorder.none,
                         contentPadding: EdgeInsets.zero,
@@ -328,9 +335,7 @@ class _ProjectExplorerState extends State<ProjectExplorer> {
           Expanded(
             child: ListView(
               padding: const EdgeInsets.symmetric(vertical: 4),
-              children: _viewMode == _ExplorerViewMode.project
-                  ? _buildProjectTree(context, entries)
-                  : _buildFilesTree(context, allModels),
+              children: _buildProjectTree(context, allModels),
             ),
           ),
           DrawTopBorder(
@@ -355,17 +360,27 @@ class _ProjectExplorerState extends State<ProjectExplorer> {
 
   List<Widget> _buildProjectTree(
     BuildContext context,
-    List<ModelEntry> entries,
+    List<ModelEntry> allModels,
   ) {
     final pal = context.pal;
-    final showModelsFolder = _filter.isEmpty || entries.isNotEmpty;
+    final models = [
+      for (final e in allModels)
+        if (e.$1.artifactKind != 'weights_only' && _matches(e.$1.displayName))
+          e,
+    ];
+    final weights = [
+      for (final e in allModels)
+        if (e.$1.artifactKind == 'weights_only' && _matches(e.$1.displayName))
+          e,
+    ];
+    final services = AppServices.of(context);
     return [
       Tooltip(
         message: widget.project.rootPath,
         child: _TreeRow(
           depth: 0,
           target: const ProjectTarget(),
-          label: widget.project.name,
+          label: '${widget.project.name}/',
           icon: _projectExpanded
               ? Icons.folder_open_rounded
               : Icons.folder_rounded,
@@ -373,8 +388,14 @@ class _ProjectExplorerState extends State<ProjectExplorer> {
           bold: true,
           hasChildren: true,
           expanded: _projectExpanded,
-          active: false,
-          onTap: () => setState(() => _projectExpanded = !_projectExpanded),
+          active: widget.activeTab == projectEditorTab,
+          // Clicking the project opens its editor; the arrow folds the tree.
+          onTap:
+              widget.onOpenProject ??
+              () => setState(() => _projectExpanded = !_projectExpanded),
+          onToggle: widget.onOpenProject == null
+              ? null
+              : () => setState(() => _projectExpanded = !_projectExpanded),
         ),
       ),
       if (_projectExpanded) ...[
@@ -385,221 +406,494 @@ class _ProjectExplorerState extends State<ProjectExplorer> {
             label: 'Overview',
             icon: Icons.dashboard_outlined,
             active: widget.activeTab == widget.overviewTabId,
-            trailing: T('config', size: 10, color: pal.muted),
             onTap: widget.onOpenOverview,
           ),
-        if (showModelsFolder)
-          _TreeRow(
-            depth: 1,
-            target: const GroupTarget('models'),
-            label: 'models',
-            icon: _modelsExpanded
-                ? Icons.folder_open_rounded
-                : Icons.folder_rounded,
-            hasChildren: true,
-            expanded: _modelsExpanded,
-            active: false,
-            trailing: entries.isNotEmpty
-                ? CountBadge(count: entries.length)
-                : null,
-            onTap: () => setState(() => _modelsExpanded = !_modelsExpanded),
-          ),
-        if (showModelsFolder && _modelsExpanded) ...[
-          if (entries.isEmpty)
-            _TreeRow(
-              depth: 2,
-              label: _filter.isNotEmpty
-                  ? 'No matching models'
-                  : 'No models — Import…',
-              icon: _filter.isNotEmpty
-                  ? Icons.search_off_rounded
-                  : Icons.add_rounded,
-              muted: true,
-              active: false,
-              onTap: _filter.isNotEmpty ? null : widget.onImportModel,
-            )
-          else
-            for (final (artifact, model) in entries)
-              _TreeRow(
-                depth: 2,
-                target: ModelTarget(artifact),
-                label: artifact.displayName,
-                icon: artifact.availabilityStatus == 'missing'
-                    ? Icons.link_off_rounded
-                    : artifact.artifactKind == 'weights_only'
-                    ? Icons.data_array_rounded
-                    : Icons.account_tree_rounded,
-                iconColor: artifact.availabilityStatus == 'missing'
-                    ? pal.err
-                    : null,
-                active: widget.activeTab == 'model:${artifact.id}',
-                trailing: Row(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    if (model.warnings.isNotEmpty) ...[
-                      Icon(
-                        Icons.warning_amber_rounded,
-                        size: 12,
-                        color: pal.warn,
+        // The Python environment: its folder and files (`.venv`, `pyproject.toml`, `uv.lock`...) are one tile.
+        if (widget.onOpenEnvironment != null && _matches('environment'))
+          ListenableBuilder(
+            listenable: services.envActivity,
+            builder: (context, _) => _TreeRow(
+              depth: 1,
+              target: const EnvironmentTarget(),
+              label: 'Environment',
+              icon: Icons.inventory_2_outlined,
+              active:
+                  widget.activeTab == '$packagesTabPrefix${widget.project.id}',
+              trailing: services.envActivity.isBusy(widget.project.id)
+                  ? SizedBox(
+                      width: 11,
+                      height: 11,
+                      child: CircularProgressIndicator(
+                        strokeWidth: 1.5,
+                        color: pal.accent,
                       ),
-                      const SizedBox(width: 4),
-                    ],
-                    MonoText(
-                      artifact.artifactKind == 'weights_only'
-                          ? 'weights'
-                          : '${model.nodeCount}n',
-                      size: 10,
-                      color: pal.muted,
-                    ),
-                  ],
-                ),
-                onTap: artifact.availabilityStatus == 'missing'
-                    ? null
-                    : () => widget.onOpenModel(artifact),
+                    )
+                  : null,
+              onTap: widget.onOpenEnvironment,
+            ),
+          ),
+        ..._buildArtifacts(context, models, weights),
+        ..._buildDatasets(context),
+        ..._buildNotebooks(context),
+        ..._buildWorkflows(context),
+        ..._buildRuns(context),
+        ..._buildOthers(context),
+      ],
+    ];
+  }
+
+  /// `artifacts/` with the `models/` and `weights/` it holds: one tile per model or weights file, whatever files go with it.
+  List<Widget> _buildArtifacts(
+    BuildContext context,
+    List<ModelEntry> models,
+    List<ModelEntry> weights,
+  ) {
+    final pal = context.pal;
+    if (_filter.isNotEmpty && models.isEmpty && weights.isEmpty) {
+      return const [];
+    }
+    List<Widget> tiles(List<ModelEntry> entries) => [
+      for (final (artifact, model) in entries)
+        _TreeRow(
+          depth: 3,
+          target: ModelTarget(artifact),
+          label: artifact.displayName,
+          icon: artifact.availabilityStatus == 'missing'
+              ? Icons.link_off_rounded
+              : artifact.artifactKind == 'weights_only'
+              ? Icons.data_array_rounded
+              : Icons.account_tree_rounded,
+          iconColor: artifact.availabilityStatus == 'missing' ? pal.err : null,
+          active: widget.activeTab == 'model:${artifact.id}',
+          trailing: Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              if (model.warnings.isNotEmpty) ...[
+                Icon(Icons.warning_amber_rounded, size: 12, color: pal.warn),
+                const SizedBox(width: 4),
+              ],
+              MonoText(
+                artifact.artifactKind == 'weights_only'
+                    ? 'weights'
+                    : '${model.nodeCount}n',
+                size: 10,
+                color: pal.muted,
               ),
-        ],
+            ],
+          ),
+          onTap: artifact.availabilityStatus == 'missing'
+              ? null
+              : () => widget.onOpenModel(artifact),
+        ),
+    ];
+    return [
+      _TreeRow(
+        depth: 1,
+        target: const GroupTarget('artifacts'),
+        label: 'artifacts/',
+        icon: _artifactsExpanded
+            ? Icons.folder_open_rounded
+            : Icons.folder_rounded,
+        hasChildren: true,
+        expanded: _artifactsExpanded,
+        active: false,
+        onTap: () => setState(() => _artifactsExpanded = !_artifactsExpanded),
+      ),
+      if (_artifactsExpanded) ...[
         ..._group(
           context,
-          label: 'datasets',
-          icon: Icons.dataset_outlined,
-          expanded: _datasetsExpanded,
-          onToggle: () =>
-              setState(() => _datasetsExpanded = !_datasetsExpanded),
-          add: widget.onAddDataset,
-          addTooltip: 'Add dataset',
-          empty: 'No datasets — Add…',
-          rows: [
-            for (final d
-                in widget.datasets?.datasetsOf(widget.project.id) ??
-                    const <Dataset>[])
-              if (_matches(d.name))
-                _TreeRow(
-                  depth: 2,
-                  target: DatasetTarget(d),
-                  label: d.name,
-                  icon: Icons.table_chart_outlined,
-                  active: widget.activeTab == 'dataset:${d.id}',
-                  trailing: MonoText(
-                    _short(d.sampleCount),
-                    size: 10,
-                    color: pal.muted,
-                  ),
-                  onTap: () => widget.onOpenDataset?.call(d),
-                ),
-          ],
-          present: widget.datasets != null,
+          depth: 2,
+          label: 'models/',
+          kind: 'models',
+          icon: Icons.folder_rounded,
+          expanded: _modelsExpanded,
+          onToggle: () => setState(() => _modelsExpanded = !_modelsExpanded),
+          add: widget.onImportModel,
+          addTooltip: 'Import model',
+          empty: 'No models — Import…',
+          rows: tiles(models),
+          present: true,
         ),
         ..._group(
           context,
-          label: 'notebooks',
-          icon: Icons.menu_book_outlined,
-          expanded: _notebooksExpanded,
-          onToggle: () =>
-              setState(() => _notebooksExpanded = !_notebooksExpanded),
-          add: widget.onNewNotebook,
-          addTooltip: 'New notebook',
-          empty: 'No notebooks — New…',
-          rows: [
-            for (final path in _notebookFiles())
-              if (_matches(p.basename(path)))
-                _TreeRow(
-                  depth: 2,
-                  target: NotebookTarget(path),
-                  label: p.basename(path),
-                  icon: Icons.article_outlined,
-                  active: widget.activeTab == 'notebook:$path',
-                  onTap: () => widget.onOpenNotebook?.call(path),
-                ),
-          ],
-          present: widget.onOpenNotebook != null,
-        ),
-        ..._group(
-          context,
-          label: 'training',
-          icon: Icons.model_training_rounded,
-          expanded: _trainingExpanded,
-          onToggle: () =>
-              setState(() => _trainingExpanded = !_trainingExpanded),
-          add: widget.onNewTraining,
-          addTooltip: 'New training run',
-          empty: 'No runs — Train…',
-          rows: [
-            for (final r
-                in widget.training?.runsOf(widget.project.id) ??
-                    const <TrainingRun>[])
-              if (_matches('${r.name} ${r.datasetName}'))
-                _TreeRow(
-                  depth: 2,
-                  target: TrainingTarget(r),
-                  label: r.name,
-                  icon: switch (r.status) {
-                    'completed' => Icons.check_circle_outline_rounded,
-                    'running' => Icons.sync_rounded,
-                    _ => Icons.error_outline_rounded,
-                  },
-                  iconColor: switch (r.status) {
-                    'completed' => pal.ok,
-                    'running' => pal.accent,
-                    _ => pal.warn,
-                  },
-                  active: widget.activeTab == '$trainingTabPrefix${r.id}',
-                  trailing: r.bestValAcc == null
-                      ? null
-                      : MonoText(
-                          '${(r.bestValAcc! * 100).toStringAsFixed(1)}%',
-                          size: 10,
-                          color: pal.muted,
-                        ),
-                  onTap: () => widget.onOpenTraining?.call(r),
-                ),
-          ],
-          present: widget.training != null,
-        ),
-        ..._group(
-          context,
-          label: 'evaluations',
-          icon: Icons.bar_chart_rounded,
-          expanded: _runsExpanded,
-          onToggle: () => setState(() => _runsExpanded = !_runsExpanded),
-          add: widget.onNewEvaluation,
-          addTooltip: 'New evaluation',
-          empty: 'No runs — Evaluate…',
-          rows: [
-            for (final r
-                in widget.evaluations?.runsOf(widget.project.id) ??
-                    const <EvaluationRun>[])
-              if (_matches('${r.modelName} ${r.datasetName}'))
-                _TreeRow(
-                  depth: 2,
-                  target: EvaluationTarget(r),
-                  label: '${r.modelName} on ${r.datasetName}',
-                  icon: switch (r.status) {
-                    'completed' => Icons.check_circle_outline_rounded,
-                    'running' => Icons.sync_rounded,
-                    _ => Icons.error_outline_rounded,
-                  },
-                  iconColor: switch (r.status) {
-                    'completed' => pal.ok,
-                    'running' => pal.accent,
-                    _ => pal.warn,
-                  },
-                  active: widget.activeTab == 'run:${r.id}',
-                  trailing: r.status == 'completed'
-                      ? MonoText(
-                          headline(r).replaceAll(RegExp(r'^\S+ '), ''),
-                          size: 10,
-                          color: pal.muted,
-                        )
-                      : null,
-                  onTap: r.status == 'completed'
-                      ? () => widget.onOpenRun?.call(r)
-                      : null,
-                ),
-          ],
-          present: widget.evaluations != null,
+          depth: 2,
+          label: 'weights/',
+          kind: 'weights',
+          icon: Icons.folder_rounded,
+          expanded: _weightsExpanded,
+          onToggle: () => setState(() => _weightsExpanded = !_weightsExpanded),
+          add: widget.onImportModel,
+          addTooltip: 'Import weights',
+          empty: 'No weights — Import…',
+          rows: tiles(weights),
+          present: true,
         ),
       ],
     ];
+  }
+
+  /// Datasets are mounted from where they are, not kept in the project: a group of their own, by their names.
+  List<Widget> _buildDatasets(BuildContext context) {
+    final pal = context.pal;
+    return _group(
+      context,
+      label: 'datasets/',
+      kind: 'datasets',
+      icon: Icons.folder_rounded,
+      expanded: _datasetsExpanded,
+      onToggle: () => setState(() => _datasetsExpanded = !_datasetsExpanded),
+      add: widget.onAddDataset,
+      addTooltip: 'Add dataset',
+      empty: 'No datasets — Add…',
+      rows: [
+        for (final d
+            in widget.datasets?.datasetsOf(widget.project.id) ??
+                const <Dataset>[])
+          if (_matches(d.name))
+            _TreeRow(
+              depth: 2,
+              target: DatasetTarget(d),
+              label: d.name,
+              icon: Icons.table_chart_outlined,
+              active: widget.activeTab == 'dataset:${d.id}',
+              trailing: MonoText(
+                _short(d.sampleCount),
+                size: 10,
+                color: pal.muted,
+              ),
+              onTap: () => widget.onOpenDataset?.call(d),
+            ),
+      ],
+      present: widget.datasets != null,
+    );
+  }
+
+  List<Widget> _buildNotebooks(BuildContext context) => _group(
+    context,
+    label: 'notebooks/',
+    kind: 'notebooks',
+    icon: Icons.folder_rounded,
+    expanded: _notebooksExpanded,
+    onToggle: () => setState(() => _notebooksExpanded = !_notebooksExpanded),
+    add: widget.onNewNotebook,
+    addTooltip: 'New notebook',
+    empty: 'No notebooks — New…',
+    rows: [
+      for (final path in _notebookFiles())
+        if (_matches(p.basename(path)))
+          _TreeRow(
+            depth: 2,
+            target: NotebookTarget(path),
+            // The notebook, not its file name.
+            label: p.basenameWithoutExtension(path),
+            icon: Icons.article_outlined,
+            active: widget.activeTab == 'notebook:$path',
+            onTap: () => widget.onOpenNotebook?.call(path),
+          ),
+    ],
+    present: widget.onOpenNotebook != null,
+  );
+
+  /// `workflows/`: one tile per workflow, opening its panel; its presets under `presets/` (opened read-only: there is no
+  /// preset editor yet).
+  List<Widget> _buildWorkflows(BuildContext context) {
+    final folder = p.join(widget.project.rootPath, 'workflows');
+    final controller = widget.workflows;
+    // The workflows the controller read (so a file it could not read is not a tile), else the files of the folder.
+    final names = controller != null
+        ? [for (final w in controller.workflowsOf(widget.project.id)) w.name]
+        : [for (final f in _jsonFiles(folder)) p.basenameWithoutExtension(f)];
+    // The presets the controller read, else the files of the folder.
+    final presets = <(String, String, Preset?)>[];
+    final presetController = widget.presets;
+    if (presetController != null) {
+      for (final preset in presetController.presetsOf(widget.project.id)) {
+        presets.add((preset.kind, preset.name, preset));
+      }
+    } else {
+      final presetRoot = Directory(p.join(folder, 'presets'));
+      if (presetRoot.existsSync()) {
+        try {
+          for (final kind in presetRoot.listSync(followLinks: false)) {
+            if (kind is! Directory) continue;
+            for (final file in _jsonFiles(kind.path)) {
+              presets.add((
+                p.basename(kind.path),
+                p.basenameWithoutExtension(file),
+                null,
+              ));
+            }
+          }
+        } on FileSystemException {
+          // Unreadable presets are left out.
+        }
+      }
+    }
+    if (names.isEmpty && presets.isEmpty && controller == null) {
+      return const [];
+    }
+    Widget presetTile(String kind, String name, Preset? preset) => _TreeRow(
+      depth: 3,
+      target: PresetTarget(kind, name),
+      label: '$kind · $name',
+      icon: Icons.tune_rounded,
+      active: widget.activeTab == '$presetTabPrefix$kind/$name',
+      onTap: () {
+        if (preset != null && widget.onOpenPreset != null) {
+          widget.onOpenPreset!(preset);
+        } else {
+          widget.onOpenFile(p.join(folder, 'presets', kind, '$name.json'));
+        }
+      },
+    );
+    return [
+      ..._group(
+        context,
+        label: 'workflows/',
+        kind: 'workflows',
+        icon: Icons.folder_rounded,
+        expanded: _workflowsExpanded,
+        onToggle: () =>
+            setState(() => _workflowsExpanded = !_workflowsExpanded),
+        add: widget.onNewWorkflow,
+        addTooltip: 'New workflow',
+        empty: widget.onNewWorkflow == null ? '' : 'No workflows — New…',
+        rows: [
+          for (final name in names)
+            if (_matches(name))
+              _TreeRow(
+                depth: 2,
+                target: WorkflowTarget(name),
+                label: name,
+                icon: Icons.account_tree_outlined,
+                active: widget.activeTab == '$workflowTabPrefix$name',
+                onTap: () {
+                  if (widget.onOpenWorkflow != null) {
+                    widget.onOpenWorkflow!(name);
+                  } else {
+                    widget.onOpenFile(p.join(folder, '$name.json'));
+                  }
+                },
+              ),
+        ],
+        present: true,
+      ),
+      if (_workflowsExpanded &&
+          (presets.isNotEmpty || widget.onNewPreset != null) &&
+          _filter.isEmpty) ...[
+        _TreeRow(
+          depth: 2,
+          target: const GroupTarget('presets'),
+          label: 'presets/',
+          icon: _presetsExpanded
+              ? Icons.folder_open_rounded
+              : Icons.folder_rounded,
+          hasChildren: true,
+          expanded: _presetsExpanded,
+          active: false,
+          trailing: Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              if (presets.isNotEmpty) CountBadge(count: presets.length),
+              if (widget.onNewPreset != null)
+                IconBtn(
+                  icon: Icons.add_rounded,
+                  tooltip: 'New preset',
+                  size: 20,
+                  iconSize: 13,
+                  onClick: widget.onNewPreset,
+                ),
+            ],
+          ),
+          onTap: () => setState(() => _presetsExpanded = !_presetsExpanded),
+        ),
+        if (_presetsExpanded)
+          for (final (kind, name, preset) in presets)
+            presetTile(kind, name, preset),
+      ],
+    ];
+  }
+
+  /// Training and evaluation runs: the app keeps them, not the project folder, so they sit under their own `runs/`.
+  List<Widget> _buildRuns(BuildContext context) {
+    final pal = context.pal;
+    if (widget.training == null && widget.evaluations == null) return const [];
+    final training = [
+      for (final r
+          in widget.training?.runsOf(widget.project.id) ??
+              const <TrainingRun>[])
+        if (_matches('${r.name} ${r.datasetName}'))
+          _TreeRow(
+            depth: 3,
+            target: TrainingTarget(r),
+            label: r.name,
+            icon: _statusIcon(r.status),
+            iconColor: _statusColor(pal, r.status),
+            active: widget.activeTab == '$trainingTabPrefix${r.id}',
+            trailing: r.bestValAcc == null
+                ? null
+                : MonoText(
+                    '${(r.bestValAcc! * 100).toStringAsFixed(1)}%',
+                    size: 10,
+                    color: pal.muted,
+                  ),
+            onTap: () => widget.onOpenTraining?.call(r),
+          ),
+    ];
+    final evaluations = [
+      for (final r
+          in widget.evaluations?.runsOf(widget.project.id) ??
+              const <EvaluationRun>[])
+        if (_matches('${r.modelName} ${r.datasetName}'))
+          _TreeRow(
+            depth: 3,
+            target: EvaluationTarget(r),
+            label: '${r.modelName} on ${r.datasetName}',
+            icon: _statusIcon(r.status),
+            iconColor: _statusColor(pal, r.status),
+            active: widget.activeTab == 'run:${r.id}',
+            trailing: r.status == 'completed'
+                ? MonoText(
+                    headline(r).replaceAll(RegExp(r'^\S+ '), ''),
+                    size: 10,
+                    color: pal.muted,
+                  )
+                : null,
+            onTap: r.status == 'completed'
+                ? () => widget.onOpenRun?.call(r)
+                : null,
+          ),
+    ];
+    if (_filter.isNotEmpty && training.isEmpty && evaluations.isEmpty) {
+      return const [];
+    }
+    return [
+      _TreeRow(
+        depth: 1,
+        target: const GroupTarget('runs'),
+        label: 'runs/',
+        icon: _allRunsExpanded
+            ? Icons.folder_open_rounded
+            : Icons.folder_rounded,
+        hasChildren: true,
+        expanded: _allRunsExpanded,
+        active: false,
+        onTap: () => setState(() => _allRunsExpanded = !_allRunsExpanded),
+      ),
+      if (_allRunsExpanded) ...[
+        if (widget.training != null)
+          ..._group(
+            context,
+            depth: 2,
+            label: 'training/',
+            kind: 'training',
+            icon: Icons.folder_rounded,
+            expanded: _trainingExpanded,
+            onToggle: () =>
+                setState(() => _trainingExpanded = !_trainingExpanded),
+            add: widget.onNewTraining,
+            addTooltip: 'New training run',
+            empty: 'No runs — Train…',
+            rows: training,
+            present: true,
+          ),
+        if (widget.evaluations != null)
+          ..._group(
+            context,
+            depth: 2,
+            label: 'evaluations/',
+            kind: 'evaluations',
+            icon: Icons.folder_rounded,
+            expanded: _runsExpanded,
+            onToggle: () => setState(() => _runsExpanded = !_runsExpanded),
+            add: widget.onNewEvaluation,
+            addTooltip: 'New evaluation',
+            empty: 'No runs — Evaluate…',
+            rows: evaluations,
+            present: true,
+          ),
+      ],
+    ];
+  }
+
+  static IconData _statusIcon(String status) => switch (status) {
+    'completed' => Icons.check_circle_outline_rounded,
+    'running' => Icons.sync_rounded,
+    _ => Icons.error_outline_rounded,
+  };
+
+  static Color _statusColor(Pal pal, String status) => switch (status) {
+    'completed' => pal.ok,
+    'running' => pal.accent,
+    _ => pal.warn,
+  };
+
+  /// What else is in the project's folder, as it is: the person's own files and folders. What the app manages (above) and
+  /// what it keeps out of sight (the Python environment's files, the project settings, version control) are left out.
+  List<Widget> _buildOthers(BuildContext context) {
+    final widgets = <Widget>[];
+    for (final node in _readDir(widget.project.rootPath)) {
+      if (_isManaged(node.name)) continue;
+      if (node.isDir) {
+        if (_filter.isNotEmpty && !_dirMatchesFilter(node.path)) continue;
+        final expanded =
+            _expandedDirs.contains(node.path) || _filter.isNotEmpty;
+        widgets.add(
+          _TreeRow(
+            depth: 1,
+            target: FileTarget(node.path, isDirectory: true),
+            label: '${node.name}/',
+            icon: expanded ? Icons.folder_open_rounded : Icons.folder_rounded,
+            hasChildren: true,
+            expanded: expanded,
+            active: false,
+            onTap: () => setState(() {
+              if (!_expandedDirs.remove(node.path)) {
+                _expandedDirs.add(node.path);
+              }
+            }),
+          ),
+        );
+        if (expanded) widgets.addAll(_buildDirChildren(node.path, 2));
+      } else if (_matches(node.name)) {
+        widgets.add(_fileRow(node, 1));
+      }
+    }
+    return widgets;
+  }
+
+  /// Names in the project folder that are the app's: tiles above stand for some, the rest are not shown.
+  static const _managed = {
+    'artifacts',
+    'notebooks',
+    'workflows',
+    'projectspec.json',
+    'pyproject.toml',
+    'uv.toml',
+    'uv.lock',
+    '.venv',
+    '.gitignore',
+    '.git',
+    '__pycache__',
+    '.ipynb_checkpoints',
+    '.DS_Store',
+  };
+
+  static bool _isManaged(String name) => _managed.contains(name);
+
+  /// The `.json` files of a folder, by name.
+  List<String> _jsonFiles(String folder) {
+    final dir = Directory(folder);
+    if (!dir.existsSync()) return const [];
+    try {
+      return [
+        for (final entity in dir.listSync(followLinks: false))
+          if (entity is File && entity.path.toLowerCase().endsWith('.json'))
+            entity.path,
+      ]..sort((a, b) => p.basename(a).compareTo(p.basename(b)));
+    } on FileSystemException {
+      return const [];
+    }
   }
 
   /// The notebooks of the project: files ending in `.ipynb` in its
@@ -628,7 +922,9 @@ class _ProjectExplorerState extends State<ProjectExplorer> {
   /// A folder row with a count and a plus, and its rows (or a hint to add).
   List<Widget> _group(
     BuildContext context, {
+    int depth = 1,
     required String label,
+    required String kind,
     required IconData icon,
     required bool expanded,
     required VoidCallback onToggle,
@@ -641,8 +937,8 @@ class _ProjectExplorerState extends State<ProjectExplorer> {
     if (!present || (_filter.isNotEmpty && rows.isEmpty)) return const [];
     return [
       _TreeRow(
-        depth: 1,
-        target: GroupTarget(label),
+        depth: depth,
+        target: GroupTarget(kind),
         label: label,
         icon: expanded ? Icons.folder_open_rounded : Icons.folder_rounded,
         hasChildren: true,
@@ -652,107 +948,41 @@ class _ProjectExplorerState extends State<ProjectExplorer> {
           mainAxisSize: MainAxisSize.min,
           children: [
             if (rows.isNotEmpty) CountBadge(count: rows.length),
-            IconBtn(
-              icon: Icons.add_rounded,
-              tooltip: addTooltip,
-              size: 20,
-              iconSize: 13,
-              onClick: add,
-            ),
+            if (add != null)
+              IconBtn(
+                icon: Icons.add_rounded,
+                tooltip: addTooltip,
+                size: 20,
+                iconSize: 13,
+                onClick: add,
+              ),
           ],
         ),
         onTap: onToggle,
       ),
       if (expanded)
         if (rows.isEmpty)
-          _TreeRow(
-            depth: 2,
-            label: empty,
-            icon: Icons.add_rounded,
-            muted: true,
-            active: false,
-            onTap: add,
-          )
+          if (empty.isNotEmpty) ...[
+            _TreeRow(
+              depth: depth + 1,
+              label: empty,
+              icon: Icons.add_rounded,
+              muted: true,
+              active: false,
+              onTap: add,
+            ),
+          ] else
+            ...const []
         else
           ...rows,
     ];
   }
 
-  List<Widget> _buildFilesTree(
-    BuildContext context,
-    List<ModelEntry> allModels,
-  ) {
-    final pal = context.pal;
-    final rootPath = widget.project.rootPath;
-    final rootExists = Directory(rootPath).existsSync();
-    final rootExpanded = _expandedDirs.contains(rootPath);
-    final widgets = <Widget>[
-      Tooltip(
-        message: rootPath,
-        child: _TreeRow(
-          depth: 0,
-          target: const ProjectTarget(),
-          label: widget.project.name,
-          icon: rootExpanded ? Icons.folder_open_rounded : Icons.folder_rounded,
-          iconColor: pal.accent,
-          bold: true,
-          hasChildren: rootExists,
-          expanded: rootExpanded,
-          active: false,
-          onTap: rootExists
-              ? () => setState(() {
-                  if (!_expandedDirs.remove(rootPath)) {
-                    _expandedDirs.add(rootPath);
-                  }
-                })
-              : null,
-        ),
-      ),
-    ];
-
-    if (!rootExists) {
-      widgets.add(
-        const _TreeRow(
-          depth: 1,
-          label: 'Folder not found on disk',
-          icon: Icons.folder_off_outlined,
-          muted: true,
-          active: false,
-        ),
-      );
-      return widgets;
-    }
-
-    if (rootExpanded) {
-      final childWidgets = _buildDirChildren(rootPath, 1, allModels);
-      if (childWidgets.isEmpty) {
-        widgets.add(
-          _TreeRow(
-            depth: 1,
-            label: _filter.isNotEmpty ? 'No matching files' : 'Empty folder',
-            icon: _filter.isNotEmpty
-                ? Icons.search_off_rounded
-                : Icons.folder_off_outlined,
-            muted: true,
-            active: false,
-          ),
-        );
-      } else {
-        widgets.addAll(childWidgets);
-      }
-    }
-    return widgets;
-  }
-
-  List<Widget> _buildDirChildren(
-    String dirPath,
-    int depth,
-    List<ModelEntry> allModels,
-  ) {
-    final pal = context.pal;
-    final nodes = _readDir(dirPath);
+  /// The rows inside one of the person's own folders, as they are on disk.
+  List<Widget> _buildDirChildren(String dirPath, int depth) {
     final widgets = <Widget>[];
-    for (final node in nodes) {
+    for (final node in _readDir(dirPath)) {
+      if (node.name == '.DS_Store' || node.name == '__pycache__') continue;
       if (node.isDir) {
         if (_filter.isNotEmpty && !_dirMatchesFilter(node.path, depth: depth)) {
           continue;
@@ -763,7 +993,7 @@ class _ProjectExplorerState extends State<ProjectExplorer> {
           _TreeRow(
             depth: depth,
             target: FileTarget(node.path, isDirectory: true),
-            label: node.name,
+            label: '${node.name}/',
             icon: expanded ? Icons.folder_open_rounded : Icons.folder_rounded,
             hasChildren: true,
             expanded: expanded,
@@ -776,52 +1006,28 @@ class _ProjectExplorerState extends State<ProjectExplorer> {
           ),
         );
         if (expanded && depth < 6) {
-          widgets.addAll(_buildDirChildren(node.path, depth + 1, allModels));
+          widgets.addAll(_buildDirChildren(node.path, depth + 1));
         }
-      } else {
-        if (!_matches(node.name)) continue;
-        final matchedArtifact = _matchArtifact(node.path, allModels);
-        final active = matchedArtifact != null
-            ? widget.activeTab == 'model:${matchedArtifact.id}'
-            : widget.activeTab == '$fileTabPrefix${node.path}';
-        widgets.add(
-          _TreeRow(
-            depth: depth,
-            target: matchedArtifact != null
-                ? ModelTarget(matchedArtifact)
-                : FileTarget(node.path, isDirectory: false),
-            label: node.name,
-            icon: _fileIcon(node.name),
-            active: active,
-            trailing: node.sizeBytes != null
-                ? MonoText(
-                    formatBytes(node.sizeBytes!),
-                    size: 10,
-                    color: pal.muted,
-                  )
-                : null,
-            onTap: () {
-              if (matchedArtifact != null) {
-                widget.onOpenModel(matchedArtifact);
-              } else {
-                widget.onOpenFile(node.path);
-              }
-            },
-          ),
-        );
+      } else if (_matches(node.name)) {
+        widgets.add(_fileRow(node, depth));
       }
     }
     return widgets;
   }
 
-  Artifact? _matchArtifact(String filePath, List<ModelEntry> entries) {
-    for (final (artifact, _) in entries) {
-      // The artifact's uri is a file:// URI, so compare as paths.
-      if (p.equals(Uri.parse(artifact.uri).toFilePath(), filePath)) {
-        return artifact;
-      }
-    }
-    return null;
+  Widget _fileRow(_FsNode node, int depth) {
+    final pal = context.pal;
+    return _TreeRow(
+      depth: depth,
+      target: FileTarget(node.path, isDirectory: false),
+      label: node.name,
+      icon: _fileIcon(node.name),
+      active: widget.activeTab == '$fileTabPrefix${node.path}',
+      trailing: node.sizeBytes != null
+          ? MonoText(formatBytes(node.sizeBytes!), size: 10, color: pal.muted)
+          : null,
+      onTap: () => widget.onOpenFile(node.path),
+    );
   }
 
   IconData _fileIcon(String name) => switch (p.extension(name).toLowerCase()) {
@@ -853,131 +1059,6 @@ class _FsNode {
   final int? sizeBytes;
 }
 
-class _ExplorerViewMenu extends StatelessWidget {
-  const _ExplorerViewMenu({required this.mode, required this.onSelected});
-
-  final _ExplorerViewMode mode;
-  final ValueChanged<_ExplorerViewMode> onSelected;
-
-  @override
-  Widget build(BuildContext context) {
-    final pal = context.pal;
-    final (label, icon) = switch (mode) {
-      _ExplorerViewMode.project => ('Project', Icons.dashboard_outlined),
-      _ExplorerViewMode.files => ('Files', Icons.folder_outlined),
-    };
-
-    return Tooltip(
-      message: 'Switch explorer view',
-      child: PopupMenuButton<_ExplorerViewMode>(
-        initialValue: mode,
-        tooltip: '',
-        offset: const Offset(0, 28),
-        color: pal.panel,
-        surfaceTintColor: Colors.transparent,
-        elevation: 8,
-        shape: RoundedRectangleBorder(
-          borderRadius: BorderRadius.circular(8),
-          side: BorderSide(color: pal.border, width: 1),
-        ),
-        padding: EdgeInsets.zero,
-        onSelected: onSelected,
-        itemBuilder: (context) => [
-          _menuItem(
-            context,
-            value: _ExplorerViewMode.project,
-            icon: Icons.dashboard_outlined,
-            title: 'Project',
-            subtitle: 'Overview & workspace models',
-            selected: mode == _ExplorerViewMode.project,
-          ),
-          _menuItem(
-            context,
-            value: _ExplorerViewMode.files,
-            icon: Icons.folder_outlined,
-            title: 'Files',
-            subtitle: 'Project files & folders on disk',
-            selected: mode == _ExplorerViewMode.files,
-          ),
-        ],
-        child: HoverBuilder(
-          cursor: SystemMouseCursors.click,
-          builder: (context, hovered) => Container(
-            height: 24,
-            padding: const EdgeInsets.symmetric(horizontal: 7),
-            decoration: BoxDecoration(
-              color: hovered ? pal.hover : Colors.transparent,
-              borderRadius: BorderRadius.circular(5),
-              border: Border.all(
-                color: hovered ? pal.border : Colors.transparent,
-                width: 1,
-              ),
-            ),
-            child: Row(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                Icon(icon, size: 13.5, color: pal.accent),
-                const SizedBox(width: 6),
-                T(label, size: 12, weight: FontWeight.w600, color: pal.text),
-                const SizedBox(width: 3),
-                Icon(
-                  Icons.keyboard_arrow_down_rounded,
-                  size: 14,
-                  color: pal.muted,
-                ),
-              ],
-            ),
-          ),
-        ),
-      ),
-    );
-  }
-
-  PopupMenuItem<_ExplorerViewMode> _menuItem(
-    BuildContext context, {
-    required _ExplorerViewMode value,
-    required IconData icon,
-    required String title,
-    required String subtitle,
-    required bool selected,
-  }) {
-    final pal = context.pal;
-    return PopupMenuItem<_ExplorerViewMode>(
-      value: value,
-      height: 44,
-      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
-      child: Row(
-        children: [
-          Icon(icon, size: 14, color: selected ? pal.accent : pal.muted),
-          const SizedBox(width: 8),
-          Expanded(
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                T(
-                  title,
-                  size: 12,
-                  weight: selected ? FontWeight.w600 : FontWeight.w500,
-                  color: pal.text,
-                ),
-                T(subtitle, size: 10.5, color: pal.muted),
-              ],
-            ),
-          ),
-          const SizedBox(width: 10),
-          SizedBox(
-            width: 14,
-            child: selected
-                ? Icon(Icons.check_rounded, size: 14, color: pal.accent)
-                : null,
-          ),
-        ],
-      ),
-    );
-  }
-}
-
 class _TreeRow extends StatelessWidget {
   const _TreeRow({
     required this.depth,
@@ -991,6 +1072,7 @@ class _TreeRow extends StatelessWidget {
     this.bold = false,
     this.muted = false,
     this.onTap,
+    this.onToggle,
     this.target,
   });
 
@@ -1005,6 +1087,9 @@ class _TreeRow extends StatelessWidget {
   final bool muted;
   final bool active;
   final VoidCallback? onTap;
+
+  /// Folds or unfolds the row, when that is not what a click does.
+  final VoidCallback? onToggle;
 
   /// What a right click on this row is about; none, no menu.
   final ExplorerTarget? target;
@@ -1076,12 +1161,16 @@ class _TreeRow extends StatelessWidget {
               SizedBox(
                 width: 14,
                 child: hasChildren
-                    ? Icon(
-                        expanded
-                            ? Icons.keyboard_arrow_down_rounded
-                            : Icons.keyboard_arrow_right_rounded,
-                        size: 13.5,
-                        color: pal.muted,
+                    ? GestureDetector(
+                        behavior: HitTestBehavior.opaque,
+                        onTap: onToggle,
+                        child: Icon(
+                          expanded
+                              ? Icons.keyboard_arrow_down_rounded
+                              : Icons.keyboard_arrow_right_rounded,
+                          size: 13.5,
+                          color: pal.muted,
+                        ),
                       )
                     : null,
               ),

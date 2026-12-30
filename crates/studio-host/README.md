@@ -13,7 +13,7 @@ Two embedders wrap it and hold no rule of their own:
 
 **`api::call(app, name, args, sink)` is the interface.** Any command by name, JSON in, JSON out, `AppError` on failure.
 An embedder gives the host a `Platform` (`emit` events, `resource_dir`) and, for streaming commands, a `Channel<T>`
-per call. `App::start(data_dir, platform)` opens the database, deals with what the last run left behind and starts the
+per call. `App::start(data_dir, platform)` opens the app's folder, deals with what the last run left behind and starts the
 supervisor and the worker pool; `App::shutdown` stops them.
 
 `deps` re-exports the crates the commands' types come from, so a wrapper needs only this crate.

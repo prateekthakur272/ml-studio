@@ -3,17 +3,17 @@ import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { describe, expect, it, vi } from "vitest";
 import { grantLines, ManifestNotice } from "./ManifestNotice";
 
-const base = { file: "/p/mlstudio.yaml", manifest: null, problem: null, grants: null, fingerprint: null, needsApproval: false } satisfies ManifestStatus;
+const base = { file: "/p/projectspec.json", manifest: null, problem: null, grants: null, fingerprint: null, needsApproval: false } satisfies ManifestStatus;
 const asks: ManifestStatus = {
   ...base, needsApproval: true, fingerprint: "fp1",
-  grants: { interpreter: "bin/run.sh", network: true, readable: ["data", "/opt/shared"], datasets: [] },
+  grants: { interpreter: "bin/run.sh", network: true, readable: ["data", "/opt/shared"], datasets: [], directories: [] },
 };
 const broken: ManifestStatus = { ...base, problem: { message: "unknown field `netwrok`", line: 4, column: 3 } };
 const noop = async () => {};
 
 describe("ManifestNotice", () => {
   it("says nothing when the file is fine, absent, or asks for nothing, or is already approved", async () => {
-    for (const status of [base, { ...base, grants: { interpreter: null, network: true, readable: [], datasets: [] }, fingerprint: "x", needsApproval: false }]) {
+    for (const status of [base, { ...base, grants: { interpreter: null, network: true, readable: [], datasets: [], directories: [] }, fingerprint: "x", needsApproval: false }]) {
       const read = vi.fn(async () => status);
       const { container, unmount } = render(<ManifestNotice read={read} onOpen={() => {}} onApprove={noop} />);
       await waitFor(() => expect(read).toHaveBeenCalled());
@@ -39,8 +39,9 @@ describe("ManifestNotice", () => {
     expect(box.textContent).toContain("Let notebooks use the network.");
     expect(box.textContent).toContain("data, /opt/shared");
     expect(box.textContent).toContain("will not start");
-    expect(grantLines({ interpreter: null, network: false, readable: [], datasets: [] })).toEqual([]);
-    expect(grantLines({ interpreter: null, network: false, readable: [], datasets: ["/mnt/faces", "../cars"] })).toEqual(["Read the datasets at /mnt/faces, ../cars (outside the project, read-only)."]);
+    expect(grantLines({ interpreter: null, network: false, readable: [], datasets: [], directories: [] })).toEqual([]);
+    expect(grantLines({ interpreter: null, network: false, readable: [], datasets: ["/mnt/faces", "../cars"], directories: [] })).toEqual(["Read the datasets at /mnt/faces, ../cars (outside the project, read-only)."]);
+    expect(grantLines({ interpreter: null, network: false, readable: [], datasets: [], directories: ["/home/me/samples"] })).toEqual(["Read the sample folders at /home/me/samples (outside the project, read-only)."]);
   });
 
   it("allowing sends the fingerprint that was shown, then reads again and the notice goes", async () => {
@@ -53,9 +54,9 @@ describe("ManifestNotice", () => {
   });
 
   it("when the file changed under the person, the refusal is shown and the new request replaces the old", async () => {
-    const changed: ManifestStatus = { ...asks, fingerprint: "fp2", grants: { interpreter: null, network: true, readable: ["/etc"], datasets: [] } };
+    const changed: ManifestStatus = { ...asks, fingerprint: "fp2", grants: { interpreter: null, network: true, readable: ["/etc"], datasets: [], directories: [] } };
     const read = vi.fn<() => Promise<ManifestStatus>>().mockResolvedValueOnce(asks).mockResolvedValue(changed);
-    const onApprove = vi.fn(async () => { throw { code: "CONFLICT", message: "mlstudio.yaml changed since you reviewed it. Review it again.", details: null }; });
+    const onApprove = vi.fn(async () => { throw { code: "CONFLICT", message: "projectspec.json changed since you reviewed it. Review it again.", details: null }; });
     render(<ManifestNotice read={read} onOpen={() => {}} onApprove={onApprove} />);
     fireEvent.click(await screen.findByText("Allow these"));
     await waitFor(() => expect(screen.getByText(/changed since you reviewed/)).toBeTruthy());

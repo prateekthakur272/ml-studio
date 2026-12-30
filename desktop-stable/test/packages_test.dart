@@ -79,9 +79,10 @@ void main() {
 
   group('the project’s environment and settings', () {
     test('lives in the project, and only there', () {
+      expect(ProjectEnv.folderOf('/work/pets'), '/work/pets');
       expect(
-        ProjectEnv.folderOf('/work/pets'),
-        p.join('/work/pets', '.mlstudio', 'python'),
+        ProjectEnv.pythonOf('/work/pets'),
+        startsWith(p.join('/work/pets', '.venv')),
       );
       expect(ProjectEnv.pythonOf('/work/pets'), contains('/work/pets/'));
       expect(ProjectEnv.pythonOf('/a'), isNot(ProjectEnv.pythonOf('/b')));

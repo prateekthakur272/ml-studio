@@ -56,8 +56,8 @@ typedef _ShutdownC = Void Function(Pointer<Void>);
 typedef _ShutdownDart = void Function(Pointer<Void>);
 typedef _FreeC = Void Function(Pointer<Utf8>);
 typedef _FreeDart = void Function(Pointer<Utf8>);
-typedef _CloseC = Void Function(Uint64);
-typedef _CloseDart = void Function(int);
+typedef _CloseC = Void Function(Pointer<Void>, Uint64);
+typedef _CloseDart = void Function(Pointer<Void>, int);
 typedef _ErrorC = Pointer<Utf8> Function();
 typedef _ErrorDart = Pointer<Utf8> Function();
 
@@ -109,9 +109,9 @@ class HostClient {
   var _next = 1;
   var _closed = false;
 
-  /// Opens the host's database in [dataDir] and starts it. [resources] is the
+  /// Opens the host's app folder [dataDir] and starts it. [resources] is the
   /// folder with the app's bundled `runtime/` and `python/`, if it has them.
-  /// Throws if the library cannot be loaded or the database cannot be opened.
+  /// Throws if the library cannot be loaded or the folder cannot be opened.
   static HostClient start({
     required String library,
     required String dataDir,
@@ -213,7 +213,7 @@ class HostClient {
     // A failed call has no result to wait for; the error is for whoever awaits it.
     pending.done.future.then((_) {}, onError: (Object _) {});
     return HostChannelCall._(items.stream, pending.done.future, () {
-      _closeChannel(id);
+      _closeChannel(_handle, id);
       _channels.remove(id);
       items.close();
     });

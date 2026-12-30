@@ -394,7 +394,7 @@ Future<void> _sidePaneMenus(WidgetTester tester) async {
     ),
   );
   await tester.pumpAndSettle();
-  expect(find.text('Study.ipynb'), findsWidgets);
+  expect(find.text('Study'), findsWidgets);
 
   // A model: open it in the playground, evaluate it, remove it.
   await rightClick(tester, inTree('resnet.onnx').first);
@@ -468,7 +468,7 @@ Future<void> _sidePaneMenus(WidgetTester tester) async {
   expect(trainings.items, isEmpty);
 
   // A notebook: rename it (with problems on the way), duplicate, delete.
-  await rightClick(tester, inTree('Study.ipynb').first);
+  await rightClick(tester, inTree('Study').first);
   await tester.tap(inMenu('Rename…'));
   await tester.pumpAndSettle();
   expect(find.text('Rename notebook'), findsOneWidget);
@@ -487,11 +487,11 @@ Future<void> _sidePaneMenus(WidgetTester tester) async {
   expect(File(notebookPath).existsSync(), isFalse);
   notebookPath = p.join(project.rootPath, 'notebooks', 'Renamed.ipynb');
   expect(File(notebookPath).existsSync(), isTrue);
-  expect(inTree('Renamed.ipynb'), findsWidgets);
-  expect(inTree('Study.ipynb'), findsNothing);
+  expect(inTree('Renamed'), findsWidgets);
+  expect(inTree('Study'), findsNothing);
 
   // F2 renames the notebook that is open, and its tab follows.
-  await rightClick(tester, inTree('Renamed.ipynb').first);
+  await rightClick(tester, inTree('Renamed').first);
   await tester.tap(inMenu('Open'));
   await tester.pumpAndSettle();
   await tester.sendKeyEvent(LogicalKeyboardKey.f2, platform: 'windows');
@@ -500,14 +500,14 @@ Future<void> _sidePaneMenus(WidgetTester tester) async {
   await tester.enterText(find.byKey(const ValueKey('rename-field')), 'Final');
   await tester.tap(find.byKey(const ValueKey('rename-confirm')));
   await tester.pumpAndSettle();
-  expect(inTree('Final.ipynb'), findsWidgets);
+  expect(inTree('Final'), findsWidgets);
   final renamedTab = p.join(project.rootPath, 'notebooks', 'Final.ipynb');
   expect(find.byKey(ValueKey('tab-notebook:$renamedTab')), findsOneWidget);
   expect(find.byKey(ValueKey('tab-notebook:$notebookPath')), findsNothing);
   notebookPath = renamedTab;
 
   // Duplicate it, then delete the copy.
-  await rightClick(tester, inTree('Final.ipynb').first);
+  await rightClick(tester, inTree('Final').first);
   await tester.tap(find.text('Duplicate'));
   await tester.pumpAndSettle();
   expect(
@@ -516,7 +516,7 @@ Future<void> _sidePaneMenus(WidgetTester tester) async {
     isTrue,
   );
   expect(File(notebookPath).existsSync(), isTrue);
-  await rightClick(tester, inTree('Final copy.ipynb').first);
+  await rightClick(tester, inTree('Final copy').first);
   await tester.tap(find.text('Delete…'));
   await tester.pumpAndSettle();
   await tester.tap(find.byKey(const ValueKey('confirm-action')));
@@ -528,7 +528,7 @@ Future<void> _sidePaneMenus(WidgetTester tester) async {
   );
 
   // A folder row of the tree offers to add one.
-  await rightClick(tester, inTree('notebooks').first);
+  await rightClick(tester, inTree('notebooks/').first);
   expect(inMenu('New notebook'), findsOneWidget);
   await tester.tap(inMenu('New notebook'));
   await tester.pumpAndSettle();
@@ -541,7 +541,7 @@ Future<void> _sidePaneMenus(WidgetTester tester) async {
   );
 
   // The project row has the project-wide actions.
-  await rightClick(tester, inTree('Demo').first);
+  await rightClick(tester, inTree('Demo/').first);
   expect(inMenu('Open Overview'), findsOneWidget);
   expect(inMenu('Import model…'), findsOneWidget);
   expect(find.textContaining('Reveal in'), findsOneWidget);
@@ -557,7 +557,7 @@ Future<void> _sidePaneMenus(WidgetTester tester) async {
   await tester.pumpAndSettle();
   expect(projects.project(project.id)!.name, 'Pet studies');
   expect(projects.project(project.id)!.rootPath, project.rootPath);
-  expect(inTree('Pet studies'), findsWidgets);
+  expect(inTree('Pet studies/'), findsWidgets);
   expect(find.text('Demo'), findsNothing);
 
   // The pencil beside the name on the overview does the same.

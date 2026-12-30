@@ -11,7 +11,11 @@ export type Grants = { interpreter: string | null, network: boolean,
  */
 readable: Array<string>, 
 /**
- * Datasets the manifest declares that are **outside the project** (a full path, or one that climbs out with `..`),
- * as written. Declaring a name does nothing by itself, but mounting it here lets the project read that place.
+ * Datasets the project's `mounts.datasets` names that are **outside the project** (a full path, or one that
+ * climbs out with `..`), as written. Naming one does nothing by itself, but approving lets the project read it.
  */
-datasets: Array<string>, };
+datasets: Array<string>, 
+/**
+ * The same for `mounts.dir`.
+ */
+directories: Array<string>, };

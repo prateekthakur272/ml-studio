@@ -25,21 +25,12 @@ class WorkerTensorSource implements TensorDataSource {
   final WorkerManager worker;
   final String path;
 
-  RuntimeClient get _client =>
-      worker.client ??
-      (throw AppError(
-        ErrorCode.workerDisconnected,
-        'Start the Python worker, then retry.',
-        component: 'tensors',
-        recoverable: true,
-      ));
-
   @override
   Future<TensorSlice> readSlice(
     String tensorName, {
     List<int> starts = const [],
     List<int> lengths = const [],
-  }) async => _client.readTensorSlice(
+  }) async => (await worker.ensureClient()).readTensorSlice(
     path,
     tensorName,
     starts: starts,
@@ -50,5 +41,9 @@ class WorkerTensorSource implements TensorDataSource {
   Future<TensorStatsResult> stats(
     String tensorName, {
     Future<void>? cancelWhen,
-  }) async => _client.getTensorStats(path, tensorName, cancelWhen: cancelWhen);
+  }) async => (await worker.ensureClient()).getTensorStats(
+    path,
+    tensorName,
+    cancelWhen: cancelWhen,
+  );
 }

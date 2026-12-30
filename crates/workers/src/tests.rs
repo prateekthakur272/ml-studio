@@ -18,7 +18,7 @@ here = os.path.dirname(os.path.abspath(__file__))
 role = args[args.index("--role") + 1]
 with open(os.path.join(here, "seen-" + role + ".json"), "a") as f:
     f.write(json.dumps({"args": args, "token": len(os.environ.get("MLSTUDIO_TOKEN", "")),
-        "pythonpath": os.environ.get("PYTHONPATH"), "project": os.environ.get("ML_STUDIO_PROJECT"),
+        "pythonpath": os.environ.get("PYTHONPATH"),
         "cwd": os.getcwd(), "nousersite": os.environ.get("PYTHONNOUSERSITE")}) + "\n")
 if os.path.exists(os.path.join(here, "FAIL")):
     print(json.dumps({"timestamp": "t", "message": "runtime is not set up: no module named grpc"}), file=sys.stderr, flush=True)
@@ -115,7 +115,6 @@ async fn a_worker_is_started_on_the_projects_python_with_its_own_token_and_socke
         "the token must be long"
     );
     assert_eq!(seen["pythonpath"], f.runtime.display().to_string());
-    assert_eq!(seen["project"], f.project.display().to_string());
     assert_eq!(seen["nousersite"], "1");
     // Started in the project's folder, and the token is not on the command line.
     assert_eq!(
@@ -662,115 +661,6 @@ async fn the_real_table_service_describes_pages_and_profiles_a_csv_through_the_p
     pool.shutdown().await;
 }
 
-#[tokio::test]
-#[ignore = "needs the real runtime (with ipykernel): ML_STUDIO_TEST_PYTHON and ML_STUDIO_TEST_RUNTIME"]
-async fn the_real_notebook_service_runs_cells_in_a_kernel_that_remembers() {
-    use crate::proto::runtime::v1::notebook_service_client::NotebookServiceClient;
-    use crate::proto::runtime::v1::{ExecuteRequest, KernelRequest, StartKernelRequest};
-    let python =
-        PathBuf::from(std::env::var("ML_STUDIO_TEST_PYTHON").expect("ML_STUDIO_TEST_PYTHON"));
-    let runtime =
-        PathBuf::from(std::env::var("ML_STUDIO_TEST_RUNTIME").expect("ML_STUDIO_TEST_RUNTIME"));
-    let project = tempfile::tempdir().unwrap();
-    let notebook = std::fs::canonicalize(project.path())
-        .unwrap()
-        .join("n.ipynb");
-    let path = notebook.display().to_string();
-    let pool = WorkerPool::new(Supervisor::new(Config::default()), PoolConfig::default());
-    let spec = WorkerSpec::new(Role::Notebook, "p1", project.path(), &python, &runtime);
-    let lease = pool.get(&spec, Some(&path)).await.unwrap();
-    let mut client =
-        NotebookServiceClient::with_interceptor(lease.worker.channel(), lease.worker.auth());
-    let started = client
-        .start_kernel(StartKernelRequest {
-            request_id: "t".into(),
-            path: path.clone(),
-            python: python.display().to_string(),
-            sandbox_json: serde_json::json!({"network": false, "writable": [project.path().display().to_string()]}).to_string(),
-            ..Default::default()
-        })
-        .await
-        .unwrap()
-        .into_inner();
-    assert_eq!(started.state, "idle", "{started:?}");
-
-    async fn run(
-        client: &mut NotebookServiceClient<
-            tonic::service::interceptor::InterceptedService<tonic::transport::Channel, crate::Auth>,
-        >,
-        path: &str,
-        code: &str,
-    ) -> Vec<serde_json::Value> {
-        let mut stream = client
-            .execute(ExecuteRequest {
-                request_id: "t".into(),
-                path: path.into(),
-                code: code.into(),
-            })
-            .await
-            .unwrap()
-            .into_inner();
-        let mut events = vec![];
-        while let Some(e) = stream.message().await.unwrap() {
-            events.push(serde_json::from_str(&e.event_json).unwrap());
-        }
-        events
-    }
-    let one = run(&mut client, &path, "x = 6\nprint('hi')\nx * 7").await;
-    assert!(
-        one.iter()
-            .any(|e| e["type"] == "stream" && e["text"] == "hi\n"),
-        "{one:?}"
-    );
-    assert!(
-        one.iter()
-            .any(|e| e["type"] == "result" && e["data"]["text/plain"] == "42"),
-        "{one:?}"
-    );
-    assert_eq!(one.last().unwrap()["status"], "ok");
-    // The kernel remembers x; and an error is reported, not fatal.
-    let two = run(&mut client, &path, "x + 1").await;
-    assert!(
-        two.iter().any(|e| e["data"]["text/plain"] == "7"),
-        "{two:?}"
-    );
-    let bad = run(&mut client, &path, "1/0").await;
-    assert!(
-        bad.iter()
-            .any(|e| e["type"] == "error" && e["ename"] == "ZeroDivisionError"),
-        "{bad:?}"
-    );
-    assert_eq!(bad.last().unwrap()["status"], "error");
-    // The sandbox keeps the kernel to the project folder.
-    let outside = std::env::temp_dir().join("mlstudio-sandbox-escape-test.txt");
-    let escape = run(
-        &mut client,
-        &path,
-        &format!("open({:?}, 'w').write('x')", outside.display().to_string()),
-    )
-    .await;
-    assert!(
-        escape.iter().any(|e| e["type"] == "error"),
-        "a write outside the project must fail: {escape:?}"
-    );
-    assert!(!outside.exists());
-    let stopped = client
-        .stop(KernelRequest {
-            request_id: "t".into(),
-            path,
-        })
-        .await
-        .unwrap()
-        .into_inner();
-    assert_ne!(stopped.state, "idle");
-    drop(lease);
-    pool.shutdown().await;
-}
-
-/// With the real runtime, in the sandbox. Needs ML_STUDIO_TEST_PYTHON, ML_STUDIO_TEST_RUNTIME and an .onnx file in
-/// ML_STUDIO_TEST_MODEL. The model is copied into the home folder, which a sandboxed service cannot read unless
-/// told it may.
-#[cfg(target_os = "macos")]
 #[tokio::test]
 #[ignore = "needs the real runtime and a model file: see the doc comment"]
 async fn a_sandboxed_service_reads_only_what_the_project_granted() {

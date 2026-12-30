@@ -16,6 +16,13 @@ void main() {
   late MemoryArtifacts artifacts;
   late ModelsController models;
   String? picked;
+  late Directory sources;
+
+  /// A real file to import (the import copies it into the project).
+  String src(String name) {
+    final file = File(p.join(sources.path, name))..writeAsBytesSync([1, 2, 3]);
+    return file.path;
+  }
 
   final project = Project(
     id: 'p0',
@@ -62,12 +69,29 @@ void main() {
     await tester.pumpAndSettle();
   }
 
+  /// Waits for the import to end: the file is really copied, and each step of that needs real time and then a frame.
+  Future<void> importDone(WidgetTester tester) async {
+    for (var i = 0; i < 100 && models.importing.isNotEmpty; i++) {
+      await tester.runAsync(
+        () => Future<void>.delayed(const Duration(milliseconds: 20)),
+      );
+      await tester.pump();
+    }
+    await tester.pumpAndSettle();
+  }
+
   Future<void> startImport(WidgetTester tester) async {
     await tester.tap(find.text('Import model'));
     await settle(tester);
   }
 
   setUp(() {
+    sources = Directory.systemTemp.createTempSync('mls-import-src');
+    Directory(project.rootPath).createSync(recursive: true);
+    addTearDown(() {
+      sources.deleteSync(recursive: true);
+      Directory(project.rootPath).deleteSync(recursive: true);
+    });
     backend = FakeModelBackend(graph: weightsBytes(llm(layers: 2)));
     artifacts = MemoryArtifacts();
     models = ModelsController(
@@ -76,7 +100,7 @@ void main() {
       quietLog(),
       backend: backend,
     );
-    picked = '/models/llm.safetensors';
+    picked = src('llm.safetensors');
   });
 
   testWidgets('shows what was detected before anything is registered', (
@@ -98,8 +122,9 @@ void main() {
     expect(find.text('Metadata was cut short.'), findsOneWidget);
     expect(artifacts.items, isEmpty);
 
-    await tester.tap(find.text('Link to file'));
-    await tester.pumpAndSettle();
+    await tester.tap(find.text('Copy into project'));
+    // The file is really copied, which needs real time.
+    await importDone(tester);
     final (artifact, record) = artifacts.items.single;
     expect(
       (artifact.format, artifact.artifactKind),
@@ -121,14 +146,14 @@ void main() {
   });
 
   testWidgets('a graph model shows its node count and can run', (tester) async {
-    picked = '/models/m.tflite';
+    picked = src('m.tflite');
     backend.inspection = inspectionOf('tflite', 'complete', nodes: 12);
     await pumpList(tester);
     await startImport(tester);
     expect(find.text('12 nodes'), findsOneWidget);
     expect(find.text('TensorFlow Lite'), findsOneWidget);
-    await tester.tap(find.text('Link to file'));
-    await tester.pumpAndSettle();
+    await tester.tap(find.text('Copy into project'));
+    await importDone(tester);
     expect(find.byTooltip('Try the model on your own input'), findsOneWidget);
   });
 
@@ -154,7 +179,7 @@ void main() {
     ),
   ]) {
     testWidgets('a refusal (${code.wireName}) is explained', (tester) async {
-      picked = '/models/bad.pt';
+      picked = src('bad.pt');
       backend.inspectError = workerError(code, message);
       await pumpList(tester);
       await startImport(tester);
@@ -166,7 +191,6 @@ void main() {
         findsOneWidget,
       );
       expect(find.textContaining(code.wireName), findsOneWidget);
-      expect(find.text('Link to file'), findsNothing);
       expect(find.text('Copy into project'), findsNothing);
       await tester.tap(find.text('Close'));
       await tester.pumpAndSettle();
@@ -192,7 +216,7 @@ void main() {
   testWidgets('a pickle is asked about, and offered the sandbox', (
     tester,
   ) async {
-    picked = '/models/clf.pkl';
+    picked = src('clf.pkl');
     backend.inspectError = AppError(
       ErrorCode.unsafeFormatRequiresConsent,
       'Pickle files run code when they are loaded, so they are not opened '
@@ -210,7 +234,7 @@ void main() {
   testWidgets('a file is loaded in the sandbox only after consent', (
     tester,
   ) async {
-    picked = '/models/rf-detr-medium.pth';
+    picked = src('rf-detr-medium.pth');
     backend.inspectError = AppError(
       ErrorCode.unsafeFormatRequiresConsent,
       "This file asks Python to run code ('argparse.Namespace'). It was not "
@@ -223,6 +247,7 @@ void main() {
       return p.join(
         project.rootPath,
         'artifacts',
+        'models',
         'rf-detr-medium.safetensors',
       );
     };
@@ -243,7 +268,10 @@ void main() {
     await tester.tap(find.text('I trust this file, load it'));
     await settle(tester);
     expect(backend.loaded.single.$1, picked);
-    expect(backend.loaded.single.$2, p.join(project.rootPath, 'artifacts'));
+    expect(
+      backend.loaded.single.$2,
+      p.join(project.rootPath, 'artifacts', 'models'),
+    );
     expect(backend.converted, isEmpty);
     await tester.tap(find.text('Add to project'));
     await settle(tester);
@@ -252,7 +280,7 @@ void main() {
   });
 
   testWidgets('a failed sandbox load says why and can be left', (tester) async {
-    picked = '/models/needs-library.pth';
+    picked = src('needs-library.pth');
     backend.inspectError = AppError(
       ErrorCode.unsafeFormatRequiresConsent,
       "This file asks Python to run code ('rfdetr.Config').",
@@ -292,7 +320,7 @@ void main() {
   });
 
   testWidgets('a model is converted only after consent', (tester) async {
-    picked = '/models/yolov8n.pt';
+    picked = src('yolov8n.pt');
     backend.inspectError = AppError(
       ErrorCode.unsafeFormatRequiresConsent,
       "This is a full pickled model; it refers to 'ultralytics.nn.tasks.DetectionModel'.",
@@ -301,7 +329,7 @@ void main() {
     backend.onConvert = () async {
       backend.inspectError = null;
       backend.inspection = inspectionOf('onnx', 'complete', nodes: 3);
-      return p.join(project.rootPath, 'artifacts', 'yolov8n.onnx');
+      return p.join(project.rootPath, 'artifacts', 'models', 'yolov8n.onnx');
     };
     await pumpList(tester);
     await startImport(tester);
@@ -327,7 +355,7 @@ void main() {
   testWidgets('other unsafe files are not offered ONNX conversion', (
     tester,
   ) async {
-    picked = '/models/other.pt';
+    picked = src('other.pt');
     backend.inspectError = AppError(
       ErrorCode.unsafeFormatRequiresConsent,
       "This file asks Python to run code ('os.system').",
@@ -339,7 +367,7 @@ void main() {
   });
 
   testWidgets('an input shape is passed on when given', (tester) async {
-    picked = '/models/net.pt';
+    picked = src('net.pt');
     backend.inspectError = AppError(
       ErrorCode.unsafeFormatRequiresConsent,
       "This is a full pickled model; it refers to 'torch.nn.Linear'.",
@@ -348,7 +376,7 @@ void main() {
     backend.onConvert = () async {
       backend.inspectError = null;
       backend.inspection = inspectionOf('onnx', 'complete', nodes: 1);
-      return p.join(project.rootPath, 'artifacts', 'net.onnx');
+      return p.join(project.rootPath, 'artifacts', 'models', 'net.onnx');
     };
     await pumpList(tester);
     await startImport(tester);

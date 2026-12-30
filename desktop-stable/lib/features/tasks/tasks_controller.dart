@@ -6,7 +6,7 @@ import 'package:ml_studio_domain/ml_studio_domain.dart';
 import 'package:ml_studio_ipc/ml_studio_ipc.dart';
 
 import '../../core/log.dart';
-import '../../core/persistence/sqlite_repositories.dart' show newId;
+import '../../core/persistence/file_repositories.dart' show newId;
 
 const selfTestType = 'diagnostics.self_test';
 

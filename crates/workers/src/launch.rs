@@ -30,6 +30,8 @@ pub enum Role {
     Tables,
     Camera,
     Inference,
+    /// Not a service: how a notebook's kernel, and a program that runs like a cell, is confined. Kernels are the host's own
+    /// (`integrations/jupyter`); no worker of this role is started.
     Notebook,
     Tasks,
 }
@@ -257,7 +259,8 @@ pub async fn launch(supervisor: &Supervisor, spec: &WorkerSpec) -> Result<Worker
         .env("MLSTUDIO_TOKEN", &token)
         .env("PYTHONPATH", spec.runtime_dir.display().to_string())
         .env("PYTHONNOUSERSITE", "1")
-        .env("ML_STUDIO_PROJECT", spec.project_root.display().to_string());
+        // The runtime is the app's code: nothing is written into it.
+        .env("PYTHONDONTWRITEBYTECODE", "1");
     if confined {
         // Its children (a kernel, a training) cannot be confined again, so they inherit this sandbox.
         request = request.env(sandbox::ENV_MARKER, "1");

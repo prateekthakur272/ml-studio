@@ -7,7 +7,7 @@ import 'package:ml_studio_domain/ml_studio_domain.dart';
 import 'package:path/path.dart' as p;
 
 import '../../core/log.dart';
-import '../../core/persistence/sqlite_repositories.dart' show newId;
+import '../../core/persistence/file_repositories.dart' show newId;
 import '../datasets/datasets_controller.dart';
 import '../evaluations/evaluations_controller.dart';
 import '../models/models_controller.dart';
@@ -307,7 +307,7 @@ class TrainingController extends ChangeNotifier {
       bestValAcc: (details?['best_val_acc'] as num?)?.toDouble(),
       modelName: p.basename(output),
     );
-    final added = await models.import(project, output, copy: false);
+    final added = await models.import(project, output);
     if (!added) {
       return done.finished(
         'completed',

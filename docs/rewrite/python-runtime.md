@@ -9,8 +9,8 @@ environment (D-050). Nothing from a project's packages is imported into the host
 
 ## Discovery and selection
 
-Sources, in order of preference shown to the user: project-local `.venv`; uv project at
-`.mlstudio/python/` (default, created by the app); Conda environments (`conda env list --json`,
+Sources, in order of preference shown to the user: the project's `.venv` (a uv project at the project's root, created
+by the app: `pyproject.toml`, `uv.toml`, `uv.lock`); Conda environments (`conda env list --json`,
 `CONDA_PREFIX`); `pyenv`/system interpreters (`python3`, `py -0p` on Windows); a user-chosen path.
 Each candidate is **probed** by running it once (`-I -c` printing version, prefix, platform,
 installed `grpcio`/`ipykernel`) with a timeout; results are cached by (path, mtime). Remote
@@ -26,7 +26,7 @@ not installed; package changes in Conda environments call `conda`/`mamba` as sup
 ## Workers
 
 The host (`crates/workers`, called from `crates/studio-host`) asks the supervisor for one worker per (role, project[, key]):
-manager, inspector, datasets, tables, camera, tasks, notebook (per notebook, max 4) and inference (per model, max 3;
+manager, inspector, datasets, tables, camera, tasks and inference (per model, max 3;
 idle reaper). Start command: `<app python> -u <runtime>/run_service.py --role X --socket <path>` with a token, inside the
 project's sandbox. The services run on the **app's** Python (D-058); only the project's own code (kernels, training,
 conversion, the language server, the debugger) runs on the project's `.venv`. A project without an environment can
@@ -50,3 +50,11 @@ untrusted code belongs in containers/VMs (Phase 7).
 In order: `ML_STUDIO_RUNTIME` (used as given, even if wrong, so a typo is the error you see); the runtime shipped with
 the app (`resources/runtime`); in a **debug build only**, the repository's `runtime/` folder, found from the path the app
 was compiled from (so `tauri dev` works without setting anything). A release build never looks there.
+
+## Packaging (unsigned)
+
+`python3 scripts/mlstudio_pack.py build --out <folder>` makes `{python,runtime,uv}` (D-079, D-082; see
+`packaging.md`). The Tauri app carries them as `bundle.resources` (`desktop-experimental/src-tauri/tauri.conf.json`), so they sit in `Contents/Resources/` and the host's
+`resources/python`, `resources/runtime` and `resources/uv/uv` lookups find them (the shipped `uv` comes before one on PATH).
+Build: `cd desktop-experimental && pnpm tauri build --bundles app`. Not signed or notarised, and the Flutter app does not
+carry them yet.

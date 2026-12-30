@@ -3,12 +3,13 @@
 
 use sha2::{Digest, Sha256};
 
-use crate::error::{AppError, Result};
-use crate::storage::{now, Db};
+use crate::error::Result;
+use crate::files::now;
+use crate::project_files::{ProjectFiles, Sealed};
 
 #[derive(Clone)]
 pub struct NotebookTrust {
-    db: Db,
+    files: ProjectFiles,
 }
 
 fn hash(content: &[u8]) -> String {
@@ -19,58 +20,57 @@ fn hash(content: &[u8]) -> String {
 }
 
 impl NotebookTrust {
-    pub fn new(db: Db) -> Self {
-        Self { db }
+    pub fn new(files: ProjectFiles) -> Self {
+        Self { files }
+    }
+
+    /// The hash of the notebook as it was trusted, if this machine's seal is on that record.
+    async fn sealed(&self, project_id: &str, path: &str) -> Result<Option<String>> {
+        let approvals = self.files.approvals(project_id).await?;
+        Ok(approvals
+            .notebooks
+            .into_iter()
+            .find(|n| n.key == path)
+            .and_then(|n| {
+                self.files
+                    .seal()
+                    .verify(&["notebook", project_id, path, &n.value], &n.mac)
+                    .then_some(n.value)
+            }))
     }
 
     /// Trusts the notebook with this content (replacing what was trusted before for this path).
     pub async fn trust(&self, project_id: &str, path: &str, content: &[u8]) -> Result<()> {
-        let saved = sqlx::query(
-            "INSERT INTO notebook_trust (project_id, path, sha256, trusted_at) VALUES (?, ?, ?, ?) \
-             ON CONFLICT(project_id, path) DO UPDATE SET sha256 = excluded.sha256, trusted_at = excluded.trusted_at",
-        )
-        .bind(project_id)
-        .bind(path)
-        .bind(hash(content))
-        .bind(now())
-        .execute(&self.db.pool)
-        .await;
-        match saved {
-            Ok(_) => Ok(()),
-            Err(sqlx::Error::Database(e)) if e.is_foreign_key_violation() => {
-                Err(AppError::not_found("That project is not in the list."))
-            }
-            Err(e) => Err(e.into()),
-        }
+        let sha = hash(content);
+        let mac = self.files.seal().mac(&["notebook", project_id, path, &sha]);
+        self.files
+            .edit_approvals(project_id, |a| {
+                a.notebooks.retain(|n| n.key != path);
+                a.notebooks.push(Sealed {
+                    key: path.to_string(),
+                    value: sha,
+                    at: now(),
+                    mac,
+                });
+            })
+            .await
     }
 
     pub async fn is_trusted(&self, project_id: &str, path: &str, content: &[u8]) -> Result<bool> {
-        let found: Option<(String,)> =
-            sqlx::query_as("SELECT sha256 FROM notebook_trust WHERE project_id = ? AND path = ?")
-                .bind(project_id)
-                .bind(path)
-                .fetch_optional(&self.db.pool)
-                .await?;
-        Ok(found.is_some_and(|(stored,)| stored == hash(content)))
+        Ok(self
+            .sealed(project_id, path)
+            .await?
+            .is_some_and(|stored| stored == hash(content)))
     }
 
     /// Whether the notebook was trusted at all (with any content): a saved edit of a trusted notebook stays trusted.
     pub async fn was_trusted(&self, project_id: &str, path: &str) -> Result<bool> {
-        let found: Option<(i64,)> =
-            sqlx::query_as("SELECT 1 FROM notebook_trust WHERE project_id = ? AND path = ?")
-                .bind(project_id)
-                .bind(path)
-                .fetch_optional(&self.db.pool)
-                .await?;
-        Ok(found.is_some())
+        Ok(self.sealed(project_id, path).await?.is_some())
     }
 
     pub async fn revoke(&self, project_id: &str, path: &str) -> Result<()> {
-        sqlx::query("DELETE FROM notebook_trust WHERE project_id = ? AND path = ?")
-            .bind(project_id)
-            .bind(path)
-            .execute(&self.db.pool)
-            .await?;
-        Ok(())
+        self.files
+            .edit_approvals(project_id, |a| a.notebooks.retain(|n| n.key != path))
+            .await
     }
 }

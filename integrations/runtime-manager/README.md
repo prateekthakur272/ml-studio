@@ -4,7 +4,7 @@ Which Python a project uses, and the project's own environment.
 
 - **Interpreters:** `probe` runs an interpreter once (`-I`) and asks what it is; `discover` lists the project's
   `.venv`, its uv environment, Conda environments, those on PATH and uv's own, probed and de-duplicated.
-- **Environment:** `ProjectEnv` makes a uv project in `<project>/.mlstudio/python/` (`pyproject.toml`, `uv.lock`,
+- **Environment:** `ProjectEnv` makes a uv project at the project's root (`pyproject.toml`, `uv.lock`,
   `uv.toml`, `.venv`) on a Python uv downloads into a shared folder; `add`, `remove`, `state` (packages, with the
   ones the project asked for and ML Studio's own marked). Package names are checked (no URLs, no options);
   ML Studio's libraries sit in a marked block of the dependencies and cannot be removed.

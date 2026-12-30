@@ -1,19 +1,30 @@
-//! The runs of a project (training, evaluation, conversion): what was asked, how it went and what it made.
-//! This is the app's own experiment record. A run's files (checkpoints, metrics.jsonl) stay in its folder.
+//! The runs of a project (training, evaluation, conversion): what was asked, how it went and what it made. They are the
+//! app's history, not the project's: a run is a folder in the app's own folder, `<app>/runs/<project id>/<run id>/`.
+//! `run.json` is the record, `metrics.jsonl` has a row per epoch (training writes it), `output.jsonl` the end of its output
+//! (one JSON string per line), and the files the task made (checkpoints, results) are beside them. The model a run makes
+//! goes into the project.
+
+use std::path::{Path, PathBuf};
 
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
-use sqlx::FromRow;
 use ts_rs::TS;
 
-use crate::error::{AppError, Result};
-use crate::storage::{now, Db};
+use crate::error::{AppError, ErrorCode, Result};
+use crate::files::{self, now, Problem};
+use crate::project_files::ProjectFiles;
 
 const LOG_TAIL_BYTES: usize = 16 * 1024;
 pub const RUNNING: &str = "running";
 pub const COMPLETED: &str = "completed";
 pub const FAILED: &str = "failed";
 pub const CANCELLED: &str = "cancelled";
+/// The app closed while it was going.
+pub const INTERRUPTED: &str = "interrupted";
+
+pub const RECORD: &str = "run.json";
+pub const METRICS: &str = "metrics.jsonl";
+pub const LOG: &str = "output.jsonl";
 
 #[derive(Debug, Clone, Serialize, Deserialize, TS, PartialEq)]
 #[serde(rename_all = "camelCase")]
@@ -21,7 +32,8 @@ pub const CANCELLED: &str = "cancelled";
 pub struct Run {
     pub id: String,
     pub project_id: String,
-    /// `train`, `evaluate`, `convert` (to ONNX) or `load` (a pickled file into SafeTensors).
+    /// `train`, `evaluate`, `convert` (to ONNX), `load` (a pickled file into SafeTensors) or `weights` (a weights file made
+    /// into a runnable ONNX model).
     pub kind: String,
     pub name: String,
     /// `running`, `completed`, `failed` or `cancelled`.
@@ -43,78 +55,133 @@ pub struct Run {
     pub finished_at: Option<i64>,
 }
 
-#[derive(FromRow)]
-struct Row {
+/// The end of a run's output, from its `output.jsonl`: each line is one JSON string, a line of the run's output.
+fn log_tail(path: &Path) -> String {
+    files::tail_lines(path, LOG_TAIL_BYTES)
+        .iter()
+        .filter_map(|line| serde_json::from_str::<String>(line).ok())
+        .map(|line| format!("{line}\n"))
+        .collect()
+}
+
+/// What is in `run.json`.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct Record {
+    version: u32,
     id: String,
-    project_id: String,
     kind: String,
     name: String,
     status: String,
-    config: String,
-    metrics: String,
-    details: String,
-    log_tail: String,
-    run_dir: String,
+    #[serde(default)]
+    config: Value,
+    #[serde(default)]
+    details: Value,
+    #[serde(default)]
     output: Option<String>,
+    #[serde(default)]
     error: Option<String>,
+    #[serde(default)]
     progress: f64,
+    #[serde(default)]
     resumed_from: Option<String>,
     created_at: i64,
+    #[serde(default)]
     finished_at: Option<i64>,
 }
 
-impl From<Row> for Run {
-    fn from(r: Row) -> Self {
-        Run {
-            id: r.id,
-            project_id: r.project_id,
-            kind: r.kind,
-            name: r.name,
-            status: r.status,
-            config: serde_json::from_str(&r.config).unwrap_or(Value::Null),
-            metrics: serde_json::from_str(&r.metrics).unwrap_or(Value::Array(vec![])),
-            details: serde_json::from_str(&r.details).unwrap_or(Value::Null),
-            log_tail: r.log_tail,
-            run_dir: r.run_dir,
-            output: r.output,
-            error: r.error,
-            progress: r.progress,
-            resumed_from: r.resumed_from,
-            created_at: r.created_at,
-            finished_at: r.finished_at,
-        }
-    }
-}
-
-/// What it takes to record a new run.
+/// What it takes to record a new run. Its folder is `<app>/runs/<project id>/<id>/`.
 pub struct NewRun<'a> {
     pub id: &'a str,
     pub project_id: &'a str,
     pub kind: &'a str,
     pub name: &'a str,
     pub config: &'a Value,
-    pub run_dir: &'a str,
     pub resumed_from: Option<&'a str>,
+}
+
+/// Run records that cannot be read.
+pub(crate) fn check(files: &ProjectFiles) -> Vec<Problem> {
+    let mut out = vec![];
+    for (_, dir) in files.runs_dirs() {
+        for folder in files::subdirs(&dir) {
+            let path = folder.join(RECORD);
+            if path.is_file() {
+                if let Err(error) = files::read_json::<Record>(&path) {
+                    out.push(Problem {
+                        path: path.to_string_lossy().to_string(),
+                        message: error.details.unwrap_or(error.message),
+                    });
+                }
+            }
+        }
+    }
+    out
 }
 
 #[derive(Clone)]
 pub struct Runs {
-    db: Db,
+    files: ProjectFiles,
 }
 
-const COLUMNS: &str =
-    "id, project_id, kind, name, status, config, metrics, details, log_tail, run_dir, \
-                       output, error, progress, resumed_from, created_at, finished_at";
-
 impl Runs {
-    pub fn new(db: Db) -> Self {
-        Self { db }
+    pub fn new(files: ProjectFiles) -> Self {
+        Self { files }
+    }
+
+    /// The folder of a run: where the task is told to write what it makes.
+    pub fn folder(&self, project_id: &str, run_id: &str) -> PathBuf {
+        self.files.run_folder(project_id, run_id)
+    }
+
+    fn record_path(&self, project_id: &str, id: &str) -> PathBuf {
+        self.folder(project_id, id).join(RECORD)
+    }
+
+    fn assemble(&self, project_id: &str, root: &Path, record: Record) -> Run {
+        let folder = self.folder(project_id, &record.id);
+        let metrics: Vec<Value> = std::fs::read_to_string(folder.join(METRICS))
+            .unwrap_or_default()
+            .lines()
+            .filter_map(|line| serde_json::from_str(line).ok())
+            .collect();
+        Run {
+            id: record.id,
+            project_id: project_id.to_string(),
+            kind: record.kind,
+            name: record.name,
+            status: record.status,
+            config: record.config,
+            metrics: Value::Array(metrics),
+            details: record.details,
+            log_tail: log_tail(&folder.join(LOG)),
+            run_dir: folder.to_string_lossy().to_string(),
+            output: record.output.map(|o| files::load_path(root, &o)),
+            error: record.error,
+            progress: record.progress,
+            resumed_from: record.resumed_from,
+            created_at: record.created_at,
+            finished_at: record.finished_at,
+        }
+    }
+
+    /// The project a run belongs to.
+    async fn locate(&self, id: &str) -> Result<String> {
+        if !files::safe_id(id) {
+            return Err(AppError::not_found("That run does not exist."));
+        }
+        self.files
+            .project_of_run(id, RECORD)
+            .ok_or_else(|| AppError::not_found("That run does not exist."))
     }
 
     pub async fn create(&self, new: NewRun<'_>) -> Result<Run> {
-        if !matches!(new.kind, "train" | "evaluate" | "convert" | "load") {
+        if !matches!(
+            new.kind,
+            "train" | "evaluate" | "convert" | "load" | "weights"
+        ) {
             return Err(AppError::invalid(
-                "A run is a train, evaluate, convert or load run.",
+                "A run is a train, evaluate, convert, load or weights run.",
             ));
         }
         let name = new.name.trim();
@@ -123,86 +190,112 @@ impl Runs {
                 "A run name is 1 to 120 characters on one line.",
             ));
         }
-        let saved = sqlx::query(
-            "INSERT INTO runs (id, project_id, kind, name, status, config, run_dir, resumed_from, created_at) \
-             VALUES (?, ?, ?, ?, 'running', ?, ?, ?, ?)",
-        )
-        .bind(new.id)
-        .bind(new.project_id)
-        .bind(new.kind)
-        .bind(name)
-        .bind(new.config.to_string())
-        .bind(new.run_dir)
-        .bind(new.resumed_from)
-        .bind(now())
-        .execute(&self.db.pool)
-        .await;
-        match saved {
-            Ok(_) => self.get(new.id).await,
-            Err(sqlx::Error::Database(e)) if e.is_foreign_key_violation() => {
-                Err(AppError::not_found("That project is not in the list."))
-            }
-            Err(e) => Err(e.into()),
+        if !files::safe_id(new.id) {
+            return Err(AppError::invalid("A run id is letters, digits, - or _."));
         }
+        let root = self.files.root_of(new.project_id).await?;
+        let _guard = self.files.guard().await;
+        let path = self.record_path(new.project_id, new.id);
+        if path.exists() {
+            return Err(AppError::new(
+                ErrorCode::AlreadyExists,
+                "A run with that id exists.",
+            ));
+        }
+        let record = Record {
+            version: 1,
+            id: new.id.to_string(),
+            kind: new.kind.to_string(),
+            name: name.to_string(),
+            status: RUNNING.into(),
+            config: new.config.clone(),
+            details: Value::Null,
+            output: None,
+            error: None,
+            progress: 0.0,
+            resumed_from: new.resumed_from.map(String::from),
+            created_at: now(),
+            finished_at: None,
+        };
+        files::write_json(&path, &record)?;
+        Ok(self.assemble(new.project_id, &root, record))
     }
 
     pub async fn get(&self, id: &str) -> Result<Run> {
-        let row: Option<Row> = sqlx::query_as(&format!("SELECT {COLUMNS} FROM runs WHERE id = ?"))
-            .bind(id)
-            .fetch_optional(&self.db.pool)
-            .await?;
-        row.map(Run::from)
-            .ok_or_else(|| AppError::not_found("That run does not exist."))
+        let project_id = self.locate(id).await?;
+        let root = self.files.root_of(&project_id).await?;
+        let record = files::read_json::<Record>(&self.record_path(&project_id, id))?
+            .ok_or_else(|| AppError::not_found("That run does not exist."))?;
+        Ok(self.assemble(&project_id, &root, record))
+    }
+
+    fn records(&self, project_id: &str) -> Vec<Record> {
+        let mut out = vec![];
+        for folder in files::subdirs(&self.files.runs_dir(project_id)) {
+            let path = folder.join(RECORD);
+            if !path.is_file() {
+                continue;
+            }
+            match files::read_json::<Record>(&path) {
+                Ok(Some(record)) => out.push(record),
+                Ok(None) => {}
+                Err(error) => tracing::warn!(%error, "a run record was skipped"),
+            }
+        }
+        out
     }
 
     /// Newest first.
     pub async fn list(&self, project_id: &str) -> Result<Vec<Run>> {
-        let rows: Vec<Row> = sqlx::query_as(&format!(
-            "SELECT {COLUMNS} FROM runs WHERE project_id = ? ORDER BY created_at DESC, id"
-        ))
-        .bind(project_id)
-        .fetch_all(&self.db.pool)
-        .await?;
-        Ok(rows.into_iter().map(Run::from).collect())
+        let root = self.files.root_of(project_id).await?;
+        let mut records = self.records(project_id);
+        records.sort_by(|a, b| b.created_at.cmp(&a.created_at).then(a.id.cmp(&b.id)));
+        Ok(records
+            .into_iter()
+            .map(|r| self.assemble(project_id, &root, r))
+            .collect())
     }
 
-    /// Appends one metrics row (atomic in the database, so concurrent events keep their order).
-    pub async fn append_metric(&self, id: &str, row: &Value) -> Result<()> {
-        sqlx::query("UPDATE runs SET metrics = json_insert(metrics, '$[#]', json(?)) WHERE id = ?")
-            .bind(row.to_string())
-            .bind(id)
-            .execute(&self.db.pool)
-            .await?;
-        Ok(())
+    /// Changes a record; `change` returns whether anything was changed.
+    async fn edit(&self, id: &str, change: impl FnOnce(&mut Record) -> bool) -> Result<bool> {
+        let project_id = self.locate(id).await?;
+        let _guard = self.files.guard().await;
+        let path = self.record_path(&project_id, id);
+        let mut record = files::read_json::<Record>(&path)?
+            .ok_or_else(|| AppError::not_found("That run does not exist."))?;
+        if !change(&mut record) {
+            return Ok(false);
+        }
+        files::write_json(&path, &record)?;
+        Ok(true)
     }
 
     pub async fn set_progress(&self, id: &str, progress: f64) -> Result<()> {
-        sqlx::query("UPDATE runs SET progress = ? WHERE id = ? AND status = 'running'")
-            .bind(progress.clamp(0.0, 1.0))
-            .bind(id)
-            .execute(&self.db.pool)
-            .await?;
+        self.edit(id, |r| {
+            if r.status != RUNNING {
+                return false;
+            }
+            r.progress = progress.clamp(0.0, 1.0);
+            true
+        })
+        .await?;
         Ok(())
     }
 
-    /// Adds a log line; only the last 16 KiB are kept in the database.
+    /// Adds a log line; only the end of the output is kept.
     pub async fn append_log(&self, id: &str, line: &str) -> Result<()> {
-        let run = self.get(id).await?;
-        let mut text = run.log_tail;
-        text.push_str(line);
-        text.push('\n');
-        if text.len() > LOG_TAIL_BYTES {
-            let mut cut = text.len() - LOG_TAIL_BYTES;
-            while !text.is_char_boundary(cut) {
-                cut += 1;
-            }
-            text = text[cut..].to_string();
+        let project_id = self.locate(id).await?;
+        let path = self.folder(&project_id, id).join(LOG);
+        let _guard = self.files.guard().await;
+        files::append_line(&path, &serde_json::to_string(line)?)?;
+        let size = std::fs::metadata(&path)
+            .map(|m| m.len() as usize)
+            .unwrap_or(0);
+        if size > LOG_TAIL_BYTES * 4 {
+            let mut kept = files::tail_lines(&path, LOG_TAIL_BYTES).join("\n");
+            kept.push('\n');
+            files::write_atomic(&path, kept.as_bytes())?;
         }
-        sqlx::query("UPDATE runs SET log_tail = ? WHERE id = ?")
-            .bind(text)
-            .bind(id)
-            .execute(&self.db.pool)
-            .await?;
         Ok(())
     }
 
@@ -218,68 +311,55 @@ impl Runs {
         if status == RUNNING {
             return Err(AppError::invalid("A finished run is not running."));
         }
-        let done = sqlx::query(
-            "UPDATE runs SET status = ?, output = ?, error = ?, details = ?, finished_at = ?, \
-             progress = CASE WHEN ? = 'completed' THEN 1 ELSE progress END \
-             WHERE id = ? AND status = 'running'",
-        )
-        .bind(status)
-        .bind(output)
-        .bind(error)
-        .bind(details.to_string())
-        .bind(now())
-        .bind(status)
-        .bind(id)
-        .execute(&self.db.pool)
-        .await?;
-        Ok(done.rows_affected() == 1)
+        let project_id = self.locate(id).await?;
+        let root = self.files.root_of(&project_id).await?;
+        let stored_output = output.map(|o| files::store_path(&root, o));
+        self.edit(id, |r| {
+            if r.status != RUNNING {
+                return false;
+            }
+            r.status = status.to_string();
+            r.output = stored_output;
+            r.error = error.map(String::from);
+            r.details = details.clone();
+            r.finished_at = Some(now());
+            if status == COMPLETED {
+                r.progress = 1.0;
+            }
+            true
+        })
+        .await
     }
 
     /// At start, runs left "running" by a previous app session have no process any more.
     pub async fn fail_interrupted(&self) -> Result<u64> {
-        let done = sqlx::query(
-            "UPDATE runs SET status = 'failed', error = 'The app closed while this run was going.', finished_at = ? \
-             WHERE status = 'running'",
-        )
-        .bind(now())
-        .execute(&self.db.pool)
-        .await?;
-        Ok(done.rows_affected())
-    }
-
-    /// A project's run folders moved from `old` to `new` (the layout changed): the stored paths follow.
-    /// Only paths that start with `old` followed by a separator are changed.
-    pub async fn rebase_paths(&self, project_id: &str, old: &str, new: &str) -> Result<u64> {
-        let prefix = format!("{}/", old.trim_end_matches('/'));
-        let target = format!("{}/", new.trim_end_matches('/'));
-        let mut changed = 0;
-        for column in ["run_dir", "output"] {
-            let sql = format!(
-                "UPDATE runs SET {column} = ? || substr({column}, length(?) + 1) \
-                 WHERE project_id = ? AND substr({column}, 1, length(?)) = ?"
-            );
-            changed += sqlx::query(&sql)
-                .bind(&target)
-                .bind(&prefix)
-                .bind(project_id)
-                .bind(&prefix)
-                .bind(&prefix)
-                .execute(&self.db.pool)
-                .await?
-                .rows_affected();
+        let mut total = 0;
+        let _guard = self.files.guard().await;
+        for (project_id, _) in self.files.runs_dirs() {
+            for mut record in self.records(&project_id) {
+                if record.status != RUNNING {
+                    continue;
+                }
+                record.status = INTERRUPTED.into();
+                record.error = Some("The app closed while this run was going.".into());
+                record.finished_at = Some(now());
+                files::write_json(&self.record_path(&project_id, &record.id), &record)?;
+                total += 1;
+            }
         }
-        Ok(changed)
+        Ok(total)
     }
 
+    /// Removes the run: its folder in the app, with its record, metrics, output and everything the task made there (the
+    /// model it made in the project is not touched).
     pub async fn delete(&self, id: &str) -> Result<()> {
         let run = self.get(id).await?;
         if run.status == RUNNING {
             return Err(AppError::invalid("Cancel the run before deleting it."));
         }
-        sqlx::query("DELETE FROM runs WHERE id = ?")
-            .bind(id)
-            .execute(&self.db.pool)
-            .await?;
+        let project_id = self.locate(id).await?;
+        let _guard = self.files.guard().await;
+        let _ = std::fs::remove_dir_all(self.folder(&project_id, id));
         Ok(())
     }
 }

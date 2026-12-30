@@ -111,10 +111,8 @@ class _LauncherWindowState extends State<LauncherWindow> {
       }
     }
 
-    final cfg = ProjectFolder.readSync(normalized);
-    if (cfg.hasProjectManifest) {
-      // The folder is a project this database has lost track of (a new
-      // database, or a folder copied from another computer).
+    if (ProjectFolder.isProject(normalized)) {
+      // The folder is a project the app does not list yet (it was cloned, copied from another computer, or made by hand).
       await widget.projects.register(normalized);
       if (!mounted) return;
       final failure = widget.projects.error;
@@ -494,7 +492,7 @@ class _LauncherWindowState extends State<LauncherWindow> {
         _StartLinkRow(
           icon: Icons.add_box_outlined,
           label: 'New project',
-          subtitle: 'Create a project subfolder with .mlstudio config',
+          subtitle: 'Create a project subfolder',
           onTap: _openNewProjectDialog,
         ),
         _StartLinkRow(

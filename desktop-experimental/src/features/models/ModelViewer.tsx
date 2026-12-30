@@ -5,6 +5,7 @@ import { toAppError } from "../../ipc";
 import { tick } from "../runs/LineChart";
 import { formatCount, formatSize, isDangerWarning, shapeText } from "./format";
 import { ConsentDialog, type ConsentKind } from "./ConsentDialog";
+import { WeightsDialog, type WeightsOptions } from "./WeightsDialog";
 import { layoutGraph, MAX_DRAWN, NODE_H, NODE_W } from "./graph";
 
 export type ModelViewerApi = {
@@ -12,6 +13,8 @@ export type ModelViewerApi = {
   tensor: (path: string, name: string) => Promise<TensorPreview>;
   /** Starts a run that loads the file (which runs code from it) after the person agreed: `convert` makes ONNX, `load` SafeTensors. */
   start?: (kind: ConsentKind, source: string, shape: number[] | null) => Promise<Run>;
+  /** Starts a run that makes a runnable ONNX model from a file of weights. Nothing in the file runs, so it needs no consent. */
+  makeRunnable?: (source: string, options: WeightsOptions) => Promise<Run>;
 };
 
 /** A pickle that is not read in place is offered a sandboxed load. */
@@ -116,6 +119,7 @@ export function ModelViewer({ api, onStarted }: { api: ModelViewerApi; onStarted
   const [preview, setPreview] = useState<TensorPreview | null>(null);
   const [previewError, setPreviewError] = useState<string | null>(null);
   const [asking, setAsking] = useState<ConsentKind | null>(null);
+  const [weights, setWeights] = useState(false);
   const [starting, setStarting] = useState(false);
 
   const inspect = async (target: string) => {
@@ -156,8 +160,26 @@ export function ModelViewer({ api, onStarted }: { api: ModelViewerApi; onStarted
       setStarting(false);
     }
   };
+  const makeRunnable = async (options: WeightsOptions) => {
+    if (!api.makeRunnable) return;
+    setStarting(true);
+    try {
+      const run = await api.makeRunnable(shownPath || path.trim(), options);
+      setWeights(false);
+      onStarted?.(run);
+    } catch (e) {
+      setWeights(false);
+      setError(toAppError(e).message);
+    } finally {
+      setStarting(false);
+    }
+  };
   const details0 = model && model.details && typeof model.details === "object" ? (model.details as Record<string, unknown>) : {};
   const canConvert = !!api.start && model !== null && details0.layout === "pickled_model" && !details0.risky_references;
+  // Weights alone: a PyTorch or SafeTensors file with tensors and no operators (a whole model is converted instead).
+  const canMakeRunnable =
+    !!api.makeRunnable && model !== null && (model.format === "pytorch" || model.format === "safetensors") &&
+    model.nodeCount === 0 && model.tensorCount > 0 && details0.layout !== "pickled_model";
   const canLoadFile = !!api.start && error !== null && LOADABLE.test(path.trim());
   const chosen = model?.tensors.find((t) => t.name === selected) ?? null;
   const cut = model !== null && model.tensors.length < model.tensorCount;
@@ -184,6 +206,7 @@ export function ModelViewer({ api, onStarted }: { api: ModelViewerApi; onStarted
           {canLoadFile && <> <button className="btn" onClick={() => setAsking("load")}>Load it in the sandbox…</button></>}
         </div>
       )}
+      {weights && <WeightsDialog path={shownPath || path.trim()} busy={starting} onConfirm={(o) => void makeRunnable(o)} onCancel={() => setWeights(false)} />}
       {asking && <ConsentDialog kind={asking} path={shownPath || path.trim()} busy={starting} onConfirm={(shape) => void startRun(shape)} onCancel={() => setAsking(null)} />}
       {model && (
         <>
@@ -196,6 +219,7 @@ export function ModelViewer({ api, onStarted }: { api: ModelViewerApi; onStarted
             {model.tensorCount > 0 && <span>{formatCount(model.parameterCount)} parameters in {formatCount(model.tensorCount)} tensors</span>}
             {model.nodeCount > 0 && <span>{formatCount(model.nodeCount)} operators</span>}
             {canConvert && <button className="btn" onClick={() => setAsking("convert")}>Convert to ONNX…</button>}
+            {canMakeRunnable && <button className="btn" onClick={() => setWeights(true)}>Make runnable (ONNX)…</button>}
           </div>
           {model.warnings.length > 0 && (
             <ul className="text-xs" aria-label="Warnings">

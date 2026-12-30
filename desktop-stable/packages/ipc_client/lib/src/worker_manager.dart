@@ -48,6 +48,21 @@ class WorkerManager {
 
   RuntimeClient? get client => _state == WorkerState.ready ? _client : null;
 
+  /// The client, starting the runtime first when it is not up (idle, or failed earlier: that is tried again), so a screen
+  /// never has to tell the person to start it. Throws the reason when it cannot be started.
+  Future<RuntimeClient> ensureClient() async {
+    if (_state != WorkerState.ready) await start();
+    final ready = client;
+    if (ready != null) return ready;
+    throw _error ??
+        AppError(
+          ErrorCode.workerDisconnected,
+          'The Python runtime could not be started.',
+          component: 'worker',
+          recoverable: true,
+        );
+  }
+
   /// Failures are reported through [state] and [error], not thrown.
   Future<void> start() {
     if (_state == WorkerState.ready) return Future.value();

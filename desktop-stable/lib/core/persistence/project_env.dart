@@ -2,15 +2,14 @@ import 'dart:io';
 
 import 'package:path/path.dart' as p;
 
-/// Where a project keeps its own Python environment: a small uv project in
-/// `<project>/.mlstudio/python/` with its packages (`pyproject.toml`), their
-/// exact versions (`uv.lock`), its uv settings (`uv.toml`) and the environment
-/// (`.venv`). Nothing here is shared with another project.
+/// Where a project keeps its own Python environment: a small uv project at the
+/// project's root, with its packages (`pyproject.toml`), their exact versions
+/// (`uv.lock`), its uv settings (`uv.toml`) and the environment (`.venv`).
+/// Nothing here is shared with another project.
 class ProjectEnv {
   ProjectEnv._();
 
-  static String folderOf(String projectRoot) =>
-      p.join(projectRoot, '.mlstudio', 'python');
+  static String folderOf(String projectRoot) => projectRoot;
 
   /// The environment's Python, whether or not it exists yet.
   static String pythonOf(String projectRoot) => p.join(

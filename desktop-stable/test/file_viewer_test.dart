@@ -360,9 +360,7 @@ void main() {
   });
 
   group('in the explorer', () {
-    testWidgets('clicking a file in Files view opens it read-only in a tab', (
-      tester,
-    ) async {
+    testWidgets('clicking a file opens it read-only in a tab', (tester) async {
       tester.view.physicalSize = const Size(1280, 800);
       tester.view.devicePixelRatio = 1;
       addTearDown(tester.view.reset);
@@ -395,12 +393,6 @@ void main() {
       );
       await tester.pumpAndSettle();
 
-      // Switch the explorer to the Files view.
-      await tester.tap(find.byTooltip('Switch explorer view'));
-      await tester.pumpAndSettle();
-      await tester.tap(find.text('Files'));
-      await tester.pumpAndSettle();
-
       // Files are read in a background isolate, which needs real time: wait
       // until the loading spinner is gone.
       Future<void> settle() async {
@@ -426,7 +418,7 @@ void main() {
       );
 
       // Another file opens in its own tab; the first stays open.
-      await tester.tap(find.text('src'));
+      await tester.tap(find.text('src/'));
       await tester.pumpAndSettle();
       await tester.tap(find.text('train.py'));
       await settle();

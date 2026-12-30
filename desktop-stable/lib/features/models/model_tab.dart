@@ -13,6 +13,7 @@ class ModelTab extends StatelessWidget {
     required this.artifactId,
     required this.onOpenPlayground,
     this.onEvaluate,
+    this.onMakeRunnable,
   });
 
   final ModelsController models;
@@ -21,6 +22,9 @@ class ModelTab extends StatelessWidget {
 
   /// Starts an evaluation of this model; the button is hidden when null.
   final VoidCallback? onEvaluate;
+
+  /// Makes a runnable model from these weights (a weights-only file); the button is hidden when null.
+  final VoidCallback? onMakeRunnable;
 
   @override
   Widget build(BuildContext context) {
@@ -37,6 +41,7 @@ class ModelTab extends StatelessWidget {
             controller: models.browser(artifactId)!,
             playgroundReason: blocked,
             onOpenPlayground: onOpenPlayground,
+            onMakeRunnable: onMakeRunnable,
           );
         }
         return ModelView(

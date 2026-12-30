@@ -99,10 +99,6 @@ class Inference(pb_grpc.InferenceServiceServicer):
                 frames.close()  # releases the camera
 
 
-def _generate_events(path: str, request_json: str, stop: threading.Event):
-    return registry.runner_for(path).generate(path, request_json, stop)
-
-
 def _describe(path: str) -> dict:
     return registry.runner_for(path).describe_model(path)
 

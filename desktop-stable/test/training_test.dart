@@ -9,6 +9,7 @@ import 'package:ml_studio_desktop/core/log.dart';
 import 'package:ml_studio_desktop/features/datasets/dataset_backend.dart';
 import 'package:ml_studio_desktop/features/datasets/datasets_controller.dart';
 import 'package:ml_studio_desktop/features/models/models_controller.dart';
+import 'package:ml_studio_desktop/features/presets/presets_controller.dart';
 import 'package:ml_studio_desktop/features/training/training_backend.dart';
 import 'package:ml_studio_desktop/features/training/training_controller.dart';
 import 'package:ml_studio_desktop/features/training/training_dialog.dart';
@@ -62,7 +63,7 @@ class _Backend implements TrainingBackend {
           TaskUpdate(metrics: {..._rows[1]}),
           const TaskUpdate(
             status: TaskStatus.completed,
-            output: '/p/models/pets-net.onnx',
+            output: '/p/artifacts/models/pets-net.onnx',
             details: {'best_epoch': 2, 'best_val_acc': 0.9},
           ),
         ]);
@@ -233,7 +234,7 @@ void main() {
     expect(config.containsKey('weights'), isFalse);
     expect(config.containsKey('resume'), isFalse);
 
-    expect(modelBackend.inspected, ['/p/models/pets-net.onnx']);
+    expect(modelBackend.inspected, ['/p/artifacts/models/pets-net.onnx']);
     expect(models.modelsOf('p')!.single.$1.displayName, 'pets-net.onnx');
     expect(training.live, isEmpty);
     expect(await training.metricsOf(run), hasLength(2));
@@ -466,4 +467,162 @@ void main() {
     expect(find.text('Epochs: 1 to 1000.'), findsOneWidget);
     expect(backend.configuration, isNull);
   });
+  group('presets in the dialog', () {
+    late _PresetStore store;
+    late PresetsController presets;
+
+    Future<void> open(WidgetTester tester) async {
+      tester.view.physicalSize = const Size(1000, 1400);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.reset);
+      await build();
+      store = _PresetStore()
+        ..items = [
+          Preset(
+            kind: 'train',
+            name: 'quick',
+            config: {
+              'dataset': 'pets',
+              'model': 'simple_cnn',
+              'epochs': 3,
+              'batch_size': 16,
+              'image_size': 64,
+              'lr': 0.05,
+              'optimizer': 'sgd',
+              'device': 'cpu',
+              'augment': {'flip': false, 'color': true},
+            },
+          ),
+          Preset(
+            kind: 'train',
+            name: 'elsewhere',
+            config: {'dataset': 'gone', 'epochs': 7},
+          ),
+          Preset(kind: 'evaluate', name: 'strict', config: {'confidence': 0.9}),
+        ];
+      presets = PresetsController(store);
+      await presets.load('p');
+      await tester.pumpWidget(
+        withServices(
+          FakeServices(),
+          TrainingDialog(
+            project: project,
+            training: training,
+            presets: presets,
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+    }
+
+    Future<void> pick(WidgetTester tester, String name) async {
+      await tester.tap(find.byKey(const ValueKey('preset-pick')));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text(name).last);
+      await tester.pumpAndSettle();
+    }
+
+    testWidgets(
+      'fills the form from a preset, and what is started is what the preset said',
+      (tester) async {
+        await open(tester);
+        await pick(tester, 'quick');
+        await tester.tap(find.byKey(const ValueKey('train-start')));
+        await tester.pumpAndSettle();
+        final config = backend.configuration!;
+        expect(config['model'], 'simple_cnn');
+        expect(config['epochs'], 3);
+        expect(config['batch_size'], 16);
+        expect(config['image_size'], 64);
+        expect(config['lr'], 0.05);
+        expect(config['optimizer'], 'sgd');
+        expect(config['device'], 'cpu');
+      },
+    );
+
+    testWidgets('offers only the presets for training', (tester) async {
+      await open(tester);
+      await tester.tap(find.byKey(const ValueKey('preset-pick')));
+      await tester.pumpAndSettle();
+      expect(find.text('quick'), findsWidgets);
+      expect(find.text('strict'), findsNothing);
+    });
+
+    testWidgets(
+      'says so when the preset names a dataset this project does not have',
+      (tester) async {
+        await open(tester);
+        await pick(tester, 'elsewhere');
+        expect(
+          find.textContaining('“gone” is not in this project'),
+          findsOneWidget,
+        );
+      },
+    );
+
+    testWidgets('saves what is in the form as a preset', (tester) async {
+      await open(tester);
+      await tester.enterText(
+        find.descendant(
+          of: find.byKey(const ValueKey('train-epochs')),
+          matching: find.byType(EditableText),
+        ),
+        '9',
+      );
+      await tester.tap(find.byKey(const ValueKey('preset-save-as')));
+      await tester.pumpAndSettle();
+      await tester.enterText(find.byType(EditableText).last, 'nine epochs');
+      await tester.pump();
+      await tester.tap(find.byKey(const ValueKey('rename-confirm')));
+      await tester.pumpAndSettle();
+      final saved = store.items.firstWhere((p) => p.name == 'nine epochs');
+      expect(saved.kind, 'train');
+      expect(saved.config['epochs'], 9);
+      expect(saved.config['dataset'], 'pets');
+      expect(saved.config['augment'], {'flip': true, 'color': false});
+    });
+
+    testWidgets('will not save a form with a number that is not one', (
+      tester,
+    ) async {
+      await open(tester);
+      await tester.enterText(
+        find.descendant(
+          of: find.byKey(const ValueKey('train-epochs')),
+          matching: find.byType(EditableText),
+        ),
+        '0',
+      );
+      await tester.tap(find.byKey(const ValueKey('preset-save-as')));
+      await tester.pumpAndSettle();
+      expect(find.text('Epochs: 1 to 1000.'), findsOneWidget);
+      expect(store.items.where((p) => p.name == 'nine epochs'), isEmpty);
+    });
+  });
+}
+
+class _PresetStore implements PresetsBackend {
+  List<Preset> items = [];
+
+  @override
+  Future<({List<Preset> presets, List<String> problems})> list(
+    String projectId,
+  ) async =>
+      (presets: [for (final p in items) p.copy()], problems: const <String>[]);
+  @override
+  Future<void> save(String projectId, Preset preset) async {
+    items = [
+      for (final p in items)
+        if (!(p.kind == preset.kind && p.name == preset.name)) p,
+      preset.copy(),
+    ];
+  }
+
+  @override
+  Future<void> delete(String projectId, String kind, String name) async {
+    items = [
+      for (final p in items)
+        if (!(p.kind == kind && p.name == name)) p,
+    ];
+  }
 }

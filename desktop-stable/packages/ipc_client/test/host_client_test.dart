@@ -32,7 +32,7 @@ void main() {
       }) as Map<String, dynamic>;
       expect(made['name'], 'Faces');
       expect(
-        File(p.join(place.path, 'Faces', 'mlstudio.yaml')).existsSync(),
+        File(p.join(place.path, 'Faces', 'projectspec.json')).existsSync(),
         isTrue,
       );
       await heard.timeout(const Duration(seconds: 5));

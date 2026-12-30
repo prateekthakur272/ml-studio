@@ -35,16 +35,7 @@ class HostEvaluationBackend implements EvaluationBackend {
 
   @override
   Future<ModelSignature> describe(String modelPath) async {
-    final client = worker.client;
-    if (client == null) {
-      throw AppError(
-        ErrorCode.workerDisconnected,
-        'The Python runtime is not ready.',
-        component: 'evaluations',
-        recoverable: true,
-      );
-    }
-    return client.describeModel(modelPath);
+    return (await worker.ensureClient()).describeModel(modelPath);
   }
 
   @override

@@ -35,7 +35,7 @@ pub struct RegisterModel {
 }
 
 pub(crate) fn registry_root(project_root: &str) -> PathBuf {
-    Path::new(project_root).join("registry")
+    Path::new(project_root).join("artifacts").join("models")
 }
 
 fn io(message: String) -> AppError {
@@ -62,7 +62,7 @@ async fn source_of(
             if run.project_id != request.project_id {
                 return Err(AppError::not_found("That run is not in this project."));
             }
-            if !matches!(run.kind.as_str(), "train" | "convert" | "load")
+            if !matches!(run.kind.as_str(), "train" | "convert" | "load" | "weights")
                 || run.status != "completed"
             {
                 return Err(AppError::invalid(
@@ -118,13 +118,20 @@ pub(crate) async fn register_with(core: &Core, request: RegisterModel) -> Reply<
             return Err(e);
         }
     };
+    // The record made the version's folder (with `version.json`); the copied model goes into it.
     let final_dir = registry::version_dir(&root, &version.name, version.version);
-    let moved = std::fs::create_dir_all(final_dir.parent().unwrap_or(&root))
-        .and_then(|()| std::fs::rename(&incoming, &final_dir));
+    let moved = std::fs::create_dir_all(&final_dir).and_then(|()| {
+        for entry in std::fs::read_dir(&incoming)? {
+            let entry = entry?;
+            std::fs::rename(entry.path(), final_dir.join(entry.file_name()))?;
+        }
+        std::fs::remove_dir(&incoming)
+    });
     if let Err(e) = moved {
         // No record without its file.
         let _ = core.models.delete(&version.id).await;
         let _ = std::fs::remove_dir_all(&incoming);
+        let _ = registry::remove(&root, &version.name, version.version);
         return Err(io(format!(
             "The model could not be put in the registry: {e}"
         )));
@@ -279,19 +286,20 @@ mod tests {
                         kind,
                         name: id,
                         config: &json!({}),
-                        run_dir: "/r",
                         resumed_from: None,
                     })
                     .await
                     .unwrap();
-                core.runs
-                    .append_metric(id, &json!({"epoch": 1, "val_acc": 0.5}))
-                    .await
-                    .unwrap();
-                core.runs
-                    .append_metric(id, &json!({"epoch": 2, "val_acc": 0.8}))
-                    .await
-                    .unwrap();
+                let run = core.runs.get(id).await.unwrap();
+                std::fs::write(
+                    std::path::Path::new(&run.run_dir).join("metrics.jsonl"),
+                    format!(
+                        "{}\n{}\n",
+                        json!({"epoch": 1, "val_acc": 0.5}),
+                        json!({"epoch": 2, "val_acc": 0.8})
+                    ),
+                )
+                .unwrap();
             }
         };
         make("t1", "train").await;
@@ -386,7 +394,13 @@ mod tests {
         core.models.set_stage(&v.id, "archived").await.unwrap();
         delete_with(&core, &root, &v.id).await.unwrap();
         assert!(!file.exists());
-        assert!(!registry_root(&root).join("cls").exists());
+        // Only the model's counter stays, so the number is never given again.
+        let left: Vec<_> = std::fs::read_dir(registry_root(&root).join("cls"))
+            .unwrap()
+            .flatten()
+            .map(|e| e.file_name().to_string_lossy().to_string())
+            .collect();
+        assert_eq!(left, vec!["model.json".to_string()]);
         assert!(core.models.list(&pid).await.unwrap().is_empty());
     }
 

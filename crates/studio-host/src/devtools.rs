@@ -81,7 +81,7 @@ pub async fn lsp_start(
     events: Channel<ServerEvent>,
 ) -> Reply<LspStarted> {
     let state = app.state();
-    let (root, python) = crate::editor::python_of(state, &project_id).await?;
+    let (root, python) = crate::editor::python_of_making(app, &project_id).await?;
     let server = bin_next_to(&python, "basedpyright-langserver");
     if !server.is_file() {
         return Err(AppError::new(
@@ -172,7 +172,7 @@ pub async fn debug_start(
     events: Channel<ServerEvent>,
 ) -> Reply<String> {
     let state = app.state();
-    let (root, python) = crate::editor::python_of(state, &project_id).await?;
+    let (root, python) = crate::editor::python_of_making(app, &project_id).await?;
     let workspace =
         Workspace::new(&root).map_err(|e| AppError::new(ErrorCode::NotFound, e.to_string()))?;
     let file = workspace

@@ -16,6 +16,7 @@ sandbox = { path = "../sandbox" }
 files = { path = "../files" }
 git = { path = "../../integrations/git" }
 devtools = { path = "../../integrations/devtools" }
+jupyter = { path = "../../integrations/jupyter" }
 monitor = { path = "../monitor" }
 tonic = "0.12"
 tokio-util = "0.7"

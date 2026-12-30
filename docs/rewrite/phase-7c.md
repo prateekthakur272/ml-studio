@@ -1,12 +1,12 @@
 # Phase 7c: the project as YAML files (done for the manifest and workflows)
 
 Owner's direction: "a project is a folder with config files as a YAML DSL". Scope chosen: **the manifest and the
-workflows**. Run history, registry records and the interpreter choice made in the app stay in the app database.
+workflows**. Run history, registry records and the interpreter choice are kept in the project's own folder too (`storage.md`).
 The reference for the files is `docs/project-file.md`.
 
 ## What changed
 
-- **`crates/projectfile`** (new project): `mlstudio.yaml` (`version`, `name`, `python.interpreter`, `sandbox`,
+- **`crates/projectfile`** (new project): `projectspec.yaml` (`version`, `name`, `python.interpreter`, `sandbox`,
   `datasets`); unknown keys and wrong types are errors with line and column; `create` never replaces an existing
   file (so hand-written comments are safe); `resolve` makes full paths from relative ones (folding `.` and `..`);
   `resolve_config` turns a step's dataset name or relative path into a full path, and only for keys that are paths for
@@ -18,10 +18,10 @@ The reference for the files is `docs/project-file.md`.
   the YAML is written; a file whose YAML twin exists, or that cannot be read, is left alone).
 - **Host:** a `manifest` module. The sandbox for notebook kernels comes from the manifest, else from an older
   `sandbox.json`; the manifest can pin the interpreter (the picker then refuses, naming the file); services, kernels
-  and the language server all use `effective_interpreter`; creating a project writes `mlstudio.yaml`; workflows
+  and the language server all use `effective_interpreter`; creating a project writes `projectspec.yaml`; workflows
   resolve names and relative paths before the checks and the run; `project_manifest` reports what the file says or why
   it cannot be used.
-- **UI:** a notice above the editor tabs when `mlstudio.yaml` cannot be used (line, column, message, "Open file");
+- **UI:** a notice above the editor tabs when `projectspec.yaml` cannot be used (line, column, message, "Open file");
   it reads again when the window is focused and after saves. Workflows tab: files with problems listed, "Reload
   files". Opening a workflow saved from the app is still not an edit.
 
@@ -43,7 +43,7 @@ The reference for the files is `docs/project-file.md`.
   migration (twin and unreadable files untouched).
 - Host 44 (+7 new): sandbox default, manifest decides with relative readable folders, older JSON still honoured,
   a broken manifest stops with its line, interpreter pinned or not, names and relative paths become full paths.
-  **Real run (ignored by default, ran and passed): a project made only of `mlstudio.yaml`, `data/faces` and
+  **Real run (ignored by default, ran and passed): a project made only of `projectspec.yaml`, `data/faces` and
   `workflows/pipeline.yaml` using the dataset *name* trains with real torch and then evaluates the model it made.**
 - Frontend 272 (+5): problems listed and reload, the manifest notice (hidden when fine, line shown, re-read on focus).
 

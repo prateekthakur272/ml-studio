@@ -84,6 +84,12 @@ def main() -> None:
 
         train.main(sys.argv[2:])
         return
+    if sys.argv[1:2] == ["weights"]:
+        sys.path.insert(0, str(Path(__file__).resolve().parent))
+        import weights_to_onnx
+
+        weights_to_onnx.main(sys.argv[2:])
+        return
     if sys.argv[1:2] == ["load"]:
         sys.path.insert(0, str(Path(__file__).resolve().parent))
         import load_pickle

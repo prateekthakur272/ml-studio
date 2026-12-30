@@ -6,6 +6,7 @@ import 'package:ml_studio_domain/ml_studio_domain.dart';
 import 'package:path/path.dart' as p;
 
 import '../../core/log.dart';
+import '../../core/persistence/project_app_files.dart';
 import '../../core/persistence/project_env.dart';
 import '../../core/persistence/project_sandbox.dart';
 import 'notebook_backend.dart';
@@ -20,9 +21,10 @@ abstract interface class NotebookSettingsStore {
   void save(String projectRoot, Map<String, Object?> settings);
 }
 
-/// `<project>/.mlstudio/notebooks.json`.
+/// `notebooks.json` in the app's folder for the project (not in the project).
 class FileNotebookSettings implements NotebookSettingsStore {
-  String _file(String root) => p.join(root, '.mlstudio', 'notebooks.json');
+  String _file(String root) =>
+      ProjectAppFiles.file(root, 'notebooks.json').path;
 
   @override
   Map<String, Object?> load(String projectRoot) {

@@ -5,9 +5,14 @@ import threading
 import time
 from collections.abc import Callable, Iterator
 
-from adapters import evaluation
 from adapters.base.errors import AdapterError
-from services import conversion, pickle_loader, project_env, training
+from services import (
+    conversion,
+    evaluation_run,
+    pickle_loader,
+    requirements,
+    training,
+)
 from services.log import log
 
 SELF_TEST = "diagnostics.self_test"
@@ -100,17 +105,38 @@ def _conversion(config: dict) -> Callable[[Task], None]:
     return run
 
 
-def _evaluation(config: dict) -> Callable[[Task], None]:
+def _weights_conversion(config: dict) -> Callable[[Task], None]:
     try:
-        evaluation.request(config)
-    except AdapterError as error:
+        values = conversion.request_weights(config)
+    except ValueError as error:
         raise TaskError("invalid", str(error)) from error
 
     def run(task: Task) -> None:
         try:
-            output = evaluation.evaluate(config, task.progress, task.cancel_requested.is_set)
-        except AdapterError as error:
-            log("warning", error.code, "evaluation failed", task.task_id)
+            output = conversion.convert_weights(values, task.cancel_requested)
+        except conversion.ConversionError as error:
+            log("warning", "INVALID_REQUEST", "weights conversion failed", task.task_id)
+            task.set_status("failed", error=str(error))
+            return
+        if output is None:
+            task.set_status("cancelled")
+        else:
+            task.set_status("completed", output=str(output))
+
+    return run
+
+
+def _evaluation(config: dict) -> Callable[[Task], None]:
+    try:
+        checked = evaluation_run.request(config)
+    except (AdapterError, ValueError) as error:
+        raise TaskError("invalid", str(error)) from error
+
+    def run(task: Task) -> None:
+        try:
+            output = evaluation_run.run(checked, task.progress, task.cancel_requested)
+        except evaluation_run.EvaluationError as error:
+            log("warning", "INVALID_REQUEST", "evaluation failed", task.task_id)
             task.set_status("failed", error=str(error))
             return
         if output is None:
@@ -165,44 +191,27 @@ def _pickle_load(config: dict) -> Callable[[Task], None]:
     return run
 
 
-def _project_env(task_type: str) -> Callable[[dict], Callable[[Task], None]]:
-    def factory(config: dict) -> Callable[[Task], None]:
-        try:
-            checked = project_env.request(task_type, config)
-        except ValueError as error:
-            raise TaskError("invalid", str(error)) from error
-
-        def run(task: Task) -> None:
-            try:
-                if task_type == project_env.LIST:
-                    project_env.run_list(checked, task)
-                elif task_type == project_env.SEARCH:
-                    results, note = project_env.search(checked["query"])
-                    task.result.update(results=results, note=note)
-                else:
-                    project_env.run_change(task_type, checked, task)
-            except project_env.SetupError as error:
-                log("warning", "INVALID_REQUEST", f"{task_type} failed", task.task_id)
-                task.set_status("failed", error=str(error))
-                return
-            except InterruptedError:
-                task.set_status("cancelled")
-                return
-            task.set_status("completed", **task.result)
-
-        return run
-
-    return factory
-
-
 TASK_TYPES = {
-    **{kind: _project_env(kind) for kind in project_env.TYPES},
     pickle_loader.TASK_TYPE: _pickle_load,
     training.TASK_TYPE: _training,
     SELF_TEST: _self_test,
     conversion.TASK_TYPE: _conversion,
-    "evaluate.model": _evaluation,
+    conversion.WEIGHTS_TASK_TYPE: _weights_conversion,
+    evaluation_run.TASK_TYPE: _evaluation,
 }
+
+
+def requirements_of(task_type: str, configuration_json: bytes) -> list[str]:
+    """The packages the task would import on the project's Python (none for the app's own tasks)."""
+    if task_type not in TASK_TYPES:
+        raise TaskError("invalid", f"unsupported task type: {task_type}")
+    try:
+        config = json.loads(configuration_json or b"{}")
+    except ValueError as error:
+        raise TaskError("invalid", "configuration_json is not valid JSON") from error
+    if not isinstance(config, dict):
+        raise TaskError("invalid", "configuration must be a JSON object")
+    return requirements.packages(task_type, config)
 
 
 class TaskManager:

@@ -1,53 +1,53 @@
-//! Which requests of a project's manifest the person has approved (see migration 0008). Only the fingerprint is
+//! Which requests of a project's manifest the person has approved (in the app's folder, `approvals/<project id>.json`). Only the fingerprint is
 //! kept, so approving one set of requests never approves a different one.
 
-use crate::error::{AppError, Result};
-use crate::storage::{now, Db};
+use crate::error::Result;
+use crate::files::now;
+use crate::project_files::{ProjectFiles, Sealed};
 
 #[derive(Clone)]
 pub struct ManifestTrust {
-    db: Db,
+    files: ProjectFiles,
 }
 
 impl ManifestTrust {
-    pub fn new(db: Db) -> Self {
-        Self { db }
+    pub fn new(files: ProjectFiles) -> Self {
+        Self { files }
     }
 
     /// Approves exactly this fingerprint for the project (replacing an earlier approval).
     pub async fn trust(&self, project_id: &str, fingerprint: &str) -> Result<()> {
-        let saved = sqlx::query(
-            "INSERT INTO manifest_trust (project_id, fingerprint, trusted_at) VALUES (?, ?, ?) \
-             ON CONFLICT(project_id) DO UPDATE SET fingerprint = excluded.fingerprint, trusted_at = excluded.trusted_at",
-        )
-        .bind(project_id)
-        .bind(fingerprint)
-        .bind(now())
-        .execute(&self.db.pool)
-        .await;
-        match saved {
-            Ok(_) => Ok(()),
-            Err(sqlx::Error::Database(e)) if e.is_foreign_key_violation() => {
-                Err(AppError::not_found("That project is not in the list."))
-            }
-            Err(e) => Err(e.into()),
-        }
+        let mac = self
+            .files
+            .seal()
+            .mac(&["manifest", project_id, fingerprint]);
+        self.files
+            .edit_approvals(project_id, |a| {
+                a.manifest = Some(Sealed {
+                    key: fingerprint.to_string(),
+                    value: String::new(),
+                    at: now(),
+                    mac,
+                })
+            })
+            .await
     }
 
     pub async fn is_trusted(&self, project_id: &str, fingerprint: &str) -> Result<bool> {
-        let found: Option<(String,)> =
-            sqlx::query_as("SELECT fingerprint FROM manifest_trust WHERE project_id = ?")
-                .bind(project_id)
-                .fetch_optional(&self.db.pool)
-                .await?;
-        Ok(found.is_some_and(|(stored,)| stored == fingerprint))
+        let approvals = self.files.approvals(project_id).await?;
+        // A record without this machine's seal is not an approval.
+        Ok(approvals.manifest.is_some_and(|m| {
+            m.key == fingerprint
+                && self
+                    .files
+                    .seal()
+                    .verify(&["manifest", project_id, &m.key], &m.mac)
+        }))
     }
 
     pub async fn revoke(&self, project_id: &str) -> Result<()> {
-        sqlx::query("DELETE FROM manifest_trust WHERE project_id = ?")
-            .bind(project_id)
-            .execute(&self.db.pool)
-            .await?;
-        Ok(())
+        self.files
+            .edit_approvals(project_id, |a| a.manifest = None)
+            .await
     }
 }

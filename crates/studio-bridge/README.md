@@ -10,7 +10,7 @@ process on its own Tokio runtime; there is no server and no proxy.
 | --- | --- |
 | `mls_start(data_dir, resources, callback, user)` | Starts the host; returns a handle, or null (see `mls_last_error`) |
 | `mls_call(host, id, command, args_json)` | Runs a command by name; returns at once; the answer comes through the callback |
-| `mls_close_channel(id)` | The UI is done with call `id`'s stream |
+| `mls_close_channel(host, id)` | The UI is done with call `id`'s stream |
 | `mls_free_message(ptr)` | Gives a callback message back |
 | `mls_shutdown(host)` | Stops what the host started and frees it |
 

@@ -4,7 +4,7 @@ Logic that must not need a window or a web view, so it is testable on its own.
 
 | Crate | Responsibility |
 |---|---|
-| `studio-core` | projects, settings, workspace state, SQLite storage and migrations, process records |
+| `studio-core` | projects, settings, workspace state, the project's records as files (runs, registry, approvals), process records |
 | `supervisor` | starting, supervising, signalling and recovering processes; PTYs; bounded output |
 | `workers` | the Python services on a project's own interpreter: starting them (private socket, token), per-project and per-model pools, the gRPC client generated from `contracts/` |
 | `files` | the editor's view of a project: safe relative paths, list/read/write/rename/delete, quick open, text search, change watching |

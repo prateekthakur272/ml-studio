@@ -6,7 +6,7 @@ import 'package:ml_studio_ipc/ml_studio_ipc.dart';
 
 import '../../core/log.dart';
 import '../../core/persistence/project_env.dart';
-import '../../core/persistence/sqlite_repositories.dart' show newId;
+import '../../core/persistence/file_repositories.dart' show newId;
 import 'package_models.dart';
 import 'packages_backend.dart';
 

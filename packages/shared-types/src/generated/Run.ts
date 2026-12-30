@@ -3,7 +3,8 @@ import type { JsonValue } from "./serde_json/JsonValue";
 
 export type Run = { id: string, projectId: string, 
 /**
- * `train`, `evaluate`, `convert` (to ONNX) or `load` (a pickled file into SafeTensors).
+ * `train`, `evaluate`, `convert` (to ONNX), `load` (a pickled file into SafeTensors) or `weights` (a weights file made
+ * into a runnable ONNX model).
  */
 kind: string, name: string, 
 /**

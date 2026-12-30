@@ -9,6 +9,8 @@ import '../../components/text.dart';
 import '../../theme/theme.dart';
 import '../datasets/datasets_controller.dart';
 import '../playground/playground_widgets.dart';
+import '../presets/preset_bar.dart';
+import '../presets/presets_controller.dart';
 import 'training_controller.dart';
 
 /// The settings of a new training run, then starts it.
@@ -19,7 +21,11 @@ class TrainingDialog extends StatefulWidget {
     required this.training,
     this.initialDatasetId,
     this.initial,
+    this.presets,
   });
+
+  /// Saved settings to fill the form from; no preset line when null.
+  final PresetsController? presets;
 
   final Project project;
   final TrainingController training;
@@ -75,6 +81,55 @@ class _TrainingDialogState extends State<TrainingDialog> {
     _nameEdited = s != null;
     _suggestName();
     _read();
+  }
+
+  /// What is in the form, as a preset's settings; null when a number in it is not one yet.
+  Map<String, Object?>? _presetConfig() {
+    final problem = _check();
+    if (problem != null) {
+      setState(() => _problem = problem);
+      return null;
+    }
+    return {
+      if (_dataset != null) 'dataset': _dataset!.name,
+      'model': _architecture,
+      'epochs': int.parse(_epochs.trim()),
+      'batch_size': int.parse(_batch.trim()),
+      'image_size': int.parse(_size.trim()),
+      'lr': double.parse(_rate.trim()),
+      'optimizer': _optimizer,
+      'device': _device,
+      'augment': {'flip': _flip, 'color': _colour},
+      if (_weights.trim().isNotEmpty) 'weights': _weights.trim(),
+    };
+  }
+
+  /// Fills the form from a preset's settings; what it does not say stays as it is.
+  void _applyPreset(Preset preset) {
+    final c = preset.config;
+    String text(String key, String current) =>
+        c[key] == null ? current : '${c[key]}';
+    final named = _datasets.where((d) => d.name == c['dataset']).firstOrNull;
+    setState(() {
+      if (named != null) _dataset = named;
+      _architecture = text('model', _architecture);
+      _epochs = text('epochs', _epochs);
+      _batch = text('batch_size', _batch);
+      _size = text('image_size', _size);
+      _rate = text('lr', _rate);
+      _optimizer = text('optimizer', _optimizer);
+      _device = text('device', _device);
+      final augment = c['augment'];
+      if (augment is Map) {
+        _flip = augment['flip'] == true;
+        _colour = augment['color'] == true;
+      }
+      _weights = text('weights', _weights);
+      _problem = c['dataset'] != null && named == null
+          ? 'The preset’s dataset “${c['dataset']}” is not in this project: choose another.'
+          : null;
+    });
+    if (named != null) _read();
   }
 
   void _suggestName() {
@@ -214,6 +269,14 @@ class _TrainingDialogState extends State<TrainingDialog> {
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
+                  if (widget.presets case final presets?)
+                    PresetBar(
+                      controller: presets,
+                      projectId: widget.project.id,
+                      kind: 'train',
+                      onApply: _applyPreset,
+                      currentConfig: _presetConfig,
+                    ),
                   _choice<Dataset>(
                     'Dataset',
                     _dataset!,

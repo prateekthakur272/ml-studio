@@ -3,6 +3,11 @@
 import type {
   AccessGrant,
   MountInfo,
+  ConfigPreset,
+  ConfigListing,
+  Problem,
+  ArtifactEntry,
+  ArtifactList,
   DatasetSummary,
   EvaluationReport,
   InferenceResult,
@@ -133,6 +138,10 @@ export const ipc = {
   getSettings: () => call<AppSettings>("get_settings"),
   updateSettings: (settings: AppSettings) => call<AppSettings>("update_settings", { settings }),
   loadWorkspace: (projectId: string) => call<string | null>("load_workspace", { projectId }),
+  /** A small piece of UI state the project remembers by name (kept in the project's folder). */
+  projectStateGet: (projectId: string, key: string) => call<string | null>("project_state_get", { projectId, key }),
+  projectStateSet: (projectId: string, key: string, valueJson: string) =>
+    call<void>("project_state_set", { projectId, key, valueJson }),
   saveWorkspace: (projectId: string, layout: string) => call<void>("save_workspace", { projectId, layout }),
 
   /** Starts the user's shell in the project folder; output arrives on `onEvent`. */
@@ -248,6 +257,19 @@ export const ipc = {
   // Datasets: mounted by path, never copied
   datasetMounts: (projectId: string) => call<MountInfo[]>("dataset_mounts", { projectId }),
   datasetMount: (projectId: string, path: string, name?: string) => call<MountInfo>("dataset_mount", { projectId, path, name: name ?? null }),
+  configList: (projectId: string, kind?: "train" | "evaluate" | "convert") => call<ConfigListing>("config_list", { projectId, kind: kind ?? null }),
+  configSave: (projectId: string, kind: "train" | "evaluate" | "convert", name: string, description: string, config: Record<string, unknown>) =>
+    call<ConfigPreset>("config_save", { projectId, kind, name, description, config }),
+  configDelete: (projectId: string, kind: "train" | "evaluate" | "convert", name: string) => call<null>("config_delete", { projectId, kind, name }),
+  projectCheck: (projectId: string) => call<Problem[]>("project_check", { projectId }),
+  artifactList: (projectId: string) => call<ArtifactList>("artifact_list", { projectId }),
+  artifactAdd: (projectId: string, kind: "models" | "weights", path: string) => call<ArtifactEntry>("artifact_add", { projectId, kind, path }),
+  artifactRemove: (projectId: string, path: string) => call<null>("artifact_remove", { projectId, path }),
+  artifactDelete: (projectId: string, path: string) => call<null>("artifact_delete", { projectId, path }),
+  artifactRename: (projectId: string, path: string, name: string) => call<ArtifactEntry>("artifact_rename", { projectId, path, name }),
+  directoryMounts: (projectId: string) => call<MountInfo[]>("directory_mounts", { projectId }),
+  directoryMount: (projectId: string, path: string, name?: string) => call<MountInfo>("directory_mount", { projectId, path, name: name ?? null }),
+  directoryUnmount: (projectId: string, name: string) => call<void>("directory_unmount", { projectId, name }),
   datasetUnmount: (projectId: string, name: string) => call<void>("dataset_unmount", { projectId, name }),
 
   // Image datasets, read where they are

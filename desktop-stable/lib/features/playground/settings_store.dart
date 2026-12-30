@@ -10,7 +10,7 @@ abstract interface class PlaygroundSettingsStore {
   void save(String key, Map<String, Object?> settings);
 }
 
-/// `<project>/.mlstudio/playground.json`: one entry per model.
+/// `playground.json` in the app's folder for the project: one entry per model.
 class FileSettingsStore implements PlaygroundSettingsStore {
   FileSettingsStore(this.path);
 

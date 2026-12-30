@@ -14,6 +14,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]
 COMPONENTS = (
     "desktop-experimental",
+    "desktop-stable",
     "runtime",
     "crates/studio-core",
     "crates/studio-host",
@@ -29,11 +30,14 @@ COMPONENTS = (
     "crates/sandbox",
     "integrations/git",
     "integrations/devtools",
+    "integrations/jupyter",
     "packages/shared-types",
 )
 # component -> other components it may depend on (besides contracts/)
 ALLOWED = {
     "desktop-experimental": {"crates/studio-host", "packages/shared-types"},
+    # The Flutter app loads the host through the bridge library (and, in a development run, finds it under crates/).
+    "desktop-stable": {"crates/studio-bridge"},
     "crates/studio-core": {"crates/supervisor"},
     # The crates' tests write their TypeScript types into the package.
     "crates/supervisor": {"packages/shared-types"},
@@ -47,11 +51,12 @@ ALLOWED["crates/workflows"] = {"packages/shared-types"}
 ALLOWED["crates/registry"] = {"packages/shared-types"}
 ALLOWED["crates/projectfile"] = {"packages/shared-types"}
 ALLOWED["crates/sandbox"] = set()
-ALLOWED["crates/studio-host"] = {"crates/studio-core", "crates/supervisor", "integrations/runtime-manager", "crates/workers", "crates/files", "crates/monitor", "crates/workflows", "crates/registry", "crates/projectfile", "crates/sandbox", "integrations/git", "integrations/devtools", "packages/shared-types"}
+ALLOWED["crates/studio-host"] = {"crates/studio-core", "crates/supervisor", "integrations/runtime-manager", "crates/workers", "crates/files", "crates/monitor", "crates/workflows", "crates/registry", "crates/projectfile", "crates/sandbox", "integrations/git", "integrations/devtools", "integrations/jupyter", "packages/shared-types"}
 ALLOWED["crates/studio-bridge"] = {"crates/studio-host"}
 ALLOWED["integrations/git"] = {"crates/supervisor", "packages/shared-types"}
 ALLOWED["integrations/devtools"] = {"crates/supervisor"}
-SOURCES = {".py", ".rs", ".ts", ".tsx", ".yaml", ".toml", ".json", ".txt", ".cmake"}
+ALLOWED["integrations/jupyter"] = {"crates/supervisor", "crates/sandbox"}
+SOURCES = {".py", ".rs", ".ts", ".tsx", ".dart", ".sh", ".yaml", ".toml", ".json", ".txt", ".cmake"}
 SKIP_NAMES = {"uv.lock", "Cargo.lock", "pnpm-lock.yaml", "package-lock.json"}
 # A relative path that climbs.
 CLIMBS = re.compile(r"(?<![\w.])((?:\.\./)+[\w./-]*)")

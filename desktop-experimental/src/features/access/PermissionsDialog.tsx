@@ -18,7 +18,7 @@ export function PermissionsDialog({ api, onClose }: { api: PermissionsApi; onClo
       <div className="w-[560px] rounded-lg border p-5" style={{ background: "var(--bg)", borderColor: "var(--line)" }}>
         <h2 className="mb-1 text-base font-semibold">Permissions</h2>
         <p className="muted mb-3 text-xs">
-          Besides its own folder (and any folders its mlstudio.yaml names), this project's tools may read only what is listed here.
+          Besides its own folder (and any folders its projectspec.json names), this project's tools may read only what is listed here.
         </p>
         {error && <div role="alert" style={{ color: "var(--danger)" }}>{error}</div>}
         {grants !== null && grants.length === 0 && <div className="muted text-xs">Nothing outside the project has been allowed.</div>}

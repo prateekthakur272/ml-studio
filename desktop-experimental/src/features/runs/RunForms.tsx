@@ -116,7 +116,7 @@ export function TrainFields({ f, set, setF }: { f: FormValues; set: (key: string
         <label className="flex items-center gap-1"><input type="checkbox" checked={f.color} onChange={(e) => setF((s) => ({ ...s, color: e.target.checked }))} /> Colour jitter</label>
       </div>
       <PathField label="Starting weights" value={f.weights} onChange={set("weights")} directory={false} optional />
-      <p className="muted text-xs">Training needs torch, torchvision, Pillow and onnx in this project's Python (add them in Packages). The finished model is written to the project's <code>models</code> folder as ONNX.</p>
+      <p className="muted text-xs">Training needs torch, torchvision, Pillow and onnx in this project's Python (add them in Packages). The finished model is written to the project's <code>artifacts/models</code> folder as ONNX.</p>
     </>
   );
 }

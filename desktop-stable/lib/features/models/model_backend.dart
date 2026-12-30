@@ -29,6 +29,19 @@ abstract class ModelBackend {
     Future<void>? cancelWhen,
   });
 
+  /// Makes a runnable ONNX model in [outputDir] from a file of weights (a state dict, SafeTensors), by building one
+  /// of the structures the app knows (`architecture`, or the first the weights fit exactly) and loading the weights
+  /// into it. Only the tensors are read: nothing in the file runs, so this needs no consent.
+  Future<String> weightsToOnnx(
+    String source,
+    String outputDir, {
+    required String project,
+    String? architecture,
+    List<String>? classNames,
+    int imageSize = 224,
+    Future<void>? cancelWhen,
+  });
+
   /// Converts a pickled model to ONNX in [outputDir] and returns the new file.
   /// This runs the code inside [source]: call it only with the user's consent.
   Future<String> convertToOnnx(
@@ -58,22 +71,13 @@ class RuntimeModelBackend implements ModelBackend {
   List<String>? get supportedOperations =>
       ready ? worker.info?.supportedOperations : null;
 
-  RuntimeClient _client(String message) =>
-      worker.client ??
-      (throw AppError(
-        ErrorCode.workerDisconnected,
-        message,
-        component: 'models',
-        recoverable: true,
-      ));
-
   @override
   Future<ArtifactInspection> inspect(String path) async =>
-      _client('The Python worker is not ready.').inspectArtifact(path);
+      (await worker.ensureClient()).inspectArtifact(path);
 
   @override
   Future<Uint8List> getGraph(String path) async =>
-      _client('Start the Python worker, then retry.').getGraph(path);
+      (await worker.ensureClient()).getGraph(path);
 
   @override
   TensorDataSource tensors(String path) => WorkerTensorSource(worker, path);
@@ -99,6 +103,17 @@ class RuntimeModelBackend implements ModelBackend {
     String source,
     String outputDir, {
     required String project,
+    Future<void>? cancelWhen,
+  }) => Future.error(_needsHost);
+
+  @override
+  Future<String> weightsToOnnx(
+    String source,
+    String outputDir, {
+    required String project,
+    String? architecture,
+    List<String>? classNames,
+    int imageSize = 224,
     Future<void>? cancelWhen,
   }) => Future.error(_needsHost);
 }
@@ -130,6 +145,21 @@ class HostModelBackend extends RuntimeModelBackend {
     Future<void>? cancelWhen,
   }) => _makeFile('load', source, project, const {}, cancelWhen);
 
+  @override
+  Future<String> weightsToOnnx(
+    String source,
+    String outputDir, {
+    required String project,
+    String? architecture,
+    List<String>? classNames,
+    int imageSize = 224,
+    Future<void>? cancelWhen,
+  }) => _makeFile('weights', source, project, {
+    'image_size': imageSize,
+    'architecture': ?architecture,
+    if (classNames != null && classNames.isNotEmpty) 'class_names': classNames,
+  }, cancelWhen);
+
   Future<String> _makeFile(
     String kind,
     String source,
@@ -145,7 +175,11 @@ class HostModelBackend extends RuntimeModelBackend {
           'projectId': projectId,
           'kind': kind,
           'name': kind,
-          'config': {'source': source, 'consent': true, ...more},
+          'config': {
+            'source': source,
+            if (kind != 'weights') 'consent': true,
+            ...more,
+          },
         },
       }) as Map).cast<String, Object?>();
       final runId = '${started['id']}';

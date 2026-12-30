@@ -57,6 +57,7 @@ jobs:
           - integrations/runtime-manager
           - integrations/git
           - integrations/devtools
+          - integrations/jupyter
         os: [macos-latest, ubuntu-latest, windows-latest]
     runs-on: ${{ matrix.os }}
     steps:
@@ -95,7 +96,7 @@ jobs:
           python-version: '3.12'
       - name: Generated types are up to date
         run: |
-          python scripts/dev.py gen crates/supervisor crates/studio-core crates/workers crates/files crates/monitor crates/workflows crates/registry crates/projectfile crates/sandbox crates/studio-host integrations/runtime-manager integrations/git integrations/devtools
+          python scripts/dev.py gen crates/supervisor crates/studio-core crates/workers crates/files crates/monitor crates/workflows crates/registry crates/projectfile crates/sandbox crates/studio-host integrations/runtime-manager integrations/git integrations/devtools integrations/jupyter
           git diff --exit-code -- packages/shared-types/src/generated
       - run: python scripts/dev.py setup packages/shared-types
       - run: python scripts/dev.py test packages/shared-types

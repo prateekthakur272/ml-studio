@@ -23,19 +23,6 @@ pub struct Sources {
     pub uv_pythons: bool,
 }
 
-impl Sources {
-    pub fn from_environment() -> Self {
-        let dirs = std::env::var_os("PATH")
-            .map(|p| std::env::split_paths(&p).collect())
-            .unwrap_or_default();
-        Self {
-            path_dirs: dirs,
-            conda: true,
-            uv_pythons: true,
-        }
-    }
-}
-
 fn names_in(dir: &Path) -> Vec<PathBuf> {
     let Ok(entries) = std::fs::read_dir(dir) else {
         return vec![];

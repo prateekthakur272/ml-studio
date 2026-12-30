@@ -343,6 +343,29 @@ impl Supervisor {
         Ok(())
     }
 
+    /// Sends the process's whole group a keyboard interrupt (SIGINT), as Ctrl-C does: what it is running is asked to stop,
+    /// the process itself is not. Not available on Windows, where nothing gentle can be sent to a process without a console.
+    pub fn interrupt(&self, id: &str) -> Result<()> {
+        let entry = self.entry(id)?;
+        if *entry.finished.borrow() {
+            return Err(SupervisorError::NotRunning);
+        }
+        #[cfg(unix)]
+        {
+            let Some(group) = *entry.group.lock().unwrap() else {
+                return Err(SupervisorError::NotRunning);
+            };
+            group.signal(Sig::Interrupt);
+            Ok(())
+        }
+        #[cfg(not(unix))]
+        {
+            Err(SupervisorError::Unsupported(
+                "A running program cannot be interrupted on this system.".into(),
+            ))
+        }
+    }
+
     /// Like `stop`, with a grace period of your choosing.
     pub fn stop_within(&self, id: &str, grace: Duration) -> Result<()> {
         let entry = self.entry(id)?;

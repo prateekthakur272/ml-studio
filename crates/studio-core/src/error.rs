@@ -18,7 +18,7 @@ pub enum ErrorCode {
     Cancelled,
     /// A file changed on disk since it was opened.
     Conflict,
-    /// The project asks for permissions the person has not approved (see `mlstudio.yaml`).
+    /// The project asks for permissions the person has not approved (see `projectspec.json`).
     Untrusted,
     /// An action needs to read a file or folder the project may not read yet; `details` lists the paths.
     NeedsAccess,
@@ -62,20 +62,6 @@ impl std::fmt::Display for AppError {
 }
 impl std::error::Error for AppError {}
 
-impl From<sqlx::Error> for AppError {
-    fn from(error: sqlx::Error) -> Self {
-        AppError::new(ErrorCode::Storage, "The application database failed.").with_details(error)
-    }
-}
-impl From<sqlx::migrate::MigrateError> for AppError {
-    fn from(error: sqlx::migrate::MigrateError) -> Self {
-        AppError::new(
-            ErrorCode::Storage,
-            "The application database could not be upgraded.",
-        )
-        .with_details(error)
-    }
-}
 impl From<std::io::Error> for AppError {
     fn from(error: std::io::Error) -> Self {
         AppError::new(ErrorCode::Io, "A file operation failed.").with_details(error)

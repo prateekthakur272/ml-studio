@@ -9,4 +9,4 @@ A step's setting can be `{"from": "<step id>"}`: it is replaced by the output of
 when the step starts. The step must be in the step's `needs`. When one step fails or is cancelled, the steps after
 it are skipped. Steps run one at a time, in dependency order (ties keep the order they were written in).
 
-It does not start processes and does not know the app's database: the app's runner starts the real runs.
+It does not start processes and does not know where the app keeps run records: the app's runner starts the real runs.

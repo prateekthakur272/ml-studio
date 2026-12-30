@@ -146,8 +146,9 @@ async fn things_that_are_not_interpreters_are_refused() {
 #[tokio::test]
 async fn discovery_lists_project_environments_first_and_each_interpreter_once() {
     let project = tempfile::tempdir().unwrap();
-    make_venv(&project.path().join(".venv")).await;
+    // The project's own environment is `.venv`; another folder with an environment is a plain venv.
     make_venv(&project_env_dir(project.path()).join(".venv")).await;
+    make_venv(&project.path().join("venv")).await;
     // Two names for the one machine interpreter, and a folder that is not an interpreter.
     let bin = tempfile::tempdir().unwrap();
     std::os::unix::fs::symlink(real_python(), bin.path().join("python3")).unwrap();
@@ -267,6 +268,7 @@ echo "$@" >> {log}
 env | grep '^UV_' | sort >> {log}
 [ -f {control}/slow ] && sleep 30
 if [ -f {control}/fail ]; then echo "error: Failed to fetch https://pypi.org/x" >&2; exit 2; fi
+case "$*" in *--check*) [ -f {control}/stale ] && exit 1; exit 0;; esac
 case "$1" in
   sync)
     venv="$UV_PROJECT_ENVIRONMENT"
@@ -291,6 +293,7 @@ exit 0
         uv,
         python_dir: dir.path().join("pythons"),
         runtime_requirements: runtime.iter().map(|s| s.to_string()).collect(),
+        python_version: None,
     };
     Fake {
         _dir: dir,
@@ -339,7 +342,10 @@ async fn creating_an_environment_writes_the_projects_files_and_runs_uv_without_t
     );
     let c = calls(&f);
     assert!(c[0].starts_with("python install 3.12 --no-bin"), "{c:?}");
-    assert!(c[1].starts_with("sync --python 3.12 --project"), "{c:?}");
+    assert!(
+        c[1].starts_with("sync --no-install-project --python 3.12 --project"),
+        "{c:?}"
+    );
     assert!(
         said.iter().any(|l| l.contains("Getting Python"))
             && said.iter().any(|l| l.contains("Setting up"))
@@ -509,12 +515,13 @@ async fn adding_and_removing_packages_runs_uv_with_checked_names() {
     let c = calls(&f);
     assert!(
         c.iter()
-            .any(|l| l.starts_with("add --project") && l.ends_with("pandas>=2 scipy")),
+            .any(|l| l.starts_with("add --no-install-project --project")
+                && l.ends_with("pandas>=2 scipy")),
         "{c:?}"
     );
     assert!(
         c.iter()
-            .any(|l| l.starts_with("remove --project") && l.ends_with("scipy")),
+            .any(|l| l.starts_with("remove --no-install-project --project") && l.ends_with("scipy")),
         "{c:?}"
     );
     let before = calls(&f).len();
@@ -665,6 +672,7 @@ async fn real_uv_makes_adds_and_removes_in_a_working_environment() {
         uv,
         python_dir: dir.path().join("pythons"),
         runtime_requirements: vec!["six".into()],
+        python_version: None,
     };
     let sup = sup();
     let state = env
@@ -818,4 +826,67 @@ async fn real_ruff_finds_problems_in_unsaved_text_and_formats_it() {
         .await
         .unwrap();
     assert!(ignored.is_empty(), "{ignored:?}");
+}
+
+#[test]
+fn the_project_asks_for_its_python_version() {
+    let f = fake(&[]);
+    let mut env = f.env.clone();
+    env.python_version = Some("3.11".into());
+    env.write_files(&[]).unwrap();
+    let text = std::fs::read_to_string(env.folder().join("pyproject.toml")).unwrap();
+    assert!(
+        text.contains("requires-python = \">=3.11,<3.12\""),
+        "{text}"
+    );
+    assert_eq!(env.wanted_python(), "3.11");
+    assert_eq!(
+        f.env.wanted_python(),
+        crate::PYTHON_VERSION,
+        "none asked for: the app's default"
+    );
+}
+
+#[tokio::test]
+async fn declared_packages_are_installed_only_when_the_environment_is_behind_the_project_file() {
+    let f = fake(&["grpcio"]);
+    let cancel = CancellationToken::new();
+    // No environment yet: nothing to bring up to date (making one is `sync`'s job).
+    assert!(!f
+        .env
+        .install_declared(&sup(), &cancel, |_| {})
+        .await
+        .unwrap());
+    sync(&f).await;
+    let before = std::fs::read_to_string(f.env.folder().join("pyproject.toml")).unwrap();
+    let installs = || {
+        calls(&f)
+            .iter()
+            .filter(|c| c.starts_with("sync") && !c.contains("--check"))
+            .count()
+    };
+    let made = installs();
+
+    // Up to date: checked, nothing run, the file untouched.
+    assert!(!f
+        .env
+        .install_declared(&sup(), &cancel, |_| {})
+        .await
+        .unwrap());
+    assert_eq!(installs(), made);
+
+    // Behind: it syncs, says so, and leaves the person's file as it was.
+    std::fs::write(f.control.join("stale"), "").unwrap();
+    let mut said = vec![];
+    assert!(f
+        .env
+        .install_declared(&sup(), &cancel, |l| said.push(l.to_string()))
+        .await
+        .unwrap());
+    assert_eq!(installs(), made + 1);
+    assert!(said.iter().any(|l| l.contains("Installing")));
+    assert_eq!(
+        std::fs::read_to_string(f.env.folder().join("pyproject.toml")).unwrap(),
+        before
+    );
 }

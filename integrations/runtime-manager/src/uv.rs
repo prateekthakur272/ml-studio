@@ -1,9 +1,9 @@
 //! A project's own Python environment, made and changed with uv.
 //!
-//! Each project's environment is `<project>/.venv`, defined by a small uv project in
-//! `<project>/.mlstudio/python/`: `pyproject.toml` (what it asked for), `uv.lock` and `uv.toml` (its own uv
-//! settings). `.mlstudio` holds only those configuration files; the environment itself is beside the project's
-//! own files, where editors and tools look for it.
+//! Each project's environment is `<project>/.venv`, defined by a small uv project at the project's root, beside
+//! `projectspec.yaml`: `pyproject.toml` (what it asked for), `uv.lock` and `uv.toml` (its own uv settings). They are
+//! where editors and tools look for them. The root project itself is never built or installed (`--no-install-project`):
+//! only what it depends on.
 //! Python itself is one of uv's managed builds, kept in a folder shared by all projects (only the
 //! interpreter is shared). Nothing on the machine is installed or changed: no shims, no system Python.
 //! ML Studio's own libraries sit in a marked block of the project's dependencies (D-050).
@@ -23,7 +23,6 @@ use crate::exec::{capture, run};
 use crate::interpreter::venv_python;
 
 pub const PYTHON_VERSION: &str = "3.12";
-const NEXT_MINOR: &str = "3.13";
 /// Without it a notebook has no kernel, so it cannot be removed.
 pub const REQUIRED: &[&str] = &["ipykernel"];
 /// What a new environment gets besides ML Studio's own libraries.
@@ -52,9 +51,9 @@ const TIMEOUT: Duration = Duration::from_secs(45 * 60);
 const BLOCK_START: &str = "# >>> ML Studio runtime";
 const BLOCK_END: &str = "# <<< end of ML Studio runtime";
 
-/// `<project>/.mlstudio/python`
+/// The folder of the project's uv files: the project's own folder.
 pub fn project_env_dir(root: &Path) -> PathBuf {
-    root.join(".mlstudio").join("python")
+    root.to_path_buf()
 }
 
 pub fn find_tool(name: &str, dirs: &[PathBuf]) -> Option<PathBuf> {
@@ -180,9 +179,27 @@ pub struct ProjectEnv {
     pub python_dir: PathBuf,
     /// ML Studio's libraries for the services, from the app's resources.
     pub runtime_requirements: Vec<String>,
+    /// The Python the project asks for (`python.version` in `projectspec.yaml`, like `3.11`); `None` is [`PYTHON_VERSION`].
+    pub python_version: Option<String>,
+}
+
+/// The minor version after `3.N`, for the upper bound of `requires-python`.
+fn next_minor(version: &str) -> String {
+    match version.split_once('.') {
+        Some((major, minor)) => match minor.parse::<u32>() {
+            Ok(n) => format!("{major}.{}", n + 1),
+            Err(_) => version.to_string(),
+        },
+        None => version.to_string(),
+    }
 }
 
 impl ProjectEnv {
+    /// The Python this project's environment is made with.
+    pub fn wanted_python(&self) -> &str {
+        self.python_version.as_deref().unwrap_or(PYTHON_VERSION)
+    }
+
     pub fn folder(&self) -> PathBuf {
         project_env_dir(&self.root)
     }
@@ -210,6 +227,8 @@ impl ProjectEnv {
         let pyproject = folder.join("pyproject.toml");
         if !pyproject.exists() {
             let owned = self.runtime_names();
+            let wanted = self.wanted_python();
+            let next = next_minor(wanted);
             let deps: Vec<String> = packages
                 .iter()
                 .filter(|p| !owned.contains(&requirement_name(p)))
@@ -220,7 +239,7 @@ impl ProjectEnv {
                 format!(
                     "[project]\nname = \"mlstudio-project-env\"\nversion = \"0.0.0\"\n\
                      description = \"The Python environment of this ML Studio project\"\n\
-                     requires-python = \">={PYTHON_VERSION},<{NEXT_MINOR}\"\n\
+                     requires-python = \">={wanted},<{next}\"\n\
                      dependencies = [\n{}{}]\n\n[tool.uv]\npackage = false\n",
                     deps.join(",\n"),
                     if deps.is_empty() { "" } else { ",\n" }
@@ -267,7 +286,7 @@ impl ProjectEnv {
         } else {
             return Err(RuntimeError::Failed(
                 "This project's pyproject.toml does not list its dependencies one per line, so ML Studio \
-                 cannot add its libraries. Restore the file or delete .mlstudio/python and .venv to start again."
+                 cannot add its libraries. Restore the file, or delete pyproject.toml, uv.lock and .venv to start again."
                     .into(),
             ));
         };
@@ -369,13 +388,13 @@ impl ProjectEnv {
         self.write_files(&wanted)?;
         self.write_runtime_block()?;
         if !self.exists() {
-            on_line(&format!("Getting Python {PYTHON_VERSION}…"));
+            on_line(&format!("Getting Python {}…", self.wanted_python()));
             self.uv(
                 supervisor,
                 vec![
                     "python".into(),
                     "install".into(),
-                    PYTHON_VERSION.into(),
+                    self.wanted_python().into(),
                     "--no-bin".into(),
                 ],
                 cancel,
@@ -388,8 +407,9 @@ impl ProjectEnv {
             supervisor,
             vec![
                 "sync".into(),
+                "--no-install-project".into(),
                 "--python".into(),
-                PYTHON_VERSION.into(),
+                self.wanted_python().into(),
                 "--project".into(),
                 self.folder().display().to_string(),
             ],
@@ -398,6 +418,47 @@ impl ProjectEnv {
         )
         .await?;
         self.state(supervisor).await
+    }
+
+    /// Installs what the project's `pyproject.toml` asks for when the environment is behind it (the person edited the
+    /// file, or the project came from somewhere else with packages not installed here). Does nothing, and writes
+    /// nothing, when it is up to date; returns whether it installed anything. The file is the person's: it is read, never
+    /// changed.
+    pub async fn install_declared(
+        &self,
+        supervisor: &Supervisor,
+        cancel: &CancellationToken,
+        mut on_line: impl FnMut(&str) + Send,
+    ) -> Result<bool> {
+        if !self.exists() || !self.folder().join("pyproject.toml").is_file() {
+            return Ok(false);
+        }
+        let args = |check: bool| -> Vec<String> {
+            let mut args: Vec<String> = vec!["sync".into(), "--no-install-project".into()];
+            if check {
+                args.push("--check".into());
+            }
+            args.extend([
+                "--python".into(),
+                self.wanted_python().into(),
+                "--project".into(),
+                self.folder().display().to_string(),
+            ]);
+            args
+        };
+        // `--check` exits non-zero when the environment is not what the project asks for.
+        let mut quiet = |_: &str| {};
+        if self
+            .uv(supervisor, args(true), cancel, &mut quiet)
+            .await
+            .is_ok()
+        {
+            return Ok(false);
+        }
+        on_line("Installing the project's packages…");
+        self.uv(supervisor, args(false), cancel, &mut on_line)
+            .await?;
+        Ok(true)
     }
 
     pub async fn add(
@@ -411,6 +472,7 @@ impl ProjectEnv {
         self.need_files()?;
         let mut args = vec![
             "add".to_string(),
+            "--no-install-project".into(),
             "--project".into(),
             self.folder().display().to_string(),
         ];
@@ -465,6 +527,7 @@ impl ProjectEnv {
         self.need_files()?;
         let mut args = vec![
             "remove".to_string(),
+            "--no-install-project".into(),
             "--project".into(),
             self.folder().display().to_string(),
         ];

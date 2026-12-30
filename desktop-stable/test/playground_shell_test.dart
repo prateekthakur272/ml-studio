@@ -1,6 +1,7 @@
 import 'dart:convert';
 
 import 'package:flutter_test/flutter_test.dart';
+import 'package:ml_studio_desktop/features/projects/project_explorer.dart';
 import 'package:ml_studio_desktop/app/app.dart';
 import 'package:ml_studio_desktop/app/commands/app_command.dart';
 import 'package:ml_studio_desktop/app/commands/menu_model.dart';
@@ -17,6 +18,12 @@ import 'package:material_ui/material_ui.dart';
 
 import 'model_fixture.dart';
 import 'support.dart';
+
+/// A row of the side pane, which is what these tests mean to click.
+Finder inExplorer(String text) => find.descendant(
+  of: find.byType(ProjectExplorer),
+  matching: find.text(text),
+);
 
 void main() {
   late FakeServices fake;
@@ -92,7 +99,7 @@ void main() {
     tester,
   ) async {
     await pumpApp(tester);
-    await tester.tap(find.text('resnet.onnx').last);
+    await tester.tap(inExplorer('resnet.onnx'));
     await tester.pumpAndSettle();
     expect(fake.services.commands.isEnabled(Cmd.playgroundOpen), isTrue);
     expect(find.byType(PlaygroundView), findsNothing);
@@ -102,8 +109,9 @@ void main() {
     expect(find.byType(PlaygroundView), findsOneWidget);
     expect(find.byKey(const ValueKey('tab-play:a1')), findsOneWidget);
     expect(find.text('Playground: resnet.onnx'), findsWidgets);
-    // No worker is running here: the tab says so and offers Settings.
-    expect(find.text('The Python worker is not running'), findsOneWidget);
+    // The runtime was asked to start and cannot here (no host): the tab says why and offers Settings.
+    expect(find.text('The worker cannot run models yet'), findsOneWidget);
+    expect(find.textContaining('host library'), findsWidgets);
 
     // Running the command again focuses the same tab instead of adding one.
     expect(fake.services.commands.run(Cmd.playgroundOpen), isTrue);
@@ -153,7 +161,7 @@ void main() {
   testWidgets('the model card opens it, and closing the model tab '
       'closes the playground', (tester) async {
     await pumpApp(tester);
-    await tester.tap(find.text('resnet.onnx').last);
+    await tester.tap(inExplorer('resnet.onnx'));
     await tester.pumpAndSettle();
     expect(find.byKey(const ValueKey('tab-model:a1')), findsOneWidget);
     // Open from the model card on the overview.
@@ -182,7 +190,7 @@ void main() {
     tester,
   ) async {
     await pumpApp(tester);
-    await tester.tap(find.text('resnet.onnx').last);
+    await tester.tap(inExplorer('resnet.onnx'));
     await tester.pumpAndSettle();
     fake.services.commands.run(Cmd.playgroundOpen);
     await tester.pumpAndSettle();

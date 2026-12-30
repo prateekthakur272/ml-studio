@@ -9,10 +9,11 @@ export function grantLines(grants: Grants): string[] {
   if (grants.network) lines.push("Let notebooks use the network.");
   if (grants.readable.length > 0) lines.push(`Let notebooks read these folders: ${grants.readable.join(", ")}.`);
   if (grants.datasets.length > 0) lines.push(`Read the datasets at ${grants.datasets.join(", ")} (outside the project, read-only).`);
+  if (grants.directories.length > 0) lines.push(`Read the sample folders at ${grants.directories.join(", ")} (outside the project, read-only).`);
   return lines;
 }
 
-/** Tells the person when `mlstudio.yaml` cannot be used (with the line), or when it asks for permissions they have
+/** Tells the person when `projectspec.json` cannot be used (with the line), or when it asks for permissions they have
  *  not approved (with exactly what is asked). Reads it again when the window comes back to the front, when
  *  `refreshKey` changes (a save in the editor) and after an approval. Says nothing when it is fine, absent, or
  *  asks for nothing. */
@@ -43,7 +44,7 @@ export function ManifestNotice({ read, onOpen, onApprove, refreshKey }: {
     return (
       <div role="alert" className="flex items-center gap-2 border-b px-3 py-1 text-xs" style={{ borderColor: "var(--line)", color: "var(--danger)" }}>
         <span className="flex-1">
-          mlstudio.yaml{problem.line !== null ? `, line ${problem.line}${problem.column !== null ? `, column ${problem.column}` : ""}` : ""}: {problem.message}.
+          projectspec.json{problem.line !== null ? `, line ${problem.line}${problem.column !== null ? `, column ${problem.column}` : ""}` : ""}: {problem.message}.
           Runs, notebooks and workflows that depend on it will not start until it is fixed.
         </span>
         <button className="btn" onClick={() => onOpen(problem.line, problem.column)}>Open file</button>
@@ -55,7 +56,7 @@ export function ManifestNotice({ read, onOpen, onApprove, refreshKey }: {
   return (
     <section role="alert" aria-label="Permissions requested" className="flex flex-col gap-1 border-b px-3 py-2 text-xs"
              style={{ borderColor: "var(--line)", background: "var(--panel)" }}>
-      <strong>This project's mlstudio.yaml asks for permissions.</strong>
+      <strong>This project's projectspec.json asks for permissions.</strong>
       <ul className="ml-4 list-disc">{grantLines(status.grants).map((l) => <li key={l}>{l}</li>)}</ul>
       <span className="muted">Until you decide, its notebooks, runs and services will not start. Only allow this if you trust where the project came from.</span>
       {error && <span style={{ color: "var(--danger)" }}>{error}</span>}

@@ -13,11 +13,6 @@ pub mod proto {
             tonic::include_proto!("mlstudio.runtime.v1");
         }
     }
-    pub mod binder {
-        pub mod v1 {
-            tonic::include_proto!("mlstudio.binder.v1");
-        }
-    }
 }
 
 pub use error::{Result, WorkerError};

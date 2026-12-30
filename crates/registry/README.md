@@ -5,5 +5,5 @@ The files side of the model registry. Registering a model **copies** it into the
 original cannot change a registered version. A version can be checked again later: unchanged, changed (with the
 new hash) or missing.
 
-It knows nothing about the database, runs or stages: those are the app's. Only single files are registered
+It knows nothing about versions' records, runs or stages: those are the app's. Only single files are registered
 (an ONNX or SafeTensors file, a checkpoint); folders are refused.

@@ -1,4 +1,4 @@
-// The real app on a desktop device: real window, worker and database.
+// The real app on a desktop device: real window, worker and files.
 // Pass --dart-define=SCREENSHOT_DIR=/some/dir to save images of each step.
 import 'dart:io';
 import 'dart:ui' as ui;
@@ -9,8 +9,9 @@ import 'package:integration_test/integration_test.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:ml_studio_desktop/app/app.dart';
 import 'package:ml_studio_desktop/core/log.dart';
-import 'package:ml_studio_desktop/core/persistence/database.dart';
-import 'package:ml_studio_desktop/core/persistence/sqlite_repositories.dart';
+import 'package:ml_studio_desktop/core/persistence/file_repositories.dart';
+import 'package:ml_studio_desktop/core/persistence/project_app_files.dart';
+import 'package:ml_studio_desktop/features/models/model_backend.dart';
 import 'package:ml_studio_desktop/features/models/models_controller.dart';
 import 'package:ml_studio_desktop/features/projects/projects_controller.dart';
 import 'package:ml_studio_desktop/features/tasks/tasks_controller.dart';
@@ -24,7 +25,7 @@ void main() {
 
   testWidgets('imports an ONNX model and explores its graph', (tester) async {
     final directory = Directory.systemTemp.createTempSync('mls-e2e');
-    final db = await openMetadataDatabase('${directory.path}/m.db');
+    ProjectAppFiles.configure(Directory('${directory.path}/app'));
     final library = discoverHostLibrary(
       searchFrom: [
         File(Platform.resolvedExecutable).parent.path,
@@ -43,21 +44,22 @@ void main() {
 
     final log = LogStore();
     final worker = WorkerManager(host, projects: hostProjects, onLog: log.add);
-    final databases = ProjectDatabases(db);
-    final projects = ProjectsController(
-      SqliteProjectRepository(db, databases: databases),
-      log,
-    );
-    final tasks = TasksController(SqliteTaskRepository(databases), worker, log);
-    final models = ModelsController(
-      SqliteArtifactRepository(databases),
+    final repository = HostProjectRepository(host.call);
+    final projects = ProjectsController(repository, log);
+    final tasks = TasksController(
+      FileTaskRepository(repository.rootOf),
       worker,
       log,
     );
+    final backend = HostModelBackend(worker, host, hostProjects);
+    final models = ModelsController(
+      SpecArtifactRepository(host.call, repository.rootOf, backend.inspect),
+      worker,
+      log,
+      backend: backend,
+    );
     addTearDown(() async {
       await worker.dispose();
-      await databases.close();
-      await db.close();
       directory.deleteSync(recursive: true);
     });
     await projects.load();
@@ -107,7 +109,7 @@ void main() {
     Future<void> importModel(String name) async {
       fixture = name;
       await tap(find.text('Import model').first);
-      await tap(find.text('Link to file'));
+      await tap(find.text('Copy into project'));
       await until(find.widgetWithText(ListTile, name));
     }
 

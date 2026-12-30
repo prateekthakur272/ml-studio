@@ -5,6 +5,7 @@ import 'package:flutter/widgets.dart';
 import '../core/log.dart';
 import '../core/storage/preferences.dart';
 import '../core/updates/update_checker.dart';
+import '../features/packages/env_activity.dart';
 import '../features/updates/update_controller.dart';
 import '../platform/platform.dart';
 import 'commands/command_host.dart';
@@ -16,13 +17,15 @@ class AppServices {
   AppServices({
     required this.preferences,
     required this.updates,
+    EnvActivity? envActivity,
     GlobalKey<NavigatorState>? navigatorKey,
     UrlOpener openUrl = openExternalUrl,
     this.copyText = copyToClipboard,
     LogStore? log,
     this.dataDirectory,
     this.reveal = revealPath,
-  }) : navigatorKey = navigatorKey ?? GlobalKey<NavigatorState>(),
+  }) : envActivity = envActivity ?? EnvActivity.none(),
+       navigatorKey = navigatorKey ?? GlobalKey<NavigatorState>(),
        openUrl = ((url) async {
          final opened = await openUrl(url);
          if (!opened) {
@@ -51,6 +54,9 @@ class AppServices {
 
   final Preferences preferences;
   final UpdateController updates;
+
+  /// What the host is doing to Python environments, for the status bar.
+  final EnvActivity envActivity;
 
   /// Every command, and the code that runs it.
   final CommandHost commands = CommandHost();

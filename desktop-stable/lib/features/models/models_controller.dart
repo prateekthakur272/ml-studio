@@ -9,7 +9,7 @@ import 'package:ml_studio_ipc/ml_studio_ipc.dart';
 import 'package:path/path.dart' as p;
 
 import '../../core/log.dart';
-import '../../core/persistence/sqlite_repositories.dart' show newId;
+import '../../core/persistence/file_repositories.dart' show newId;
 import 'model_backend.dart';
 import 'model_formats.dart';
 import 'model_view_controller.dart';
@@ -107,6 +107,38 @@ class ModelsController extends ChangeNotifier {
     }
   }
 
+  /// See [ModelBackend.weightsToOnnx]. Nothing in the file runs, so no consent is needed.
+  Future<String> weightsToOnnx(
+    String source,
+    String outputDir, {
+    required String project,
+    String? architecture,
+    List<String>? classNames,
+    int imageSize = 224,
+    Future<void>? cancelWhen,
+  }) async {
+    _log.record(
+      'info',
+      'models',
+      'WEIGHTS_CONVERSION_STARTED',
+      p.basename(source),
+    );
+    try {
+      return await backend.weightsToOnnx(
+        source,
+        outputDir,
+        project: project,
+        architecture: architecture,
+        classNames: classNames,
+        imageSize: imageSize,
+        cancelWhen: cancelWhen,
+      );
+    } on AppError catch (failure) {
+      _logFailure(failure);
+      rethrow;
+    }
+  }
+
   /// See [ModelBackend.loadPickled]. Needs the user's consent.
   Future<String> loadPickled(
     String source,
@@ -151,12 +183,11 @@ class ModelsController extends ChangeNotifier {
     _byProject[projectId] = await _repository.list(projectId);
   });
 
-  /// Registers the file by reference, or copies it into the project folder.
-  /// The source file is never modified.
+  /// Puts the model in the project: a file that is already in the project's artifacts folder stays where it is, any other is
+  /// copied there. The source file is never modified.
   Future<bool> import(
     Project project,
     String sourcePath, {
-    required bool copy,
     ArtifactInspection? inspection,
   }) async {
     if (!importing.add(project.id)) return false;
@@ -166,8 +197,16 @@ class ModelsController extends ChangeNotifier {
       // Inspect first, so a bad file is never copied or registered.
       final found = inspection ?? await backend.inspect(sourcePath);
       var path = p.normalize(sourcePath);
-      if (copy) {
-        copied = await _copyIntoProject(project, path);
+      final inside = ['models', 'weights'].any(
+        (folder) =>
+            p.isWithin(p.join(project.rootPath, 'artifacts', folder), path),
+      );
+      if (!inside) {
+        copied = await _copyIntoProject(
+          project,
+          path,
+          weights: found.artifactKind == 'weights_only',
+        );
         path = copied!.path;
       }
       final now = DateTime.now().toUtc();
@@ -194,7 +233,8 @@ class ModelsController extends ChangeNotifier {
           supportLevel: found.supportLevel,
           warnings: [
             ...found.warnings,
-            if (copy && found.warnings.any((w) => w.contains('external files')))
+            if (!inside &&
+                found.warnings.any((w) => w.contains('external files')))
               'External data files were not copied into the project.',
           ],
           nodeCount: found.nodeCount,
@@ -212,8 +252,15 @@ class ModelsController extends ChangeNotifier {
     return succeeded;
   }
 
-  Future<File> _copyIntoProject(Project project, String source) async {
-    final directory = Directory(p.join(project.rootPath, 'artifacts'));
+  /// Copied models go to `artifacts/models`, weights to `artifacts/weights`.
+  Future<File> _copyIntoProject(
+    Project project,
+    String source, {
+    required bool weights,
+  }) async {
+    final directory = Directory(
+      p.join(project.rootPath, 'artifacts', weights ? 'weights' : 'models'),
+    );
     await directory.create(recursive: true);
     final stem = p.basenameWithoutExtension(source);
     final extension = p.extension(source);

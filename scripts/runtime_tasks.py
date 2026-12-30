@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
 """Runtime developer tasks (called by scripts/dev.py): setup | gen | format | lint | test | build.
 
-`build` writes build/dist/: `uv`, ML Studio's scripts (scripts/) and its own source (services, adapters, generated,
-run_service.py), which the host runs on the app's Python. No interpreter and no frozen executable is made.
+`build` writes build/dist/: `python/` (the app's own Python and the services' libraries), `runtime/` (ML Studio's own
+source and scripts) and `uv/`: what a release carries under `resources/`. No frozen executable is made.
 
 This component needs only this folder and ../contracts. It never reads the UI.
 """
@@ -19,9 +19,7 @@ RUNTIME = ROOT / "runtime"
 CONTRACTS = ROOT / "contracts"
 WINDOWS = platform.system() == "Windows"
 VENV_BIN = RUNTIME / ".venv" / ("Scripts" if WINDOWS else "bin")
-NATIVE_BUILD = RUNTIME / "build" / "native"
 DIST = RUNTIME / "build" / "dist"
-
 
 
 def run(*command, cwd=RUNTIME):
@@ -60,51 +58,66 @@ def lint():
     run(tool("ruff"), "check", ".")
 
 
-def test_native():
-    run(
-        tool("cmake"), "-S", RUNTIME, "-B", NATIVE_BUILD, "-G", "Ninja",
-        f"-DCMAKE_MAKE_PROGRAM={tool('ninja')}", "-DCMAKE_BUILD_TYPE=Release",
-    )  # fmt: skip
-    run(tool("cmake"), "--build", NATIVE_BUILD)
-    run(tool("ctest"), "--test-dir", NATIVE_BUILD, "--output-on-failure")
-
-
 def test():
-    test_native()
     run(tool("python"), "-m", "pytest", "-q")
 
 
-def build():
-    """Collects what a release carries of the runtime: `uv`, ML Studio's scripts and the runtime's own source, which the
-    host runs on the app's Python (and the scripts on a project's)."""
+def build(dist=None):
+    """Collects what a release carries of the runtime, in the folders the host looks in (`resources/<name>`):
+    `python/` the app's own Python with the services' libraries (a project never sees it), `runtime/` ML Studio's own
+    code and its scripts (the services run from it on the app's Python; the scripts on a project's), and `uv/`."""
+    global DIST
+    if dist is not None:
+        DIST = Path(dist)
     shutil.rmtree(DIST, ignore_errors=True)
     DIST.mkdir(parents=True)
     bundle_uv()
-    bundle_scripts()
     bundle_source()
+    bundle_python()
 
 
 def bundle_source():
-    """The runtime's own code as plain files: the host starts the services from it, and the libraries named in
-    runtime-requirements.txt are the ones a project's environment is given."""
-    for name in ("adapters", "services", "generated"):
+    """The runtime's own code as plain files: the services start from it on the app's Python, and `scripts/` is what
+    runs on a project's Python (training, evaluation, converting and loading model files)."""
+    target = DIST / "runtime"
+    target.mkdir(parents=True)
+    for name in ("adapters", "services", "generated", "scripts"):
         shutil.copytree(
             RUNTIME / name,
-            DIST / name,
+            target / name,
             ignore=shutil.ignore_patterns("__pycache__", "*.pyc", "tests"),
         )
-    shutil.copy2(RUNTIME / "run_service.py", DIST / "run_service.py")
-    import tomllib
+    shutil.copy2(RUNTIME / "run_service.py", target / "run_service.py")
+    print("+ bundled the runtime's source and scripts", flush=True)
 
-    data = tomllib.loads((RUNTIME / "pyproject.toml").read_text())
-    # llama-cpp-python needs an index of its own: the project adds it when wanted.
-    wanted = [d for d in data["project"]["dependencies"] if not d.startswith("llama-cpp-python")]
-    (DIST / "runtime-requirements.txt").write_text(
-        "# Installed in each project's environment.\n"
-        + "\n".join(wanted)
-        + "\n"
+
+def bundle_python():
+    """The app's own Python: a standalone, relocatable CPython (the one uv fetches) with exactly the libraries the
+    services lock in `runtime/uv.lock`, and nothing of a project's. A project makes its own environment; the two never
+    share a package folder."""
+    home = DIST / "_pythons"
+    env = {**os.environ, "UV_PYTHON_INSTALL_DIR": str(home)}
+    uv = shutil.which("uv") or sys.exit("uv is needed to build the app's Python")
+    subprocess.run([uv, "python", "install", "3.12"], env=env, check=True)
+    installed = [p for p in home.iterdir() if p.is_dir() and not p.is_symlink() and not p.name.startswith(".")]
+    if len(installed) != 1:
+        sys.exit(f"expected one Python in {home}, found {[p.name for p in installed]}")
+    python_dir = DIST / "python"
+    shutil.move(str(installed[0]), python_dir)
+    shutil.rmtree(home, ignore_errors=True)
+    python = python_dir / ("python.exe" if WINDOWS else "bin/python")
+    requirements = subprocess.run(
+        [uv, "export", "--frozen", "--no-dev", "--no-hashes", "--no-emit-project", "--project", str(RUNTIME)],
+        capture_output=True, text=True, check=True,
+    ).stdout
+    wanted = DIST / "requirements.txt"
+    wanted.write_text(requirements)
+    subprocess.run(
+        [uv, "pip", "install", "--python", str(python), "--break-system-packages", "--no-cache", "-r", str(wanted)],
+        check=True,
     )
-    print("+ bundled the runtime's source and its requirements", flush=True)
+    wanted.unlink()
+    print(f"+ bundled the app's Python: {python}", flush=True)
 
 
 def bundle_uv():
@@ -132,16 +145,6 @@ def bundle_uv():
         "licensed under MPL-2.0 for the build scripts; Python itself is under the PSF license).\n"
     )
     print(f"+ bundled {version}", flush=True)
-
-
-def bundle_scripts():
-    """Our scripts for work that runs on a project's Python (training, loading
-    and converting model files): plain files, next to the built runtime. The
-    interpreter and the libraries they need (torch...) are the project's."""
-    target = DIST / "scripts"
-    shutil.rmtree(target, ignore_errors=True)
-    shutil.copytree(RUNTIME / "scripts", target, ignore=shutil.ignore_patterns("__pycache__"))
-    print("+ bundled scripts/", flush=True)
 
 
 COMMANDS = {

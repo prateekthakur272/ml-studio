@@ -1,7 +1,7 @@
 # desktop-stable: the Flutter app
 
 The original ML Studio UI, restored from git history (commit `f9669f5`) and reconnected to the same Rust core as the
-Tauri app. Its screens, project list (SQLite) and domain model are its own.
+Tauri app. Its screens, project list (a JSON file) and domain model are its own.
 
 - `packages/ipc_client` is the only place that talks to the core. `HostClient` loads the host library
   (`../crates/studio-bridge`, built as `libmlstudio_bridge`) with `dart:ffi` and calls `../crates/studio-host` by command

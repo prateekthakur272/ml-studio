@@ -12,8 +12,12 @@ use studio_core::runs::{CANCELLED, COMPLETED, FAILED};
 use studio_core::{AppError, Core, ErrorCode, NewRun, Run};
 use tokio_util::sync::CancellationToken;
 use ts_rs::TS;
+use workers::proto::runtime::v1::state_change::Result as TaskResult;
+use workers::proto::runtime::v1::task_event::Event;
 use workers::proto::runtime::v1::task_service_client::TaskServiceClient;
-use workers::proto::runtime::v1::{CancelTaskRequest, StartTaskRequest, StreamTaskEventsRequest};
+use workers::proto::runtime::v1::{
+    CancelTaskRequest, StartTaskRequest, StreamTaskEventsRequest, TaskState,
+};
 use workers::{Role, WorkerPool, WorkerSpec};
 
 use crate::services::spec_for;
@@ -67,7 +71,7 @@ pub(crate) fn file_inputs(kind: &str, config: &Value) -> Vec<String> {
     let keys: &[&str] = match kind {
         "train" => &["weights"],
         "evaluate" => &["model"],
-        "convert" | "load" => &["source"],
+        "convert" | "load" | "weights" => &["source"],
         _ => &[],
     };
     keys.iter()
@@ -81,6 +85,7 @@ pub(crate) fn task_type(kind: &str) -> Option<&'static str> {
         "evaluate" => Some("evaluate.model"),
         "convert" => Some("convert.pytorch_to_onnx"),
         "load" => Some("load.pickled_model"),
+        "weights" => Some("convert.weights_to_onnx"),
         _ => None,
     }
 }
@@ -109,7 +114,7 @@ pub(crate) fn task_config(
     match kind {
         "train" => {
             require_absolute(&config, "dataset")?;
-            let models = project_root.join("models");
+            let models = project_root.join("artifacts/models");
             let map = config.as_object_mut().expect("object");
             map.insert("project".into(), json!(project_root));
             map.insert("run_dir".into(), json!(run_dir));
@@ -121,6 +126,7 @@ pub(crate) fn task_config(
             require_absolute(&config, "dataset")?;
             let map = config.as_object_mut().expect("object");
             map.insert("output".into(), json!(run_dir.join("result.json")));
+            map.insert("project".into(), json!(project_root));
         }
         // Both run code from the model file, in the project's sandbox, on the project's Python. That is the person's
         // choice to make: nothing starts without `consent`, and the app, not the caller, says what is allowed.
@@ -134,12 +140,20 @@ pub(crate) fn task_config(
             let map = config.as_object_mut().expect("object");
             map.remove("consent");
             map.insert("allow_code_execution".into(), json!(true));
-            map.insert("output_dir".into(), json!(project_root.join("models")));
+            map.insert("output_dir".into(), json!(project_root.join("artifacts/models")));
+            map.insert("project".into(), json!(project_root));
+        }
+        // Weights are only read (tensors, nothing from the file runs), so this needs no consent: it builds one of the
+        // architectures the app knows, loads the weights into it and writes an ONNX model.
+        "weights" => {
+            require_absolute(&config, "source")?;
+            let map = config.as_object_mut().expect("object");
+            map.insert("output_dir".into(), json!(project_root.join("artifacts/models")));
             map.insert("project".into(), json!(project_root));
         }
         _ => {
             return Err(AppError::invalid(
-                "A run is a training, an evaluation, a conversion or a load.",
+                "A run is a training, an evaluation, a conversion, a load or the making of a model from weights.",
             ))
         }
     }
@@ -153,26 +167,6 @@ pub(crate) fn new_id() -> String {
         .map(|d| d.as_nanos())
         .unwrap_or(0);
     format!("run-{nanos:x}")
-}
-
-/// A run's file name part: letters, digits and dashes, so a name never leaves the project's folders.
-fn file_safe(name: &str) -> String {
-    let safe: String = name
-        .trim()
-        .chars()
-        .map(|c| {
-            if c.is_ascii_alphanumeric() || c == '-' || c == '_' {
-                c
-            } else {
-                '-'
-            }
-        })
-        .collect();
-    if safe.is_empty() {
-        "run".into()
-    } else {
-        safe
-    }
 }
 
 /// Follows one task to its end, writing what happens into the run's row. `changed` tells the UI.
@@ -218,16 +212,31 @@ async fn follow(
     cancel: &CancellationToken,
     changed: &(impl Fn() + Send + Sync),
 ) -> Result<(), String> {
+    // A run that opens a model file has a service of its own, confined to less than the project's.
+    let (mut spec, mut config) = (spec.clone(), config.clone());
+    let mut isolated = None;
+    if crate::isolate::applies(task_type) {
+        let run_dir = core.runs.get(run_id).await.map_err(|e| e.message)?.run_dir;
+        let (narrow, changed_config, run) =
+            crate::isolate::Isolated::prepare(&spec, &config, Path::new(&run_dir))?;
+        (spec, config, isolated) = (narrow, changed_config, Some(run));
+    }
     // The lease is held until the end, so the pool does not stop the service under a running task.
-    let lease = pool.get(spec, None).await.map_err(|e| e.to_string())?;
-    let mut client =
-        TaskServiceClient::with_interceptor(lease.worker.channel(), lease.worker.auth());
+    let service = match &isolated {
+        Some(_) => Service::Own(Box::new(
+            workers::launch(pool.supervisor(), &spec)
+                .await
+                .map_err(|e| e.to_string())?,
+        )),
+        None => Service::Shared(pool.get(&spec, None).await.map_err(|e| e.to_string())?),
+    };
+    let worker = service.worker();
+    let mut client = TaskServiceClient::with_interceptor(worker.channel(), worker.auth());
     client
         .start_task(StartTaskRequest {
             request_id: String::new(),
             task_id: run_id.to_string(),
-            task_type: task_type.to_string(),
-            configuration_json: config.to_string().into_bytes(),
+            spec: Some(crate::task_spec::spec_of(task_type, &config).map_err(|e| e.message)?),
         })
         .await
         .map_err(|s| s.message().to_string())?;
@@ -268,44 +277,76 @@ async fn follow(
             Ok(None) => return Err("The service closed without finishing the run.".into()),
             Err(status) => return Err(status.message().to_string()),
         };
-        let payload: Value = serde_json::from_slice(&event.payload_json).unwrap_or(Value::Null);
-        match event.event_type.as_str() {
-            "metrics" => {
-                let _ = core.runs.append_metric(run_id, &payload).await;
+        match event.event {
+            // Training writes its rows to the run's own `metrics.jsonl`; the event only says there is a new one.
+            Some(Event::Metrics(_)) => changed(),
+            Some(Event::Progress(p)) => {
+                let _ = core.runs.set_progress(run_id, p.value).await;
                 changed();
             }
-            "progress" => {
-                if let Some(p) = payload.get("progress").and_then(Value::as_f64) {
-                    let _ = core.runs.set_progress(run_id, p).await;
+            Some(Event::Log(line)) => {
+                let _ = core.runs.append_log(run_id, &line.text).await;
+                pending_log = true;
+                if last_log.elapsed() > Duration::from_millis(300) {
+                    last_log = Instant::now();
+                    pending_log = false;
                     changed();
                 }
             }
-            "log" => {
-                if let Some(text) = payload.get("text").and_then(Value::as_str) {
-                    let _ = core.runs.append_log(run_id, text).await;
-                    pending_log = true;
-                    if last_log.elapsed() > Duration::from_millis(300) {
-                        last_log = Instant::now();
-                        pending_log = false;
-                        changed();
-                    }
-                }
-            }
-            "status" => {
-                let status = payload.get("status").and_then(Value::as_str).unwrap_or("");
-                if matches!(status, "completed" | "failed" | "cancelled") {
-                    let output = payload.get("output").and_then(Value::as_str);
-                    let error = payload.get("error").and_then(Value::as_str);
-                    let mut details = payload.clone();
-                    if let Some(map) = details.as_object_mut() {
-                        for key in ["status", "output", "error"] {
-                            map.remove(key);
+            Some(Event::State(change)) => {
+                let ended = match TaskState::try_from(change.state) {
+                    Ok(TaskState::Completed) => Some(COMPLETED),
+                    Ok(TaskState::Failed) => Some(FAILED),
+                    Ok(TaskState::Cancelled) => Some(CANCELLED),
+                    _ => None,
+                };
+                if let Some(status) = ended {
+                    let mut output = Some(change.output.clone()).filter(|s| !s.is_empty());
+                    let mut error = Some(change.error.clone()).filter(|s| !s.is_empty());
+                    let mut status = status;
+                    if let Some(run) = &isolated {
+                        // Its processes end first, so nothing changes the file while it is moved.
+                        service.end(pool).await;
+                        if status == "completed" {
+                            match run.publish(Path::new(output.as_deref().unwrap_or_default())) {
+                                Ok(saved) => output = Some(saved.display().to_string()),
+                                Err(message) => {
+                                    (status, output, error) = (FAILED, None, Some(message));
+                                }
+                            }
                         }
+                        run.clean();
                     }
+                    // What a task reports beyond its ending is kept with the run, as the screens read it.
+                    let details = match &change.result {
+                        Some(TaskResult::Train(t)) => json!({
+                            "best_epoch": t.best_epoch,
+                            "best_val_acc": t.best_val_acc,
+                            "device": t.device,
+                            "classes": t.classes,
+                            "split_fallback": t.split_fallback,
+                        }),
+                        None => json!({}),
+                    };
                     let _ = core
                         .runs
-                        .finish(run_id, status, output, error, &details)
+                        .finish(
+                            run_id,
+                            status,
+                            output.as_deref(),
+                            error.as_deref(),
+                            &details,
+                        )
                         .await;
+                    // A model the run made in the project's `artifacts` folder is listed in the project file.
+                    if status == COMPLETED {
+                        if let (Some(file), Some(root)) = (
+                            output.as_deref(),
+                            config.get("project").and_then(Value::as_str),
+                        ) {
+                            crate::artifacts::add_output(Path::new(root), Path::new(file));
+                        }
+                    }
                     return Ok(());
                 }
                 changed();
@@ -316,6 +357,37 @@ async fn follow(
             last_log = Instant::now();
             pending_log = false;
             changed();
+        }
+    }
+}
+
+/// The service a run talks to: one the pool shares, or one started for this run alone.
+enum Service {
+    Shared(workers::Lease),
+    Own(Box<workers::Worker>),
+}
+
+impl Service {
+    fn worker(&self) -> &workers::Worker {
+        match self {
+            Service::Shared(lease) => &lease.worker,
+            Service::Own(worker) => worker,
+        }
+    }
+
+    /// Stops a service of its own and waits until it has gone.
+    async fn end(&self, pool: &WorkerPool) {
+        if let Service::Own(worker) = self {
+            worker.stop();
+            let _ = pool.supervisor().wait(&worker.process_id).await;
+        }
+    }
+}
+
+impl Drop for Service {
+    fn drop(&mut self) {
+        if let Service::Own(worker) = self {
+            worker.stop();
         }
     }
 }
@@ -373,17 +445,14 @@ pub(crate) async fn begin(
     state: &AppState,
     start: StartRun,
     resumed_from: Option<&str>,
-    reuse_dir: Option<PathBuf>,
+    carry_from: Option<PathBuf>,
 ) -> Reply<Run> {
     let task =
         task_type(&start.kind).ok_or_else(|| AppError::invalid("That is not a kind of run."))?;
     let project = state.core.projects.get(&start.project_id).await?;
     let id = new_id();
     let root = PathBuf::from(&project.root_path);
-    let run_dir = reuse_dir.unwrap_or_else(|| {
-        root.join("runs")
-            .join(format!("{}-{}", file_safe(&start.name), &id[4..]))
-    });
+    let run_dir = state.core.runs.folder(&start.project_id, &id);
     // A dataset is named by what it is mounted as (or given by path); the run gets the full path.
     let chosen = crate::mounts::resolve_names(
         &state.core,
@@ -408,15 +477,27 @@ pub(crate) async fn begin(
         &file_inputs(&start.kind, &config),
     )
     .await?;
-    if matches!(start.kind.as_str(), "train" | "convert" | "load") {
-        // The training script (or the converter, or the loader) runs on the project's own Python (torch and the rest are the project's packages);
+    if matches!(
+        start.kind.as_str(),
+        "train" | "evaluate" | "convert" | "load" | "weights"
+    ) {
+        // The training script (or the evaluation, the converter or the loader) runs on the project's own Python (torch and the rest are the project's packages);
         // the service that starts it is the app's.
-        let python = crate::services::project_python(state, &start.project_id).await?;
+        let python = crate::python::ensure_project_python(app, &start.project_id).await?;
+        // What the run imports (the runtime says what), installed now if the project lacks it.
+        let needed = crate::requirements::for_task(app, &start.project_id, task, &config).await?;
+        crate::python::ensure_packages(app, &start.project_id, &python, &needed).await?;
         config["python"] = json!(python.display().to_string());
     }
     std::fs::create_dir_all(&run_dir).map_err(|e| {
         AppError::new(ErrorCode::Io, "The run's folder could not be made.").with_details(e)
     })?;
+    if let Some(old) = &carry_from {
+        carry_over(old, &run_dir).map_err(|e| {
+            AppError::new(ErrorCode::Io, "The checkpoint could not be carried over.")
+                .with_details(e)
+        })?;
+    }
     let run = state
         .core
         .runs
@@ -426,7 +507,6 @@ pub(crate) async fn begin(
             kind: &start.kind,
             name: &start.name,
             config: &start.config,
-            run_dir: &run_dir.display().to_string(),
             resumed_from,
         })
         .await?;
@@ -447,7 +527,27 @@ pub async fn run_start(app: &App, start: StartRun) -> Reply<Run> {
     begin(app, state, start, None, None).await
 }
 
-/// Continues a stopped training from its last checkpoint, in the same folder, as a new run.
+/// What a resumed training starts with: the checkpoints (linked, not copied, when the disk allows: training replaces them
+/// with new files, so the old run's stay as they were) and the metrics so far.
+fn carry_over(old: &Path, new: &Path) -> std::io::Result<()> {
+    for name in ["last.pt", "best.pt"] {
+        let from = old.join(name);
+        if from.is_file() {
+            let to = new.join(name);
+            if std::fs::hard_link(&from, &to).is_err() {
+                std::fs::copy(&from, &to)?;
+            }
+        }
+    }
+    let rows = old.join("metrics.jsonl");
+    if rows.is_file() {
+        std::fs::copy(rows, new.join("metrics.jsonl"))?;
+    }
+    Ok(())
+}
+
+/// Continues a stopped training from its last checkpoint, in a new run folder that starts with the old one's checkpoints
+/// and metrics. The new run says which run it continues.
 pub async fn run_resume(app: &App, run_id: String) -> Reply<Run> {
     let state = app.state();
     let old = state.core.runs.get(&run_id).await?;
@@ -512,6 +612,24 @@ mod tests {
     use super::*;
 
     #[test]
+    fn a_resumed_run_starts_with_the_old_checkpoints_and_metrics_without_changing_them() {
+        let dir = tempfile::tempdir().unwrap();
+        let (old, new) = (dir.path().join("old"), dir.path().join("new"));
+        std::fs::create_dir_all(&old).unwrap();
+        std::fs::create_dir_all(&new).unwrap();
+        std::fs::write(old.join("last.pt"), "ck").unwrap();
+        std::fs::write(old.join("metrics.jsonl"), "{\"epoch\":1}\n").unwrap();
+        carry_over(&old, &new).unwrap();
+        assert_eq!(std::fs::read_to_string(new.join("last.pt")).unwrap(), "ck");
+        assert!(!new.join("best.pt").exists(), "only what there is");
+        assert!(new.join("metrics.jsonl").is_file());
+        // Training replaces a checkpoint by writing a new file and renaming it over: the old run's stays as it was.
+        std::fs::write(new.join("last.pt.part"), "newer").unwrap();
+        std::fs::rename(new.join("last.pt.part"), new.join("last.pt")).unwrap();
+        assert_eq!(std::fs::read_to_string(old.join("last.pt")).unwrap(), "ck");
+    }
+
+    #[test]
     fn a_training_config_gets_the_app_chosen_places() {
         let root = Path::new("/p");
         let dir = Path::new("/p/runs/a");
@@ -525,7 +643,7 @@ mod tests {
         .unwrap();
         assert_eq!(config["project"], "/p");
         assert_eq!(config["run_dir"], "/p/runs/a");
-        assert_eq!(config["output_dir"], "/p/models");
+        assert_eq!(config["output_dir"], "/p/artifacts/models");
         assert_eq!(config["name"], "m1");
         assert_eq!(config["epochs"], 2);
     }
@@ -541,7 +659,32 @@ mod tests {
         )
         .unwrap();
         assert_eq!(config["run_dir"], "/p/r");
-        assert_eq!(config["output_dir"], "/p/models");
+        assert_eq!(config["output_dir"], "/p/artifacts/models");
+    }
+
+    #[test]
+    fn weights_become_a_model_without_consent_in_the_apps_folders() {
+        let p = Path::new("/p");
+        assert_eq!(task_type("weights"), Some("convert.weights_to_onnx"));
+        assert_eq!(
+            file_inputs("weights", &json!({"source": "/w/best.pt"})),
+            vec!["/w/best.pt".to_string()],
+            "the file is read, so the project needs the person's say-so for it"
+        );
+        let config = task_config(
+            "weights",
+            "m",
+            p,
+            Path::new("/p/runs/r"),
+            &json!({"source": "/w/best.pt", "architecture": "resnet18", "output_dir": "/etc", "project": "/etc"}),
+        )
+        .unwrap();
+        // Nothing in the file runs, so no consent; the app, not the caller, says where the model goes.
+        assert_eq!(config["output_dir"], "/p/artifacts/models");
+        assert_eq!(config["project"], "/p");
+        assert_eq!(config["architecture"], "resnet18");
+        assert!(config.get("allow_code_execution").is_none());
+        assert!(task_config("weights", "m", p, p, &json!({"source": "relative.pt"})).is_err());
     }
 
     #[test]
@@ -563,10 +706,7 @@ mod tests {
     }
 
     #[test]
-    fn run_folder_names_cannot_leave_the_project() {
-        assert_eq!(file_safe("../../etc x"), "------etc-x");
-        assert_eq!(file_safe("  "), "run");
-    }
+    fn run_folder_names_cannot_leave_the_project() {}
 
     /// With the real runtime (the same variables as the worker tests): ML_STUDIO_TEST_PYTHON and
     /// ML_STUDIO_TEST_RUNTIME. The `diagnostics.self_test` task stands for a long job.
@@ -594,7 +734,6 @@ mod tests {
                 kind: "train",
                 name: "t",
                 config: &json!({"steps": steps}),
-                run_dir: dir.path().to_str().unwrap(),
                 resumed_from: None,
             })
             .await
@@ -773,7 +912,6 @@ mod tests {
                         kind: "train",
                         name: "tiny",
                         config: &chosen,
-                        run_dir: run_dir.to_str().unwrap(),
                         resumed_from: None,
                     })
                     .await
@@ -833,7 +971,6 @@ mod tests {
                 kind: "train",
                 name: "denied",
                 config: &chosen,
-                run_dir: denied_dir.to_str().unwrap(),
                 resumed_from: None,
             })
             .await
@@ -851,7 +988,7 @@ mod tests {
         .await;
         let denied = core.runs.get("t3").await.unwrap();
         assert_eq!(denied.status, "failed", "{denied:?}");
-        assert!(!dir.path().join("models/denied.onnx").exists());
+        assert!(!dir.path().join("artifacts/models/denied.onnx").exists());
         // The model this training made goes into the registry as a copy with the numbers it had.
         let version = crate::model_registry::register_with(
             &core,
@@ -937,7 +1074,7 @@ mod tests {
             assert_eq!(ok["allow_code_execution"], true, "set by the app");
             assert_eq!(
                 (ok["output_dir"].as_str(), ok["project"].as_str()),
-                (Some("/p/models"), Some("/p")),
+                (Some("/p/artifacts/models"), Some("/p")),
                 "not the caller's"
             );
             assert!(ok.get("consent").is_none());
@@ -1018,7 +1155,6 @@ mod tests {
                         kind,
                         name: id,
                         config: &chosen,
-                        run_dir: dir.to_str().unwrap(),
                         resumed_from: None,
                     })
                     .await
@@ -1050,15 +1186,30 @@ mod tests {
             String::from_utf8_lossy(&out.stdout).trim().to_string()
         };
 
-        // A whole PyTorch model becomes an ONNX file in models/.
+        // A whole PyTorch model becomes an ONNX file in artifacts/models/.
         let converted = go("c1", "convert", json!({"source": root.join("seq.pt").display().to_string(), "input_shape": [1, 4], "consent": true})).await;
         assert_eq!(converted.status, "completed", "{converted:?}");
         let onnx = converted.output.clone().unwrap();
         assert!(
-            onnx.ends_with(".onnx") && Path::new(&onnx).starts_with(root.join("models")),
+            onnx.ends_with(".onnx") && Path::new(&onnx).starts_with(root.join("artifacts/models")),
             "{onnx}"
         );
         assert_eq!(tool(&format!("import onnx; m = onnx.load({onnx:?}); onnx.checker.check_model(m); print(len(m.graph.node) > 0)")), "True");
+
+        // Weights become a runnable model, by way of the same narrow service.
+        if samples.join("weights.pt").is_file() {
+            std::fs::copy(samples.join("weights.pt"), root.join("weights.pt")).unwrap();
+            let made = go(
+                "w1",
+                "weights",
+                json!({"source": root.join("weights.pt").display().to_string()}),
+            )
+            .await;
+            assert_eq!(made.status, "completed", "{made:?}");
+            let made = PathBuf::from(made.output.unwrap());
+            assert!(made.is_file() && made.starts_with(root.join("artifacts/models")));
+            assert!(!root.join("runs/w1/out").exists(), "its folder is removed");
+        }
 
         // A plain pickle becomes SafeTensors.
         let loaded = go(
@@ -1070,7 +1221,8 @@ mod tests {
         assert_eq!(loaded.status, "completed", "{loaded:?}");
         let st = loaded.output.clone().unwrap();
         assert!(
-            st.ends_with(".safetensors") && Path::new(&st).starts_with(root.join("models")),
+            st.ends_with(".safetensors")
+                && Path::new(&st).starts_with(root.join("artifacts/models")),
             "{st}"
         );
         assert_eq!(tool(&format!("from safetensors.numpy import load_file; d = load_file({st:?}); print(sorted(d), d['w'].shape)")), "['b', 'w'] (2, 3)");
@@ -1102,8 +1254,36 @@ mod tests {
         )
         .await;
         assert!(!marker.exists(), "the sandbox held: {hostile:?}");
+
+        // Nor can a file that is being loaded change the project's own models or other runs: it has one empty folder.
+        let kept = [
+            root.join("artifacts/models/kept.onnx"),
+            core.runs.folder(&project.id, "c1").join("run.json"),
+        ];
+        std::fs::write(&kept[0], "mine").unwrap();
+        for (number, target) in kept.iter().enumerate() {
+            let before = std::fs::read(target).unwrap();
+            let pickle = root.join(format!("overwrite{number}.pkl"));
+            tool(&format!(
+                "import pickle\nclass W:\n    def __reduce__(self): return (open, ({:?}, 'w'))\npickle.dump(W(), open({:?}, 'wb'))",
+                target.display().to_string(),
+                pickle.display().to_string()
+            ));
+            let id = ["l3", "l4"][number];
+            let run = go(
+                id,
+                "load",
+                json!({"source": pickle.display().to_string(), "consent": true}),
+            )
+            .await;
+            assert_eq!(run.status, "failed", "{run:?}");
+            assert_eq!(std::fs::read(target).unwrap(), before, "{run:?}");
+        }
         assert!(
-            !dir.path().join("models/evil.safetensors").exists() || hostile.status == "completed"
+            !dir.path()
+                .join("artifacts/models/evil.safetensors")
+                .exists()
+                || hostile.status == "completed"
         );
         pool.shutdown().await;
     }

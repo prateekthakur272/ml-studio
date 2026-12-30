@@ -17,7 +17,7 @@ from pathlib import Path
 
 from adapters import datasets
 from adapters.base.errors import AdapterError
-from services import conversion
+from services import conversion, requirements
 from services.log import log
 from services.sandbox import confine
 
@@ -213,7 +213,7 @@ def train(config: dict, task) -> Path | None:
     try:
         # Our script, on the project's own Python: it needs torch there.
         program, readable = conversion.project_interpreter(
-            config["project"], ["torch", "torchvision", "PIL", "onnx"], python=config.get("python")
+            config["project"], requirements.modules(TASK_TYPE, config), python=config.get("python")
         )
     except conversion.ConversionError as error:
         raise TrainingError(str(error)) from error

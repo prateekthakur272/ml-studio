@@ -1,3 +1,4 @@
+import 'dart:async' show unawaited;
 import 'dart:io' show Directory, File, FileSystemException, Platform;
 
 import 'package:flutter/foundation.dart';
@@ -13,11 +14,29 @@ import '../components/modifiers.dart';
 import '../components/text.dart';
 import '../core/log.dart';
 import '../core/storage/preferences.dart';
+import '../core/persistence/project_app_files.dart';
 import '../core/persistence/project_folder.dart';
 import '../features/datasets/dataset_list.dart';
 import '../features/datasets/dataset_view.dart';
 import '../features/datasets/datasets_controller.dart';
 import '../features/evaluations/evaluation_dialog.dart';
+import '../features/activity/activity_sources.dart';
+import '../features/inspector/help_topics.dart';
+import '../features/inspector/item_details.dart';
+import '../features/inspector/inspector_tabs.dart';
+import '../features/navigator/find_navigator.dart';
+import '../features/navigator/jump_bar.dart';
+import '../features/navigator/navigator_strip.dart';
+import '../features/navigator/runs_navigator.dart';
+import '../features/activity/activity_viewer.dart';
+import '../features/playground/playground_widgets.dart'
+    show DropdownField, Labeled, LineField, NoteBox, NoteKind;
+import '../features/presets/preset_view.dart';
+import '../features/presets/presets_controller.dart';
+import '../features/projects/project_editor.dart';
+import '../features/workflows/workflow_models.dart';
+import '../features/workflows/workflow_view.dart';
+import '../features/workflows/workflows_controller.dart';
 import '../features/evaluations/evaluation_list.dart';
 import '../features/evaluations/evaluation_view.dart';
 import '../features/evaluations/evaluations_controller.dart';
@@ -39,6 +58,7 @@ import '../features/models/inspector_widgets.dart';
 import '../features/models/model_formats.dart';
 import '../features/models/model_list.dart';
 import '../features/models/model_tab.dart';
+import '../features/models/weights_dialog.dart';
 import '../features/models/models_controller.dart';
 import '../features/models/node_inspector.dart';
 import '../features/playground/settings_store.dart';
@@ -54,6 +74,8 @@ import '../features/settings/runtime_view.dart';
 import '../features/tasks/task_panel.dart';
 import '../features/tasks/tasks_controller.dart';
 import '../features/warnings/warnings_pane.dart';
+import '../features/packages/env_status.dart';
+import '../features/runtime/worker_status.dart';
 import '../features/updates/status_bar_extras.dart';
 import '../theme/theme.dart';
 import 'app_services.dart';
@@ -82,8 +104,16 @@ class WorkspaceShell extends StatefulWidget {
     this.training,
     this.notebooks,
     this.packages,
+    this.workflows,
+    this.presets,
+    this.hostCall,
   });
 
+  final PresetsController? presets;
+
+  /// The host, for the project editor's data section.
+  final ProjectHostCall? hostCall;
+  final WorkflowsController? workflows;
   final DatasetsController? datasets;
   final EvaluationsController? evaluations;
   final TrainingController? training;
@@ -124,6 +154,8 @@ class _WorkspaceShellState extends State<WorkspaceShell> {
   TrainingController? get _training => widget.training;
   NotebooksController? get _notebooks => widget.notebooks;
   PackagesController? get _packages => widget.packages;
+  WorkflowsController? get _workflows => widget.workflows;
+  PresetsController? get _presets => widget.presets;
   bool get _isMacDesktop => !kIsWeb && Platform.isMacOS;
 
   late final Preferences _prefs;
@@ -142,6 +174,8 @@ class _WorkspaceShellState extends State<WorkspaceShell> {
     super.initState();
     // The services the user uses run on this project's own Python.
     widget.tasks.worker.project = widget.project.rootPath;
+    // Opening a project brings the runtime up if it is idle or failed earlier (the status bar shows how it goes).
+    unawaited(widget.tasks.worker.start());
     _prefs = AppServices.of(context).preferences;
     final saved = _prefs.state;
     _left = saved.leftWidth;
@@ -151,6 +185,9 @@ class _WorkspaceShellState extends State<WorkspaceShell> {
     _showRight = saved.showRight;
     _showBottom = saved.showBottom;
     _rightPane = _RightPane.values.asNameMap()[saved.rightPane] ?? _rightPane;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted) unawaited(_restoreTabs());
+    });
     _removeCommands = AppServices.of(context).commands.registerAll({
       Cmd.settings: () => _showTab(settingsTab),
       Cmd.modelImport: _importModel,
@@ -179,6 +216,8 @@ class _WorkspaceShellState extends State<WorkspaceShell> {
         _datasets?.load(_project.id);
         _evaluations?.load(_project.id);
         _training?.load(_project.id);
+        _workflows?.load(_project.id);
+        _presets?.load(_project.id);
       }
     });
   }
@@ -225,11 +264,14 @@ class _WorkspaceShellState extends State<WorkspaceShell> {
       _activeTab = _overviewTab;
       WidgetsBinding.instance.addPostFrameCallback((_) {
         if (mounted) {
+          unawaited(_restoreTabs());
           widget.tasks.load(projectId: _project.id);
           _models.load(_project.id);
           _datasets?.load(_project.id);
           _evaluations?.load(_project.id);
           _training?.load(_project.id);
+          _workflows?.load(_project.id);
+          _presets?.load(_project.id);
         }
       });
     }
@@ -307,10 +349,7 @@ class _WorkspaceShellState extends State<WorkspaceShell> {
           log: widget.log,
           // What was set for this model comes back, from the project's folder.
           settings: FileSettingsStore(
-            p.join(
-              ProjectFolder.configDirPath(_project.rootPath),
-              'playground.json',
-            ),
+            ProjectAppFiles.file(_project.rootPath, 'playground.json').path,
           ),
           settingsKey: artifactId,
         ),
@@ -340,9 +379,12 @@ class _WorkspaceShellState extends State<WorkspaceShell> {
   String _title(String tab) {
     if (tab == _overviewTab) return 'Overview';
     if (tab == settingsTab) return 'Settings';
+    if (tab == projectEditorTab) return _project.name;
     if (_run(tab) case final run?) return 'Run: ${run.modelName}';
     if (_trainingRun(tab) case final run?) return 'Training: ${run.name}';
-    if (tab.startsWith(packagesTabPrefix)) return 'Python packages';
+    if (tab.startsWith(packagesTabPrefix)) return 'Environment';
+    if (_workflowName(tab) case final name?) return 'Workflow: $name';
+    if (_presetOf(tab) case final preset?) return 'Preset: ${preset.$2}';
     if (_notebookPath(tab) case final path?) return p.basename(path);
     if (tab.startsWith(compareTabPrefix)) return 'Compare runs';
     if (_datasetId(tab) case final id?) {
@@ -365,7 +407,80 @@ class _WorkspaceShellState extends State<WorkspaceShell> {
     setState(() {
       if (!_openTabs.contains(tab)) _openTabs.add(tab);
       _activeTab = tab;
+      // The editors you have been in, for the jump bar's back and forward; going back is not a new place.
+      if (!_walking && (_history.isEmpty || _history[_historyAt] != tab)) {
+        _history.removeRange(_historyAt + 1, _history.length);
+        _history.add(tab);
+        if (_history.length > 100) _history.removeAt(0);
+        _historyAt = _history.length - 1;
+      }
     });
+    _rememberTabs();
+  }
+
+  // The Overview is where a project opens, so it is where the history starts.
+  final _history = <String>[_overviewTab];
+  int _historyAt = 0;
+  bool _walking = false;
+
+  /// The nearest earlier (or later) editor in the history that is still open.
+  int? _step(int direction) {
+    for (
+      var i = _historyAt + direction;
+      i >= 0 && i < _history.length;
+      i += direction
+    ) {
+      if (_openTabs.contains(_history[i])) return i;
+    }
+    return null;
+  }
+
+  void _walk(int direction) {
+    final to = _step(direction);
+    if (to == null) return;
+    _walking = true;
+    _historyAt = to;
+    _showTab(_history[to]);
+    _walking = false;
+  }
+
+  /// The models open in tabs are remembered for this project (by its folder), in the app's own state: the next time
+  /// the project is opened they are open again. Other tabs are not remembered.
+  void _rememberTabs() {
+    final open = [
+      for (final tab in _openTabs)
+        if (tab.startsWith(modelTabPrefix)) tab,
+    ];
+    final active = open.contains(_activeTab) ? _activeTab : null;
+    final next = {..._prefs.state.tabs};
+    if (open.isEmpty) {
+      next.remove(_project.rootPath);
+    } else {
+      next[_project.rootPath] = SavedTabs(open: open, active: active);
+    }
+    if (next.length > 100) next.remove(next.keys.first);
+    _prefs.updateState((s) => s.copyWith(tabs: next));
+  }
+
+  /// Opens again the model tabs this project had open, the ones whose models are still in it.
+  Future<void> _restoreTabs() async {
+    final saved = _prefs.state.tabs[_project.rootPath];
+    if (saved == null) return;
+    await _models.load(_project.id);
+    if (!mounted) return;
+    for (final tab in saved.open) {
+      final id = _artifactId(tab);
+      final entry = id == null ? null : _models.entry(id);
+      if (entry == null || entry.$1.availabilityStatus == 'missing') continue;
+      _models.open(entry.$1);
+      setState(() {
+        if (!_openTabs.contains(tab)) _openTabs.add(tab);
+      });
+    }
+    final active = saved.active;
+    if (active != null && _openTabs.contains(active)) {
+      setState(() => _activeTab = active);
+    }
   }
 
   void _toggleRightPane(_RightPane pane) {
@@ -414,6 +529,7 @@ class _WorkspaceShellState extends State<WorkspaceShell> {
             : _openTabs[index.clamp(0, _openTabs.length - 1)];
       }
     });
+    _rememberTabs();
   }
 
   /// Adds a dataset: a folder, or a COCO or CSV file.
@@ -527,6 +643,47 @@ class _WorkspaceShellState extends State<WorkspaceShell> {
             () => _showTab(_overviewTab),
           ),
         ];
+      case WorkflowTarget(:final name):
+        final workflows = _workflows;
+        return [
+          MenuAction(
+            'Open',
+            Icons.account_tree_outlined,
+            () => _showTab('$workflowTabPrefix$name'),
+          ),
+          MenuAction(
+            'Run',
+            Icons.play_arrow_rounded,
+            workflows == null
+                ? null
+                : () async {
+                    final problem = await workflows.start(_project.id, name);
+                    if (problem != null && mounted) {
+                      _showTab('$workflowTabPrefix$name');
+                    }
+                  },
+          ),
+          menuDivider,
+          reveal(p.join(root, 'workflows', '$name.json')),
+        ];
+      case PresetTarget(:final kind, :final name):
+        return [
+          MenuAction(
+            'Open',
+            Icons.tune_rounded,
+            () => _showTab('$presetTabPrefix$kind/$name'),
+          ),
+          menuDivider,
+          reveal(p.join(root, 'workflows', 'presets', kind, '$name.json')),
+        ];
+      case EnvironmentTarget():
+        return [
+          MenuAction(
+            'Open Environment',
+            Icons.inventory_2_outlined,
+            _packages == null ? null : _openPackages,
+          ),
+        ];
       case ProjectTarget():
         return [
           MenuAction(
@@ -541,7 +698,7 @@ class _WorkspaceShellState extends State<WorkspaceShell> {
           ),
           if (_packages != null)
             MenuAction(
-              'Python packages…',
+              'Environment…',
               Icons.inventory_2_outlined,
               _openPackages,
             ),
@@ -576,7 +733,7 @@ class _WorkspaceShellState extends State<WorkspaceShell> {
         ];
       case GroupTarget(:final kind):
         return switch (kind) {
-          'models' => [
+          'models' || 'weights' => [
             MenuAction(
               'Import model…',
               Icons.file_open_outlined,
@@ -601,6 +758,20 @@ class _WorkspaceShellState extends State<WorkspaceShell> {
               Icons.bar_chart_rounded,
               hasModels && hasDatasets ? () => _newEvaluation() : null,
               note: hasModels ? 'needs a dataset' : 'needs a model',
+            ),
+          ],
+          'presets' => [
+            MenuAction(
+              'New preset…',
+              Icons.tune_rounded,
+              _presets == null ? null : _newPreset,
+            ),
+          ],
+          'workflows' => [
+            MenuAction(
+              'New workflow…',
+              Icons.account_tree_outlined,
+              _workflows == null ? null : _newWorkflow,
             ),
           ],
           'notebooks' => [
@@ -728,6 +899,7 @@ class _WorkspaceShellState extends State<WorkspaceShell> {
                         training: training,
                         initialDatasetId: run.datasetId,
                         initial: settings,
+                        presets: _presets,
                       ),
                     ),
               note: 'start the worker',
@@ -944,6 +1116,54 @@ class _WorkspaceShellState extends State<WorkspaceShell> {
     _showTab('$notebookTabPrefix$path');
   }
 
+  /// The preset a tab shows, if it shows one: its kind and name.
+  (String, String)? _presetOf(String? tab) {
+    if (tab == null || !tab.startsWith(presetTabPrefix)) return null;
+    final rest = tab.substring(presetTabPrefix.length);
+    final slash = rest.indexOf('/');
+    return slash < 0
+        ? null
+        : (rest.substring(0, slash), rest.substring(slash + 1));
+  }
+
+  /// Asks which kind of run and what to call it, then makes the preset (with the settings a new run starts with) and opens it.
+  Future<void> _newPreset() async {
+    final presets = _presets;
+    if (presets == null) return;
+    final made = await showDialog<Preset?>(
+      context: context,
+      builder: (context) =>
+          _NewPresetDialog(presets: presets, projectId: _project.id),
+    );
+    if (made != null && mounted) _showTab(made.tab);
+  }
+
+  /// The workflow a tab shows, if it shows one.
+  String? _workflowName(String? tab) =>
+      tab != null && tab.startsWith(workflowTabPrefix)
+      ? tab.substring(workflowTabPrefix.length)
+      : null;
+
+  /// Asks for a name, makes the workflow (one empty training step to fill in) and opens it.
+  Future<void> _newWorkflow() async {
+    final workflows = _workflows;
+    if (workflows == null) return;
+    var made = '';
+    final done = await showRenameDialog(
+      context,
+      title: 'New workflow',
+      action: 'Make workflow',
+      current: '',
+      note: 'A workflow chains trainings and evaluations, and is kept in the project’s workflows folder.',
+      onSubmit: (name) async {
+        final problem = await workflows.create(_project.id, name.trim());
+        if (problem == null) made = name.trim();
+        return problem;
+      },
+    );
+    if (done && mounted) _showTab('$workflowTabPrefix$made');
+  }
+
   /// The notebook a tab shows, if it shows one.
   String? _notebookPath(String? tab) =>
       tab != null && tab.startsWith(notebookTabPrefix)
@@ -960,8 +1180,28 @@ class _WorkspaceShellState extends State<WorkspaceShell> {
         project: _project,
         training: training,
         initialDatasetId: datasetId,
+        presets: _presets,
       ),
     );
+  }
+
+  /// Makes a runnable ONNX model from a weights file of this project, then adds it to the project and opens it.
+  Future<void> _makeRunnable(String artifactId) async {
+    final entry = _models.entry(artifactId);
+    if (entry == null) return;
+    final source = Uri.parse(entry.$1.uri).toFilePath();
+    final made = await showDialog<String>(
+      context: context,
+      builder: (context) => WeightsDialog(
+        models: _models,
+        projectRoot: _project.rootPath,
+        source: source,
+      ),
+    );
+    if (made == null || !mounted) return;
+    // It is in the project's artifacts/models folder: listed by reference, never copied.
+    await _models.import(_project, made);
+    _openModelNamed(p.basename(made));
   }
 
   /// Opens a model of this project by its file name, if it is there.
@@ -988,6 +1228,7 @@ class _WorkspaceShellState extends State<WorkspaceShell> {
         evaluations: evaluations,
         initialModelId: modelId,
         initialDatasetId: datasetId,
+        presets: _presets,
       ),
     );
   }
@@ -1009,6 +1250,8 @@ class _WorkspaceShellState extends State<WorkspaceShell> {
       _datasets?.forget(_project.id);
       _evaluations?.forget(_project.id);
       _training?.forget(_project.id);
+      _workflows?.forget(_project.id);
+      _presets?.forget(_project.id);
       _notebooks?.forgetProject(_project);
       _packages?.forget(_project);
       await widget.tasks.refresh();
@@ -1083,7 +1326,6 @@ class _WorkspaceShellState extends State<WorkspaceShell> {
     final left = _left.clamp(0.0, maxSide);
     final right = _right.clamp(0.0, maxSide);
     final bottom = _bottom.clamp(0.0, size.maxHeight * 0.6);
-    final importing = _models.importing.contains(_project.id);
 
     return Row(
       crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -1091,40 +1333,12 @@ class _WorkspaceShellState extends State<WorkspaceShell> {
         if (_showLeft) ...[
           SizedBox(
             width: left,
-            child: ProjectExplorer(
-              project: _project,
-              models: _models,
-              activeTab: _activeTab ?? '',
-              overviewTabId: _overviewTab,
-              onOpenOverview: () => _showTab(_overviewTab),
-              onOpenModel: (artifact) {
-                _models.open(artifact);
-                _showTab('$modelTabPrefix${artifact.id}');
-              },
-              onOpenFile: (path) =>
-                  path.toLowerCase().endsWith('.ipynb') && _notebooks != null
-                  ? _showTab('$notebookTabPrefix$path')
-                  : _showTab('$fileTabPrefix$path'),
-              onOpenNotebook: _notebooks == null
-                  ? null
-                  : (path) => _showTab('$notebookTabPrefix$path'),
-              onNewNotebook: _notebooks == null ? null : _newNotebook,
-              menuFor: _explorerMenu,
-              onImportModel: _models.canImport && !importing
-                  ? _importModel
-                  : null,
-              datasets: _datasets,
-              evaluations: _evaluations,
-              onOpenDataset: (dataset) {
-                _datasets?.open(dataset);
-                _showTab('$datasetTabPrefix${dataset.id}');
-              },
-              onOpenRun: (run) => _showTab('$runTabPrefix${run.id}'),
-              onAddDataset: _datasets == null ? null : _addDataset,
-              onNewEvaluation: _evaluations == null ? null : _newEvaluation,
-              training: _training,
-              onOpenTraining: (run) => _showTab('$trainingTabPrefix${run.id}'),
-              onNewTraining: _training == null ? null : _newTraining,
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                _navigatorStrip(),
+                Expanded(child: _navigator(context)),
+              ],
             ),
           ),
           _Handle(
@@ -1163,7 +1377,16 @@ class _WorkspaceShellState extends State<WorkspaceShell> {
           SizedBox(
             width: right,
             child: _rightPane == _RightPane.inspector
-                ? _inspector(context)
+                ? Column(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      InspectorStrip(
+                        current: _inspectorTab,
+                        onSelect: (tab) => setState(() => _inspectorTab = tab),
+                      ),
+                      Expanded(child: _inspectorBody(context)),
+                    ],
+                  )
                 : _warningsPane(context),
           ),
         ],
@@ -1171,6 +1394,192 @@ class _WorkspaceShellState extends State<WorkspaceShell> {
       ],
     );
   }
+
+  InspectorTab _inspectorTab = InspectorTab.details;
+
+  /// What the open editor is, for Help.
+  HelpKind _helpKind(String? tab) {
+    if (tab == null || tab == _overviewTab) return HelpKind.overview;
+    if (tab == projectEditorTab) return HelpKind.projectEditor;
+    if (tab == settingsTab) return HelpKind.settings;
+    if (tab.startsWith(packagesTabPrefix)) return HelpKind.environment;
+    if (tab.startsWith(playgroundTabPrefix)) return HelpKind.playground;
+    if (_artifactId(tab) case final id?) {
+      return _models.entry(id)?.$1.artifactKind == 'weights_only'
+          ? HelpKind.weights
+          : HelpKind.model;
+    }
+    if (_datasetId(tab) != null) return HelpKind.dataset;
+    if (_notebookPath(tab) != null) return HelpKind.notebook;
+    if (_workflowName(tab) != null) return HelpKind.workflow;
+    if (_presetOf(tab) != null) return HelpKind.preset;
+    if (tab.startsWith(trainingTabPrefix)) return HelpKind.training;
+    if (tab.startsWith(compareTabPrefix)) return HelpKind.comparison;
+    if (tab.startsWith(runTabPrefix)) return HelpKind.evaluation;
+    return HelpKind.file;
+  }
+
+  /// The name of what the open editor is about, to find the runs that involve it; null when it is not about one thing.
+  String? _aboutName(String? tab) {
+    if (tab == null) return null;
+    final model = _artifactId(tab) ?? _playgroundId(tab);
+    if (model != null) return _models.entry(model)?.$1.displayName;
+    if (_datasetId(tab) case final id?) return _datasets?.entry(id)?.name;
+    if (_workflowName(tab) case final name?) return name;
+    if (_trainingRun(tab) case final run?) return run.name;
+    return null;
+  }
+
+  Widget _inspectorBody(BuildContext context) => switch (_inspectorTab) {
+    InspectorTab.details => _inspector(context),
+    InspectorTab.help => HelpInspector(topic: helpFor(_helpKind(_activeTab))),
+    InspectorTab.history => ListenableBuilder(
+      listenable: Listenable.merge([?_training, ?_evaluations, ?_workflows]),
+      builder: (context, _) {
+        final about = _aboutName(_activeTab);
+        return RunsNavigator(
+          project: _project,
+          training: _training,
+          evaluations: _evaluations,
+          workflows: _workflows,
+          about: about,
+          emptyNote: about == null
+              ? 'Nothing has been run in this project yet.'
+              : 'Nothing has been run on “$about” yet.',
+          onOpenTraining: (run) => _showTab('$trainingTabPrefix${run.id}'),
+          onOpenEvaluation: (run) => _showTab('$runTabPrefix${run.id}'),
+          onOpenWorkflow: (name) => _showTab('$workflowTabPrefix$name'),
+        );
+      },
+    ),
+  };
+
+  NavigatorTab _navigatorTab = NavigatorTab.project;
+
+  /// The strip of icons above the left pane: the project's tree, a search, its issues, its runs.
+  Widget _navigatorStrip() {
+    final warnings = _warningsSnapshot();
+    return NavigatorStrip(
+      current: _navigatorTab,
+      onSelect: (tab) => setState(() => _navigatorTab = tab),
+      issues: warnings.totalCount,
+      issuesAreErrors: warnings.errorCount > 0,
+      busy:
+          (_workflows?.runningOf(_project.id).isNotEmpty ?? false) ||
+          (_training?.live.isNotEmpty ?? false) ||
+          (_evaluations?.progress.isNotEmpty ?? false),
+    );
+  }
+
+  /// What the strip chose to show.
+  Widget _navigator(BuildContext context) => switch (_navigatorTab) {
+    NavigatorTab.project => ProjectExplorer(
+      project: _project,
+      models: _models,
+      activeTab: _activeTab ?? '',
+      overviewTabId: _overviewTab,
+      onOpenOverview: () => _showTab(_overviewTab),
+      onOpenModel: (artifact) {
+        _models.open(artifact);
+        _showTab('$modelTabPrefix${artifact.id}');
+      },
+      onOpenFile: (path) =>
+          path.toLowerCase().endsWith('.ipynb') && _notebooks != null
+          ? _showTab('$notebookTabPrefix$path')
+          : _showTab('$fileTabPrefix$path'),
+      onOpenNotebook: _notebooks == null
+          ? null
+          : (path) => _showTab('$notebookTabPrefix$path'),
+      onNewNotebook: _notebooks == null ? null : _newNotebook,
+      menuFor: _explorerMenu,
+      onOpenEnvironment: _packages == null ? null : _openPackages,
+      onOpenProject: () => _showTab(projectEditorTab),
+      workflows: _workflows,
+      onOpenWorkflow: _workflows == null
+          ? null
+          : (name) => _showTab('$workflowTabPrefix$name'),
+      onNewWorkflow: _workflows == null ? null : _newWorkflow,
+      presets: _presets,
+      onOpenPreset: _presets == null ? null : (preset) => _showTab(preset.tab),
+      onNewPreset: _presets == null ? null : _newPreset,
+      onImportModel:
+          _models.canImport && !_models.importing.contains(_project.id)
+          ? _importModel
+          : null,
+      datasets: _datasets,
+      evaluations: _evaluations,
+      onOpenDataset: (dataset) {
+        _datasets?.open(dataset);
+        _showTab('$datasetTabPrefix${dataset.id}');
+      },
+      onOpenRun: (run) => _showTab('$runTabPrefix${run.id}'),
+      onAddDataset: _datasets == null ? null : _addDataset,
+      onNewEvaluation: _evaluations == null ? null : _newEvaluation,
+      training: _training,
+      onOpenTraining: (run) => _showTab('$trainingTabPrefix${run.id}'),
+      onNewTraining: _training == null ? null : _newTraining,
+    ),
+    NavigatorTab.find => ListenableBuilder(
+      listenable: Listenable.merge([
+        _models,
+        ?_datasets,
+        ?_training,
+        ?_evaluations,
+        ?_workflows,
+      ]),
+      builder: (context, _) => FindNavigator(
+        key: ValueKey('find-${_project.id}'),
+        search: ProjectSearch(
+          project: _project,
+          models: _models,
+          datasets: _datasets,
+          training: _training,
+          evaluations: _evaluations,
+          workflows: _workflows,
+          onOpenModel: (artifact) {
+            _models.open(artifact);
+            _showTab('$modelTabPrefix${artifact.id}');
+          },
+          onOpenDataset: (dataset) {
+            _datasets?.open(dataset);
+            _showTab('$datasetTabPrefix${dataset.id}');
+          },
+          onOpenNotebook: (path) => _showTab('$notebookTabPrefix$path'),
+          onOpenWorkflow: (name) => _showTab('$workflowTabPrefix$name'),
+          onOpenTraining: (run) => _showTab('$trainingTabPrefix${run.id}'),
+          onOpenEvaluation: (run) => _showTab('$runTabPrefix${run.id}'),
+        ),
+      ),
+    ),
+    NavigatorTab.issues => Builder(
+      builder: (context) {
+        final activeId = _artifactId(_activeTab);
+        return WarningsPane(
+          snapshot: _warningsSnapshot(),
+          activeModelName: activeId == null
+              ? null
+              : _models.entry(activeId)?.$1.displayName,
+          onOpenModel: (artifact) {
+            _models.open(artifact);
+            _showTab('$modelTabPrefix${artifact.id}');
+          },
+          onOpenSettings: () => _showTab(settingsTab),
+        );
+      },
+    ),
+    NavigatorTab.runs => ListenableBuilder(
+      listenable: Listenable.merge([?_training, ?_evaluations, ?_workflows]),
+      builder: (context, _) => RunsNavigator(
+        project: _project,
+        training: _training,
+        evaluations: _evaluations,
+        workflows: _workflows,
+        onOpenTraining: (run) => _showTab('$trainingTabPrefix${run.id}'),
+        onOpenEvaluation: (run) => _showTab('$runTabPrefix${run.id}'),
+        onOpenWorkflow: (name) => _showTab('$workflowTabPrefix$name'),
+      ),
+    ),
+  };
 
   Widget _titleBar(BuildContext context) {
     final p = context.pal;
@@ -1195,14 +1604,30 @@ class _WorkspaceShellState extends State<WorkspaceShell> {
                 left: _isMacDesktop ? 76 : 12,
                 right: _isMacDesktop ? 76 : 12,
               ),
-              child: IgnorePointer(
-                child: Center(
-                  child: _TitleBreadcrumb(
-                    segments: [
-                      _project.name,
-                      if (_activeTab case final tab?) _title(tab),
-                    ],
-                  ),
+              child: Center(
+                // What the app is doing, or where you are when it is doing nothing.
+                child: Builder(
+                  builder: (context) {
+                    final sources = ActivitySources(
+                      project: _project,
+                      models: _models,
+                      tasks: widget.tasks,
+                      env: AppServices.of(context).envActivity,
+                      training: _training,
+                      evaluations: _evaluations,
+                      workflows: _workflows,
+                    );
+                    return ListenableBuilder(
+                      listenable: sources.changes,
+                      builder: (context, _) => ActivityViewer(
+                        activities: sources.current(),
+                        idle: [
+                          _project.name,
+                          if (_activeTab case final tab?) _title(tab),
+                        ],
+                      ),
+                    );
+                  },
                 ),
               ),
             ),
@@ -1389,6 +1814,241 @@ class _WorkspaceShellState extends State<WorkspaceShell> {
     onClick: () => setState(toggle),
   );
 
+  /// The path to the open editor, as the jump bar shows it.
+  List<JumpSegment> _jumpSegments(String tab) {
+    final project = JumpSegment(
+      label: _project.name,
+      icon: Icons.folder_rounded,
+      siblings: [
+        JumpItem(
+          label: 'Overview',
+          icon: Icons.dashboard_outlined,
+          selected: tab == _overviewTab,
+          open: () => _showTab(_overviewTab),
+        ),
+        JumpItem(
+          label: 'Project settings',
+          icon: Icons.tune_rounded,
+          selected: tab == projectEditorTab,
+          open: () => _showTab(projectEditorTab),
+        ),
+        if (_packages != null)
+          JumpItem(
+            label: 'Environment',
+            icon: Icons.inventory_2_outlined,
+            selected: tab.startsWith(packagesTabPrefix),
+            open: _openPackages,
+          ),
+      ],
+    );
+    JumpSegment folder(String label, List<JumpItem> items) =>
+        JumpSegment(label: label, icon: Icons.folder_rounded, siblings: items);
+    List<JumpItem> models(bool weights, String? current) => [
+      for (final (a, _)
+          in _models.modelsOf(_project.id) ?? const <ModelEntry>[])
+        if ((a.artifactKind == 'weights_only') == weights)
+          JumpItem(
+            label: a.displayName,
+            icon: weights
+                ? Icons.data_array_rounded
+                : Icons.account_tree_rounded,
+            selected: a.id == current,
+            open: () {
+              _models.open(a);
+              _showTab('$modelTabPrefix${a.id}');
+            },
+          ),
+    ];
+
+    if (tab == _overviewTab) {
+      return [
+        project,
+        const JumpSegment(label: 'Overview', icon: Icons.dashboard_outlined),
+      ];
+    }
+    if (tab == projectEditorTab) {
+      return [
+        project,
+        const JumpSegment(label: 'Settings', icon: Icons.tune_rounded),
+      ];
+    }
+    if (tab == settingsTab) {
+      return [
+        const JumpSegment(label: 'Settings', icon: Icons.settings_rounded),
+      ];
+    }
+    if (tab.startsWith(packagesTabPrefix)) {
+      return [
+        project,
+        const JumpSegment(
+          label: 'Environment',
+          icon: Icons.inventory_2_outlined,
+        ),
+      ];
+    }
+    final modelId = _artifactId(tab) ?? _playgroundId(tab);
+    if (modelId != null) {
+      final entry = _models.entry(modelId);
+      final weights = entry?.$1.artifactKind == 'weights_only';
+      return [
+        project,
+        folder(
+          weights ? 'artifacts/weights' : 'artifacts/models',
+          models(weights, modelId),
+        ),
+        JumpSegment(
+          label: entry?.$1.displayName ?? '',
+          icon: weights ? Icons.data_array_rounded : Icons.account_tree_rounded,
+        ),
+        if (tab.startsWith(playgroundTabPrefix))
+          const JumpSegment(
+            label: 'Playground',
+            icon: Icons.play_circle_outline_rounded,
+          ),
+      ];
+    }
+    if (_datasetId(tab) case final id?) {
+      return [
+        project,
+        folder('datasets', [
+          for (final d
+              in _datasets?.datasetsOf(_project.id) ?? const <Dataset>[])
+            JumpItem(
+              label: d.name,
+              icon: Icons.table_chart_outlined,
+              selected: d.id == id,
+              open: () {
+                _datasets?.open(d);
+                _showTab('$datasetTabPrefix${d.id}');
+              },
+            ),
+        ]),
+        JumpSegment(
+          label: _datasets?.entry(id)?.name ?? '',
+          icon: Icons.table_chart_outlined,
+        ),
+      ];
+    }
+    if (_notebookPath(tab) case final path?) {
+      final dir = Directory(p.join(_project.rootPath, 'notebooks'));
+      final files = <String>[
+        if (dir.existsSync())
+          for (final f in dir.listSync(followLinks: false))
+            if (f is File && f.path.toLowerCase().endsWith('.ipynb')) f.path,
+      ]..sort();
+      return [
+        project,
+        folder('notebooks', [
+          for (final f in files)
+            JumpItem(
+              label: p.basenameWithoutExtension(f),
+              icon: Icons.article_outlined,
+              selected: f == path,
+              open: () => _showTab('$notebookTabPrefix$f'),
+            ),
+        ]),
+        JumpSegment(
+          label: p.basenameWithoutExtension(path),
+          icon: Icons.article_outlined,
+        ),
+      ];
+    }
+    if (_workflowName(tab) case final name?) {
+      return [
+        project,
+        folder('workflows', [
+          for (final w
+              in _workflows?.workflowsOf(_project.id) ?? const <WorkflowDef>[])
+            JumpItem(
+              label: w.name,
+              icon: Icons.account_tree_outlined,
+              selected: w.name == name,
+              open: () => _showTab('$workflowTabPrefix${w.name}'),
+            ),
+        ]),
+        JumpSegment(label: name, icon: Icons.account_tree_outlined),
+      ];
+    }
+    if (_trainingRun(tab) case final run?) {
+      return [
+        project,
+        folder('runs/training', [
+          for (final r
+              in _training?.runsOf(_project.id) ?? const <TrainingRun>[])
+            JumpItem(
+              label: r.name,
+              icon: Icons.model_training_rounded,
+              selected: r.id == run.id,
+              open: () => _showTab('$trainingTabPrefix${r.id}'),
+            ),
+        ]),
+        JumpSegment(label: run.name, icon: Icons.model_training_rounded),
+      ];
+    }
+    if (_run(tab) case final run?) {
+      return [
+        project,
+        folder('runs/evaluations', [
+          for (final r
+              in _evaluations?.runsOf(_project.id) ?? const <EvaluationRun>[])
+            if (r.status == 'completed')
+              JumpItem(
+                label: '${r.modelName} on ${r.datasetName}',
+                icon: Icons.bar_chart_rounded,
+                selected: r.id == run.id,
+                open: () => _showTab('$runTabPrefix${r.id}'),
+              ),
+        ]),
+        JumpSegment(
+          label: '${run.modelName} on ${run.datasetName}',
+          icon: Icons.bar_chart_rounded,
+        ),
+      ];
+    }
+    if (_presetOf(tab) case final preset?) {
+      return [
+        project,
+        folder('workflows/presets/${preset.$1}', [
+          for (final x in _presets?.presetsOf(_project.id) ?? const <Preset>[])
+            if (x.kind == preset.$1)
+              JumpItem(
+                label: x.name,
+                icon: Icons.tune_rounded,
+                selected: x.name == preset.$2,
+                open: () => _showTab(x.tab),
+              ),
+        ]),
+        JumpSegment(label: preset.$2, icon: Icons.tune_rounded),
+      ];
+    }
+    if (tab.startsWith(compareTabPrefix)) {
+      return [
+        project,
+        const JumpSegment(label: 'Compare runs', icon: Icons.bar_chart_rounded),
+      ];
+    }
+    if (tab.startsWith(fileTabPrefix)) {
+      final path = tab.substring(fileTabPrefix.length);
+      final relative = p.isWithin(_project.rootPath, path)
+          ? p.relative(path, from: _project.rootPath)
+          : path;
+      return [
+        project,
+        for (final part in p.split(relative))
+          JumpSegment(label: part, icon: Icons.description_outlined),
+      ];
+    }
+    return [project];
+  }
+
+  Widget _jumpBar(String tab) => JumpBar(
+    segments: _jumpSegments(tab),
+    canGoBack: _step(-1) != null,
+    canGoForward: _step(1) != null,
+    onBack: () => _walk(-1),
+    onForward: () => _walk(1),
+  );
+
   Widget _centre(BuildContext context) {
     final p = context.pal;
     final active = _activeTab;
@@ -1466,6 +2126,8 @@ class _WorkspaceShellState extends State<WorkspaceShell> {
                       label: _title(tab),
                       icon: tab == settingsTab
                           ? Icons.settings_rounded
+                          : tab == projectEditorTab
+                          ? Icons.tune_rounded
                           : tab == _overviewTab
                           ? Icons.dashboard_outlined
                           : tab.startsWith(fileTabPrefix)
@@ -1476,6 +2138,10 @@ class _WorkspaceShellState extends State<WorkspaceShell> {
                           ? Icons.dataset_outlined
                           : tab.startsWith(packagesTabPrefix)
                           ? Icons.inventory_2_outlined
+                          : tab.startsWith(workflowTabPrefix)
+                          ? Icons.account_tree_outlined
+                          : tab.startsWith(presetTabPrefix)
+                          ? Icons.tune_rounded
                           : tab.startsWith(notebookTabPrefix)
                           ? Icons.menu_book_outlined
                           : tab.startsWith(trainingTabPrefix)
@@ -1492,6 +2158,7 @@ class _WorkspaceShellState extends State<WorkspaceShell> {
               ),
             ),
           ),
+          _jumpBar(active),
           Expanded(
             child: active.startsWith(fileTabPrefix)
                 ? FileView(
@@ -1527,6 +2194,64 @@ class _WorkspaceShellState extends State<WorkspaceShell> {
                     onRestartKernels: _notebooks == null
                         ? null
                         : () => _notebooks!.stopKernels(_project),
+                  )
+                : _workflowName(active) != null && _workflows != null
+                ? WorkflowView(
+                    key: ValueKey(active),
+                    controller: _workflows!,
+                    presets: _presets,
+                    projectId: _project.id,
+                    name: _workflowName(active)!,
+                    datasetNames: [
+                      for (final d
+                          in _datasets?.datasetsOf(_project.id) ??
+                              const <Dataset>[])
+                        d.name,
+                    ],
+                    modelChoices: [
+                      for (final (artifact, _)
+                          in _models.modelsOf(_project.id) ??
+                              const <ModelEntry>[])
+                        if (artifact.artifactKind != 'weights_only')
+                          (
+                            artifact.displayName,
+                            Uri.parse(artifact.uri).toFilePath(),
+                          ),
+                    ],
+                    onRenamed: (name) {
+                      _closeTab(active);
+                      _showTab('$workflowTabPrefix$name');
+                    },
+                    onDeleted: () => _closeTab(active),
+                  )
+                : _presetOf(active) != null && _presets != null
+                ? PresetView(
+                    key: ValueKey(active),
+                    controller: _presets!,
+                    projectId: _project.id,
+                    kind: _presetOf(active)!.$1,
+                    name: _presetOf(active)!.$2,
+                    datasetNames: [
+                      for (final d
+                          in _datasets?.datasetsOf(_project.id) ??
+                              const <Dataset>[])
+                        d.name,
+                    ],
+                    modelChoices: [
+                      for (final (artifact, _)
+                          in _models.modelsOf(_project.id) ??
+                              const <ModelEntry>[])
+                        if (artifact.artifactKind != 'weights_only')
+                          (
+                            artifact.displayName,
+                            Uri.parse(artifact.uri).toFilePath(),
+                          ),
+                    ],
+                    onRenamed: (preset) {
+                      _closeTab(active);
+                      _showTab(preset.tab);
+                    },
+                    onDeleted: () => _closeTab(active),
                   )
                 : _notebookPath(active) != null && _notebooks != null
                 ? NotebookView(
@@ -1569,6 +2294,35 @@ class _WorkspaceShellState extends State<WorkspaceShell> {
                             _datasets?.datasetsOf(_project.id)?.isEmpty != false
                         ? null
                         : () => _newEvaluation(modelId: _artifactId(active)),
+                    onMakeRunnable: () => _makeRunnable(_artifactId(active)!),
+                  )
+                : active == projectEditorTab
+                ? ProjectEditor(
+                    key: ValueKey('$projectEditorTab-${_project.id}'),
+                    project: _project,
+                    models: _models,
+                    datasets: _datasets,
+                    packages: _packages,
+                    hostCall: widget.hostCall,
+                    canDelete:
+                        !widget.tasks.hasUnfinished(_project.id) &&
+                        !_models.importing.contains(_project.id),
+                    onDelete: _performDeleteProject,
+                    onRename: _renameProject,
+                    onOpenEnvironment: _packages == null ? null : _openPackages,
+                    onImportModel:
+                        _models.canImport &&
+                            !_models.importing.contains(_project.id)
+                        ? _importModel
+                        : null,
+                    onAddDataset: _datasets == null ? null : _addDataset,
+                    onConfigSaved: () => setState(() {}),
+                    sandbox: _notebooks == null
+                        ? null
+                        : SandboxSettings(
+                            project: _project,
+                            notebooks: _notebooks!,
+                          ),
                   )
                 : Stack(
                     fit: StackFit.expand,
@@ -1592,11 +2346,6 @@ class _WorkspaceShellState extends State<WorkspaceShell> {
                           builder: (context, _) => ProjectView(
                             key: ValueKey(_project.id),
                             project: _project,
-                            canDelete:
-                                !widget.tasks.hasUnfinished(_project.id) &&
-                                !_models.importing.contains(_project.id),
-                            onDelete: _performDeleteProject,
-                            onConfigSaved: () => setState(() {}),
                             summary: ProjectSummary(
                               models:
                                   _models.modelsOf(_project.id)?.length ?? 0,
@@ -1613,12 +2362,7 @@ class _WorkspaceShellState extends State<WorkspaceShell> {
                             onOpenPackages: _packages == null
                                 ? null
                                 : _openPackages,
-                            sandbox: _notebooks == null
-                                ? null
-                                : SandboxSettings(
-                                    project: _project,
-                                    notebooks: _notebooks!,
-                                  ),
+                            onOpenSettings: () => _showTab(projectEditorTab),
                             onNewNotebook: _notebooks == null
                                 ? null
                                 : _newNotebook,
@@ -1821,6 +2565,34 @@ class _WorkspaceShellState extends State<WorkspaceShell> {
     );
   }
 
+  /// What the open workflow, preset, environment, training run or notebook is, or null when the tab is none of those.
+  ItemDetails? _itemDetails(BuildContext context) {
+    final pal = context.pal;
+    final tab = _activeTab;
+    if (tab == null) return null;
+    if (_workflowName(tab) case final name?) {
+      final workflow = _workflows?.workflow(_project.id, name);
+      if (workflow == null) return null;
+      return workflowDetails(
+        pal,
+        workflow,
+        _workflows!.runsOf(_project.id, name),
+        projectRoot: _project.rootPath,
+      );
+    }
+    if (_presetOf(tab) case final preset?) {
+      final found = _presets?.preset(_project.id, preset.$1, preset.$2);
+      if (found == null) return null;
+      return presetDetails(found, projectRoot: _project.rootPath);
+    }
+    if (tab.startsWith(packagesTabPrefix) && _packages != null) {
+      return environmentDetails(pal, _packages!.of(_project));
+    }
+    if (_trainingRun(tab) case final run?) return trainingDetails(pal, run);
+    if (_notebookPath(tab) case final path?) return notebookDetails(path);
+    return null;
+  }
+
   Widget _inspector(BuildContext context) {
     final p = context.pal;
     final viewer = _models.viewer(_artifactId(_activeTab) ?? '');
@@ -1839,6 +2611,16 @@ class _WorkspaceShellState extends State<WorkspaceShell> {
     }
     if (_run(_activeTab ?? '') case final run?) {
       return _runInspector(context, run);
+    }
+    // The other editors say what they have open too, in place of the project's own facts.
+    final details = _itemDetails(context);
+    if (details != null) {
+      return InspectorPanel(
+        targetBadge: details.badge,
+        targetColor: p.accent,
+        onClose: () => setState(() => _showRight = false),
+        sections: details.sections,
+      );
     }
     final cfg = ProjectFolder.readSync(_project.rootPath);
 
@@ -1867,7 +2649,10 @@ class _WorkspaceShellState extends State<WorkspaceShell> {
           title: 'CONFIGURATION',
           entries: [
             InspectorEntry(label: 'Format', value: cfg.defaultFormat),
-            InspectorEntry(label: 'Import mode', value: cfg.defaultImportMode),
+            InspectorEntry(
+              label: 'Python',
+              value: cfg.pythonVersion ?? 'default',
+            ),
             InspectorEntry(
               label: 'External data',
               value: cfg.copyExternalData ? 'copy' : 'link',
@@ -2014,47 +2799,11 @@ class _WorkspaceShellState extends State<WorkspaceShell> {
                 ],
               ),
             ),
+            EnvStatus(projectId: _project.id),
+            WorkerStatus(worker: widget.tasks.worker),
           ],
         ),
       ),
-    );
-  }
-}
-
-class _TitleBreadcrumb extends StatelessWidget {
-  const _TitleBreadcrumb({required this.segments});
-
-  final List<String> segments;
-
-  @override
-  Widget build(BuildContext context) {
-    final p = context.pal;
-    return Row(
-      mainAxisSize: MainAxisSize.min,
-      children: [
-        for (var i = 0; i < segments.length; i++) ...[
-          if (i > 0)
-            Padding(
-              padding: const EdgeInsets.symmetric(horizontal: 4),
-              child: Icon(
-                Icons.chevron_right_rounded,
-                size: 12,
-                color: p.muted,
-              ),
-            ),
-          Flexible(
-            child: T(
-              segments[i],
-              size: 11.5,
-              weight: i == segments.length - 1
-                  ? FontWeight.w500
-                  : FontWeight.w400,
-              color: i == segments.length - 1 ? p.text : p.muted,
-              maxLines: 1,
-            ),
-          ),
-        ],
-      ],
     );
   }
 }
@@ -2192,4 +2941,90 @@ class _HandleState extends State<_Handle> {
       ),
     );
   }
+}
+
+/// Asks which kind of run a new preset is for, and what to call it.
+class _NewPresetDialog extends StatefulWidget {
+  const _NewPresetDialog({required this.presets, required this.projectId});
+
+  final PresetsController presets;
+  final String projectId;
+
+  @override
+  State<_NewPresetDialog> createState() => _NewPresetDialogState();
+}
+
+class _NewPresetDialogState extends State<_NewPresetDialog> {
+  String _kind = 'train';
+  String _name = '';
+  String? _problem;
+  bool _busy = false;
+
+  Future<void> _make() async {
+    setState(() {
+      _busy = true;
+      _problem = null;
+    });
+    final name = _name.trim();
+    final message = await widget.presets.create(
+      widget.projectId,
+      _kind,
+      name,
+      defaultsFor(_kind),
+    );
+    if (!mounted) return;
+    if (message == null) {
+      Navigator.pop(
+        context,
+        widget.presets.preset(widget.projectId, _kind, name),
+      );
+    } else {
+      setState(() {
+        _busy = false;
+        _problem = message;
+      });
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) => ModalScaffold(
+    title: 'New preset',
+    width: 440,
+    onClose: () => Navigator.pop(context),
+    actions: [
+      Btn(label: 'Cancel', onClick: () => Navigator.pop(context)),
+      Btn(
+        key: const ValueKey('preset-create'),
+        label: _busy ? 'Making…' : 'Make preset',
+        primary: true,
+        onClick: _name.trim().isEmpty || _busy ? null : _make,
+      ),
+    ],
+    child: Column(
+      mainAxisSize: MainAxisSize.min,
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        Labeled(
+          'For',
+          DropdownField<String>(
+            key: const ValueKey('preset-kind'),
+            value: _kind,
+            items: [for (final (k, l) in presetKinds) (k, l)],
+            onChanged: (v) => setState(() => _kind = v),
+          ),
+        ),
+        Labeled(
+          'Name',
+          LineField(
+            key: const ValueKey('preset-new-name'),
+            value: _name,
+            autofocus: true,
+            onChanged: (v) => setState(() => _name = v),
+          ),
+          hint: 'Letters, digits, spaces, - and _.',
+        ),
+        if (_problem != null) NoteBox(_problem!, kind: NoteKind.error),
+      ],
+    ),
+  );
 }

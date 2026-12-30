@@ -1,5 +1,6 @@
 //! Notebooks: the file (read and written by the app), trust (a notebook runs code only after the person
-//! trusts it), and the project's kernel service, one kernel per notebook, on the project's own Python.
+//! trusts it), and the notebook's kernel: one per notebook, on the project's own Python, started and confined by the host
+//! (`integrations/jupyter`).
 
 use std::path::{Path, PathBuf};
 
@@ -7,11 +8,8 @@ use files::Workspace;
 use serde::Serialize;
 use studio_core::{AppError, ErrorCode};
 use ts_rs::TS;
-use workers::proto::runtime::v1::notebook_service_client::NotebookServiceClient;
-use workers::proto::runtime::v1::{ExecuteRequest, KernelInfo, KernelRequest, StartKernelRequest};
 use workers::Role;
 
-use crate::services::{map_worker, spec_for};
 use crate::{App, AppState, Channel};
 
 type Reply<T> = Result<T, AppError>;
@@ -30,8 +28,8 @@ pub struct KernelState {
     pub sandbox: String,
 }
 
-impl From<KernelInfo> for KernelState {
-    fn from(k: KernelInfo) -> Self {
+impl From<jupyter::KernelInfo> for KernelState {
+    fn from(k: jupyter::KernelInfo) -> Self {
         Self {
             state: k.state,
             python: k.python,
@@ -42,13 +40,13 @@ impl From<KernelInfo> for KernelState {
     }
 }
 
-fn status(s: tonic::Status) -> AppError {
-    let code = match s.code() {
-        tonic::Code::InvalidArgument | tonic::Code::FailedPrecondition => ErrorCode::InvalidRequest,
-        tonic::Code::NotFound => ErrorCode::NotFound,
-        _ => ErrorCode::Internal,
+fn kernel_error(e: jupyter::Error) -> AppError {
+    let code = match e.kind {
+        jupyter::ErrorKind::Invalid | jupyter::ErrorKind::Busy => ErrorCode::InvalidRequest,
+        jupyter::ErrorKind::DependencyMissing => ErrorCode::ToolMissing,
+        jupyter::ErrorKind::Kernel => ErrorCode::Internal,
     };
-    AppError::new(code, s.message().to_string())
+    AppError::new(code, e.message)
 }
 
 async fn locate(state: &AppState, project_id: &str, path: &str) -> Reply<(Workspace, PathBuf)> {
@@ -153,23 +151,21 @@ pub async fn notebook_save(
     Ok(modified)
 }
 
-struct Kernel {
-    client: NotebookServiceClient<
-        tonic::service::interceptor::InterceptedService<tonic::transport::Channel, workers::Auth>,
-    >,
-    lease: workers::Lease,
+/// What a kernel of a notebook needs to be started or used: the notebook, its project and the project's Python.
+struct Notebook {
+    /// The notebook's full path: the kernel's key.
     path: String,
     root: PathBuf,
-    python: String,
+    python: PathBuf,
 }
 
-async fn kernel(
+async fn notebook(
     app: &App,
     state: &AppState,
     project_id: &str,
     path: &str,
     must_be_trusted: bool,
-) -> Reply<Kernel> {
+) -> Reply<Notebook> {
     let (_, full) = locate(state, project_id, path).await?;
     if must_be_trusted {
         let bytes = read_bytes(&full)?;
@@ -182,56 +178,74 @@ async fn kernel(
             return Err(AppError::new(ErrorCode::InvalidRequest, "This notebook is not trusted: it has not been trusted, or it was changed outside ML Studio since. Trust it to run its code."));
         }
     }
-    // The service that hosts kernels is the app's; the kernel itself runs the project's Python.
-    let spec = spec_for(app, state, project_id, Role::Notebook).await?;
-    let python = crate::services::project_python(state, project_id)
-        .await?
-        .display()
-        .to_string();
-    let root = spec.project_root.clone();
-    let absolute = full.display().to_string();
-    let lease = state
-        .workers
-        .get(&spec, Some(&absolute))
-        .await
-        .map_err(map_worker)?;
-    let client =
-        NotebookServiceClient::with_interceptor(lease.worker.channel(), lease.worker.auth())
-            .max_decoding_message_size(32 << 20);
-    Ok(Kernel {
-        client,
-        lease,
-        path: absolute,
+    // The kernel runs the project's Python, started and confined by the host.
+    // Code that runs makes the project's Python when it has none; stopping or interrupting does not.
+    let python = if must_be_trusted {
+        crate::python::ensure_project_python(app, project_id).await?
+    } else {
+        crate::services::project_python(state, project_id).await?
+    };
+    let root = PathBuf::from(state.core.projects.get(project_id).await?.root_path);
+    Ok(Notebook {
+        path: full.display().to_string(),
         root,
         python,
     })
 }
 
-async fn start_request(
-    state: &AppState,
-    project_id: &str,
-    k: &Kernel,
-) -> Reply<StartKernelRequest> {
-    Ok(StartKernelRequest {
-        request_id: String::new(),
-        path: k.path.clone(),
-        python: k.python.clone(),
-        working_dir: String::new(),
-        env_json: String::new(),
-        sandbox_json: crate::manifest::sandbox_for(&state.core, project_id, &k.root).await?,
+/// How to start the notebook's kernel: the project's Python, confined as the project's approved manifest says, with the
+/// project's mounts by name in its environment.
+async fn launch(state: &AppState, project_id: &str, n: &Notebook) -> Reply<jupyter::Launch> {
+    // The mounts, by name, for the notebook's code: `json.loads(os.environ["MLSTUDIO_DATASETS"])["coco"]` is where the
+    // dataset is (a path the kernel may read, never a copy).
+    let names = |m: std::collections::BTreeMap<String, std::path::PathBuf>| {
+        serde_json::Value::Object(
+            m.into_iter()
+                .map(|(k, v)| (k, serde_json::Value::String(v.display().to_string())))
+                .collect(),
+        )
+        .to_string()
+    };
+    let env = std::collections::BTreeMap::from([
+        (
+            "MLSTUDIO_DATASETS".to_string(),
+            names(crate::mounts::effective(&state.core, project_id, &n.root).await?),
+        ),
+        (
+            "MLSTUDIO_DIRECTORIES".to_string(),
+            names(crate::mounts::effective_directories(&state.core, project_id, &n.root).await?),
+        ),
+    ]);
+    let policy = crate::access::policy_for(
+        &state.core,
+        project_id,
+        &n.root,
+        Role::Notebook,
+        Some(&n.python),
+    )
+    .await?;
+    let working_dir = Path::new(&n.path)
+        .parent()
+        .map(Path::to_path_buf)
+        .unwrap_or_else(|| n.root.clone());
+    Ok(jupyter::Launch {
+        python: n.python.clone(),
+        working_dir,
+        env,
+        policy,
+        project_id: Some(project_id.to_string()),
     })
 }
 
 pub async fn notebook_start(app: &App, project_id: String, path: String) -> Reply<KernelState> {
     let state = app.state();
-    let mut k = kernel(app, state, &project_id, &path, true).await?;
-    let request = start_request(state, &project_id, &k).await?;
-    let _keep = &k.lease;
-    Ok(k.client
-        .start_kernel(request)
+    let n = notebook(app, state, &project_id, &path, true).await?;
+    let launch = launch(state, &project_id, &n).await?;
+    Ok(state
+        .jupyter
+        .start(&n.path, launch)
         .await
-        .map_err(status)?
-        .into_inner()
+        .map_err(kernel_error)?
         .into())
 }
 
@@ -245,17 +259,17 @@ pub async fn notebook_execute(
     events: Channel<String>,
 ) -> Reply<()> {
     let state = app.state();
-    if code.len() > 4 * 1024 * 1024 {
+    if code.len() > jupyter::MAX_CODE_BYTES {
         return Err(AppError::invalid("That cell is too large to run."));
     }
-    let mut k = kernel(app, state, &project_id, &path, true).await?;
+    let n = notebook(app, state, &project_id, &path, true).await?;
     // The kernel starts when first needed.
-    let started = k
-        .client
-        .start_kernel(start_request(state, &project_id, &k).await?)
+    let launch = launch(state, &project_id, &n).await?;
+    let started = state
+        .jupyter
+        .start(&n.path, launch)
         .await
-        .map_err(status)?
-        .into_inner();
+        .map_err(kernel_error)?;
     if started.state == "dead" {
         return Err(AppError::new(
             ErrorCode::Internal,
@@ -266,72 +280,47 @@ pub async fn notebook_execute(
             },
         ));
     }
-    let mut stream = k
-        .client
-        .execute(ExecuteRequest {
-            request_id: String::new(),
-            path: k.path.clone(),
-            code,
+    // If the window closes or the view goes away the cell is stopped: a refused send interrupts it.
+    state
+        .jupyter
+        .execute(&n.path, &code, |event| {
+            events.send(event.to_string()).is_ok()
         })
         .await
-        .map_err(status)?
-        .into_inner();
-    // The lease lives as long as the stream: the kernel is not evicted or stopped for idleness mid-cell.
-    let _lease = &k.lease;
-    loop {
-        match stream.message().await {
-            Ok(Some(event)) => {
-                if events.send(event.event_json).is_err() {
-                    // The window closed or the view went away: stop the cell.
-                    drop(stream);
-                    let _ = k
-                        .client
-                        .interrupt(KernelRequest {
-                            request_id: String::new(),
-                            path: k.path.clone(),
-                        })
-                        .await;
-                    return Ok(());
-                }
-            }
-            Ok(None) => return Ok(()),
-            Err(s) => return Err(status(s)),
-        }
-    }
+        .map_err(kernel_error)
 }
 
-macro_rules! simple_kernel_command {
-    ($name:ident, $method:ident) => {
-        pub async fn $name(app: &App, project_id: String, path: String) -> Reply<KernelState> {
-            let state = app.state();
-            let mut k = kernel(&app, &state, &project_id, &path, false).await?;
-            let request = KernelRequest {
-                request_id: String::new(),
-                path: k.path.clone(),
-            };
-            Ok(k.client
-                .$method(request)
-                .await
-                .map_err(status)?
-                .into_inner()
-                .into())
-        }
-    };
+pub async fn notebook_interrupt(app: &App, project_id: String, path: String) -> Reply<KernelState> {
+    let state = app.state();
+    let n = notebook(app, state, &project_id, &path, false).await?;
+    Ok(state.jupyter.interrupt(&n.path).await.into())
 }
 
-simple_kernel_command!(notebook_interrupt, interrupt);
-simple_kernel_command!(notebook_stop, stop);
-simple_kernel_command!(notebook_kernel_state, get_kernel);
+pub async fn notebook_stop(app: &App, project_id: String, path: String) -> Reply<KernelState> {
+    let state = app.state();
+    let (_, full) = locate(state, &project_id, &path).await?;
+    Ok(state.jupyter.stop(&full.display().to_string()).await.into())
+}
+
+pub async fn notebook_kernel_state(
+    app: &App,
+    project_id: String,
+    path: String,
+) -> Reply<KernelState> {
+    let state = app.state();
+    let (_, full) = locate(state, &project_id, &path).await?;
+    Ok(state.jupyter.info(&full.display().to_string()).into())
+}
 
 /// A fresh kernel: every variable is forgotten.
 pub async fn notebook_restart(app: &App, project_id: String, path: String) -> Reply<KernelState> {
     let state = app.state();
-    let mut k = kernel(app, state, &project_id, &path, true).await?;
-    let request = start_request(state, &project_id, &k).await?;
-    Ok(k.client
-        .restart(request)
+    let n = notebook(app, state, &project_id, &path, true).await?;
+    let launch = launch(state, &project_id, &n).await?;
+    Ok(state
+        .jupyter
+        .restart(&n.path, Some(launch))
         .await
-        .map_err(status)?
-        .into_inner()
+        .map_err(kernel_error)?
         .into())
 }

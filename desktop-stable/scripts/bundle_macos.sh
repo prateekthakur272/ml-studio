@@ -1,23 +1,27 @@
 #!/bin/sh
-# Run by Xcode (the "Bundle host library and runtime" phase of the Runner target).
-# Copies the host library and the runtime from bundle/ into a release app, before Xcode signs it.
+# Run by Xcode (the "Bundle host library and runtime" phase of the Runner target), on every build, before Xcode signs the app.
+# Makes what the app carries (scripts/mlstudio_pack.py: the app's own Python, the runtime, uv and the host library) and
+# copies it into the app: the host library into Frameworks, python/ runtime/ uv/ into Resources.
 #
-# Debug and profile builds are left alone: the app prefers a bundled library to the one in the repository, which
-# would hide changes made during development.
+# The Python is made again only when runtime/uv.lock changes (about two minutes); the runtime's code and the host library
+# are brought up to date each time. ML_STUDIO_BUNDLE=0 leaves all of it out (a quick UI-only build).
 set -eu
 
-[ "$CONFIGURATION" = "Release" ] || exit 0
+[ "${ML_STUDIO_BUNDLE:-1}" = "0" ] && exit 0
 
+# Xcode gives scripts a short PATH: where cargo, uv and Homebrew's tools usually are.
+export PATH="$HOME/.cargo/bin:/opt/homebrew/bin:/usr/local/bin:$PATH"
+
+root="$PROJECT_DIR/../.."
 source="$PROJECT_DIR/../bundle"
 contents="$TARGET_BUILD_DIR/$CONTENTS_FOLDER_PATH"
 
-if [ ! -f "$source/libmlstudio_bridge.dylib" ] || [ ! -f "$source/runtime/run_service.py" ]; then
-  echo "error: bundle/ is missing libmlstudio_bridge.dylib or the runtime"
-  exit 1
-fi
+python3 "$root/scripts/mlstudio_pack.py" build --out "$source" --bridge
 
-mkdir -p "$contents/Frameworks"
-ditto "$source/libmlstudio_bridge.dylib" "$contents/Frameworks/libmlstudio_bridge.dylib"
+mkdir -p "$contents/Frameworks" "$contents/Resources"
+ditto "$source/lib/libmlstudio_bridge.dylib" "$contents/Frameworks/libmlstudio_bridge.dylib"
 # Replace, so that files a newer runtime dropped do not linger.
-rm -rf "$contents/Resources/runtime"
-ditto "$source/runtime" "$contents/Resources/runtime"
+for part in python runtime uv; do
+  rm -rf "$contents/Resources/$part"
+  ditto "$source/$part" "$contents/Resources/$part"
+done

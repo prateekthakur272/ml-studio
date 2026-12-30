@@ -15,14 +15,18 @@ import 'app/window_persistence.dart';
 import 'app/window_manager.dart';
 import 'components/illustrations.dart';
 import 'core/log.dart';
-import 'core/persistence/database.dart';
-import 'core/persistence/legacy_migration.dart';
-import 'core/persistence/sqlite_repositories.dart';
+import 'core/persistence/file_repositories.dart';
+import 'core/persistence/project_app_files.dart';
+import 'core/persistence/project_folder.dart';
 import 'core/storage/preferences.dart';
 import 'core/updates/update_checker.dart';
 import 'features/evaluations/evaluation_backend.dart';
 import 'features/evaluations/evaluations_controller.dart';
 import 'features/notebooks/notebook_backend.dart';
+import 'features/packages/env_activity.dart';
+import 'features/presets/presets_controller.dart';
+import 'features/workflows/workflows_backend.dart';
+import 'features/workflows/workflows_controller.dart';
 import 'features/packages/packages_backend.dart';
 import 'features/packages/packages_controller.dart';
 import 'features/notebooks/notebooks_controller.dart';
@@ -66,7 +70,6 @@ Future<void> _start() async {
     return true;
   };
 
-  await migrateLegacyData(support, log: log);
   await AppMetadata.load();
   final preferences = Preferences(PreferencesStore(support, log));
   const windowController = DesktopWindowController();
@@ -78,9 +81,6 @@ Future<void> _start() async {
   );
   await windowPersistence.start();
 
-  final database = await openMetadataDatabase(
-    p.join(support.path, 'metadata.db'),
-  );
   // The host (crates/studio-host) runs in this process. Everything that reaches the Python runtime goes through it,
   // with its sandbox and permissions. Release builds look only beside the app or at ML_STUDIO_BRIDGE, since
   // searching parent folders would load whatever is found there.
@@ -96,6 +96,8 @@ Future<void> _start() async {
       host = HostClient.start(
         library: hostLibrary,
         dataDir: p.join(support.path, 'host'),
+        // The Python, runtime and uv the app carries (null in a development run, which uses its own settings).
+        resources: bundledResources(Platform.resolvedExecutable),
       );
     } on Object catch (error) {
       log.record('error', 'host', 'HOST_START_FAILED', '$error');
@@ -114,22 +116,35 @@ Future<void> _start() async {
   final hostProjects = HostProjects(host);
   final worker = WorkerManager(host, projects: hostProjects, onLog: log.add);
   // The host's services start when a call needs them; this only checks that it answers.
-  // The app's database lists the projects. Each project keeps its own data
-  // in its folder.
-  final databases = ProjectDatabases(database);
-  final projects = ProjectsController(
-    SqliteProjectRepository(database, databases: databases),
-    log,
-  );
-  final tasks = TasksController(SqliteTaskRepository(databases), worker, log);
-  final models = ModelsController(
-    SqliteArtifactRepository(databases),
+  // The host keeps the list of projects, and a project's id is made from its folder: the app keeps no list of its own and
+  // writes nothing into a project to say what it is. What the app keeps about a project is in its own folder.
+  ProjectAppFiles.configure(support);
+  ProjectFolder.writer = (projectId, preferences) async {
+    await host!.call('project_preferences_set', {
+      'projectId': projectId,
+      'preferences': preferences,
+    });
+  };
+  final projectRepository = HostProjectRepository(host.call);
+  final projects = ProjectsController(projectRepository, log);
+  final tasks = TasksController(
+    FileTaskRepository(projectRepository.rootOf),
     worker,
     log,
-    backend: HostModelBackend(worker, host, hostProjects),
+  );
+  final modelBackend = HostModelBackend(worker, host, hostProjects);
+  final models = ModelsController(
+    SpecArtifactRepository(
+      host.call,
+      projectRepository.rootOf,
+      modelBackend.inspect,
+    ),
+    worker,
+    log,
+    backend: modelBackend,
   );
   final datasets = DatasetsController(
-    SqliteDatasetRepository(databases),
+    MountDatasetRepository(host.call, projectRepository.rootOf),
     HostDatasetBackend(host, hostProjects),
     log,
     pickFolder: () => getDirectoryPath(confirmButtonText: 'Add dataset'),
@@ -140,14 +155,14 @@ Future<void> _start() async {
     ))?.path,
   );
   final evaluations = EvaluationsController(
-    SqliteEvaluationRepository(databases),
+    FileEvaluationRepository(projectRepository.rootOf),
     HostEvaluationBackend(worker, host, hostProjects),
     datasets,
     models,
     log,
   );
   final training = TrainingController(
-    SqliteTrainingRepository(databases),
+    FileTrainingRepository(projectRepository.rootOf),
     HostTrainingBackend(host, hostProjects),
     datasets,
     models,
@@ -179,6 +194,9 @@ Future<void> _start() async {
     ),
   );
   final services = AppServices(
+    envActivity: EnvActivity(
+      host.events.map((e) => (name: e.name, payload: e.payload)),
+    ),
     log: log,
     dataDirectory: support,
     preferences: preferences,
@@ -202,14 +220,18 @@ Future<void> _start() async {
       preferences.flush();
       await worker.stop();
       await host?.close();
-      await databases.close();
-      await database.close();
       return AppExitResponse.exit;
     },
   );
 
+  final workflows = WorkflowsController(HostWorkflowsBackend(host));
+  final presets = PresetsController(HostPresetsBackend(host));
+
   runApp(
     MlStudioApp(
+      workflows: workflows,
+      presets: presets,
+      hostCall: host.call,
       datasets: datasets,
       evaluations: evaluations,
       training: training,

@@ -41,3 +41,4 @@ src-tauri/gen/
 
 # Data made by ML Studio while it runs, if a project sits inside this folder
 .mlstudio/
+src-tauri/mlstudio-bundle/

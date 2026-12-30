@@ -2,25 +2,172 @@ import 'dart:convert';
 import 'dart:io';
 
 import 'package:flutter_test/flutter_test.dart';
-import 'package:ml_studio_desktop/core/persistence/database.dart';
+import 'package:ml_studio_desktop/core/persistence/file_repositories.dart';
+import 'package:ml_studio_desktop/core/persistence/project_app_files.dart';
 import 'package:ml_studio_desktop/core/persistence/project_folder.dart';
-import 'package:ml_studio_desktop/core/persistence/sqlite_repositories.dart';
 import 'package:ml_studio_domain/ml_studio_domain.dart';
-import 'package:sqflite_common_ffi/sqflite_ffi.dart';
+import 'package:ml_studio_ipc/ml_studio_ipc.dart';
+import 'package:path/path.dart' as p;
+
+/// A host that answers the way the real one does for the calls the app's repositories make.
+class FakeHost {
+  final projects = <Map<String, Object?>>[];
+  final mounts = <String, List<Map<String, Object?>>>{};
+  final calls = <String>[];
+  int described = 0;
+  final artifacts =
+      <String, List<Map<String, String>>>{}; // project id -> [{path, kind}]
+
+  Future<Object?> call(
+    String command, [
+    Map<String, Object?> args = const {},
+  ]) async {
+    calls.add(command);
+    switch (command) {
+      case 'create_project':
+        final root = p.join(
+          args['location']! as String,
+          args['name']! as String,
+        );
+        Directory(root).createSync(recursive: true);
+        File(
+          p.join(root, 'projectspec.json'),
+        ).writeAsStringSync(jsonEncode({'version': 1, 'name': args['name']}));
+        return _add(root, args['name']! as String);
+      case 'list_projects':
+        return [...projects];
+      case 'open_project':
+        final root = args['rootPath']! as String;
+        return projects.firstWhere(
+          (m) => m['rootPath'] == root,
+          orElse: () => _add(root, p.basename(root)),
+        );
+      case 'rename_project':
+        final m = projects.firstWhere((m) => m['id'] == args['id']);
+        m['name'] = args['name'];
+        return m;
+      case 'remove_project':
+        projects.removeWhere((m) => m['id'] == args['id']);
+        return null;
+      case 'artifact_list':
+        final root = _root('${args['projectId']}');
+        Map<String, Object?> entry(Map<String, String> e) {
+          final file = File(p.join(root, e['path']!));
+          final stat = file.existsSync() ? file.statSync() : null;
+          return {
+            'path': e['path'],
+            'kind': e['kind'],
+            'name': p.basename(e['path']!),
+            'exists': stat != null,
+            'sizeBytes': stat?.size ?? 0,
+            'modifiedAt': stat?.modified.millisecondsSinceEpoch ?? 0,
+          };
+        }
+
+        final all = artifacts['${args['projectId']}'] ?? [];
+        return {
+          'models': [
+            for (final e in all)
+              if (e['kind'] == 'models') entry(e),
+          ],
+          'weights': [
+            for (final e in all)
+              if (e['kind'] == 'weights') entry(e),
+          ],
+          'unlisted': <Object?>[],
+        };
+      case 'artifact_add':
+        final root = _root('${args['projectId']}');
+        final rel = '${args['path']}';
+        if (!File(p.join(root, rel)).existsSync()) {
+          throw StateError('That file is not in the project.');
+        }
+        final list = artifacts.putIfAbsent('${args['projectId']}', () => []);
+        list.removeWhere((e) => e['path'] == rel);
+        list.add({'path': rel, 'kind': '${args['kind']}'});
+        return null;
+      case 'artifact_rename':
+        final root = _root('${args['projectId']}');
+        final rel = '${args['path']}';
+        var name = '${args['name']}';
+        if (p.extension(name).isEmpty) name += p.extension(rel);
+        final to = p.join(p.dirname(rel), name);
+        File(p.join(root, rel)).renameSync(p.join(root, to));
+        for (final e in artifacts['${args['projectId']}']!) {
+          if (e['path'] == rel) e['path'] = to;
+        }
+        return null;
+      case 'artifact_delete':
+        final root = _root('${args['projectId']}');
+        final rel = '${args['path']}';
+        final file = File(p.join(root, rel));
+        if (file.existsSync()) file.deleteSync();
+        artifacts['${args['projectId']}']?.removeWhere((e) => e['path'] == rel);
+        return null;
+      case 'dataset_mounts':
+        return [...?mounts[args['projectId']]];
+      case 'dataset_mount':
+        final list = mounts.putIfAbsent('${args['projectId']}', () => []);
+        final path = args['path']! as String;
+        final made = {
+          'name': args['name'] ?? p.basename(path),
+          'path': path,
+          'source': 'mounted',
+          'exists': true,
+        };
+        list.add(made);
+        return made;
+      case 'dataset_unmount':
+        mounts['${args['projectId']}']!.removeWhere(
+          (m) => m['name'] == args['name'],
+        );
+        return null;
+      case 'dataset_describe':
+        described++;
+        return {
+          'format': 'folders',
+          'task': 'classification',
+          'sampleCount': 12,
+          'classes': ['cat', 'dog'],
+          'fingerprint': 'fp',
+        };
+    }
+    throw StateError('unexpected host call: $command');
+  }
+
+  String _root(String id) =>
+      projects.firstWhere((m) => m['id'] == id)['rootPath']! as String;
+
+  Map<String, Object?> _add(String root, String name) {
+    final m = <String, Object?>{
+      'id': 'p-${projects.length}',
+      'name': name,
+      'rootPath': root,
+      'createdAt': 1000,
+      'lastOpenedAt': 2000,
+    };
+    projects.add(m);
+    return m;
+  }
+}
 
 void main() {
   late Directory directory;
-  late Database db;
-  Future<Database> open() => openMetadataDatabase('${directory.path}/m.db');
+  late Directory app;
+  late FakeHost host;
+  late HostProjectRepository repository;
 
-  setUp(() async {
-    directory = Directory.systemTemp.createTempSync('mlsdb');
-    db = await open();
+  setUp(() {
+    directory = Directory.systemTemp.createTempSync('mlsfiles');
+    app = Directory('${directory.path}/app')..createSync();
+    ProjectAppFiles.configure(app);
+    host = FakeHost();
+    repository = HostProjectRepository(host.call);
   });
-  tearDown(() async {
-    await db.close();
-    directory.deleteSync(recursive: true);
-  });
+  tearDown(() => directory.deleteSync(recursive: true));
+
+  Future<Project> makeProject(String name) =>
+      repository.create(name: name, rootPath: directory.path);
 
   TaskRecord task(TaskStatus status, {String? projectId}) => TaskRecord(
     id: 't-${status.name}',
@@ -31,323 +178,393 @@ void main() {
     updatedAt: DateTime.utc(2026),
   );
 
-  test('projects survive reopening the database', () async {
-    final created = await SqliteProjectRepository(db)
-        .create(name: ' Demo ', rootPath: directory.path);
-    await db.close();
-    db = await open();
-    final stored = (await SqliteProjectRepository(db).list()).single;
-    expect(stored.id, created.id);
-    expect(stored.name, 'Demo');
-    expect(stored.createdAt.isUtc, isTrue);
-  });
-
-  test('a project folder the database lost is registered again', () async {
-    final first = await SqliteProjectRepository(db)
-        .create(name: 'Vision', rootPath: directory.path);
-    final fresh = Directory.systemTemp.createTempSync('mlsdb2');
-    addTearDown(() => fresh.deleteSync(recursive: true));
-    final other = await openMetadataDatabase('${fresh.path}/m.db');
-    addTearDown(other.close);
-    final repository = SqliteProjectRepository(other);
-
-    final registered = await repository.register(first.rootPath);
-    expect((registered.id, registered.name), (first.id, 'Vision'));
-    // Again, and from a database that already has that id elsewhere.
-    expect((await repository.register(first.rootPath)).id, first.id);
-    final copy = Directory('${directory.path}/Copy')..createSync();
-    await Directory('${copy.path}/.mlstudio').create();
-    File(ProjectFolder.manifestPath(copy.path)).writeAsStringSync(
-      File(ProjectFolder.manifestPath(first.rootPath)).readAsStringSync(),
-    );
-    final copied = await repository.register(copy.path);
-    expect(copied.id, isNot(first.id));
-    expect((await repository.list()).length, 2);
-
-    final broken = Directory('${directory.path}/Broken')..createSync();
-    await Directory('${broken.path}/.mlstudio').create();
-    File(ProjectFolder.manifestPath(broken.path)).writeAsStringSync('nope');
-    expect(repository.register(broken.path), throwsA(isA<AppError>()));
-  });
-
-  test('rejects blank names, missing and duplicate folders', () async {
-    final repository = SqliteProjectRepository(db);
-    final invalid = throwsA(isA<AppError>());
-    await expectLater(
-      repository.create(name: ' ', rootPath: directory.path),
-      invalid,
-    );
-    await expectLater(
-      repository.create(name: 'a', rootPath: '${directory.path}/none'),
-      invalid,
-    );
-    await repository.create(name: 'a', rootPath: directory.path);
-    await expectLater(
-      repository.create(name: 'a', rootPath: directory.path),
-      invalid,
-    );
-  });
-
   test(
-    'creates a mandatory project subfolder with config and properties',
+    'the projects are the host\'s, and nothing is written into a project',
     () async {
-      final repository = SqliteProjectRepository(db);
-      final created = await repository.create(
-        name: 'Vision: Demo/v1',
-        rootPath: directory.path,
-      );
-      expect(created.rootPath, '${directory.path}/Vision- Demo-v1');
-      expect(Directory(created.rootPath).existsSync(), isTrue);
-      expect(
-        File(ProjectFolder.manifestPath(created.rootPath)).existsSync(),
-        isTrue,
-      );
-      expect(
-        File(ProjectFolder.configPath(created.rootPath)).existsSync(),
-        isTrue,
-      );
-      expect(
-        Directory(ProjectFolder.artifactsPath(created.rootPath)).existsSync(),
-        isTrue,
-      );
-
-      await ProjectFolder.saveSettings(
-        created,
-        description: 'Image classifier workspace',
-        defaultFormat: 'onnx',
-        defaultImportMode: 'copy',
-        showWarnings: false,
-        autoFitOnOpen: true,
-      );
-      final cfg = ProjectFolder.readSync(created.rootPath);
-      expect(cfg.description, 'Image classifier workspace');
-      expect(cfg.defaultImportMode, 'copy');
-      expect(cfg.showWarnings, isFalse);
-
-      File('${directory.path}/conflict').writeAsStringSync('x');
+      final created = await makeProject(' Demo ');
+      expect(created.name, 'Demo');
+      expect(created.id, 'p-0');
+      expect((await repository.list()).single.rootPath, created.rootPath);
+      expect(await repository.rootOf(created.id), created.rootPath);
+      final renamed = await repository.rename(created.id, '  Pets ');
+      expect(renamed.name, 'Pets');
       await expectLater(
-        repository.create(name: 'conflict', rootPath: directory.path),
+        repository.rename(created.id, ' '),
         throwsA(isA<AppError>()),
+      );
+      await expectLater(
+        repository.create(name: '', rootPath: directory.path),
+        throwsA(isA<AppError>()),
+      );
+      // The app adds nothing to the folder: its files are the project's own.
+      expect(
+        Directory(created.rootPath).listSync().map((e) => p.basename(e.path)),
+        ['projectspec.json'],
       );
     },
   );
 
-  test('deleting forgets the project but keeps its files and data', () async {
-    final databases = ProjectDatabases(db);
-    final repository = SqliteProjectRepository(db, databases: databases);
-    final project = await repository.create(
-      name: 'a',
-      rootPath: directory.path,
-    );
-    final file = File('${project.rootPath}/model.bin')..writeAsStringSync('x');
-    final tasks = SqliteTaskRepository(databases);
-    await tasks.save(task(TaskStatus.completed, projectId: project.id));
-    await repository.delete(project.id);
-    expect(await repository.list(), isEmpty);
-    expect(file.existsSync(), isTrue);
-    expect(
-      File(ProjectFolder.manifestPath(project.rootPath)).existsSync(),
-      isTrue,
-    );
-    // Opening the folder again brings its data back, from the folder alone.
-    final again = await repository.register(project.rootPath);
-    final back = await tasks.recent(projectId: again.id);
-    expect(back.single.id, 't-completed');
-  });
+  test(
+    'deleting forgets the project and what the app kept for it, not its files',
+    () async {
+      final project = await makeProject('a');
+      final tasks = FileTaskRepository(repository.rootOf);
+      await tasks.save(task(TaskStatus.completed, projectId: project.id));
+      expect(ProjectAppFiles.dirOf(project.rootPath).existsSync(), isTrue);
+      await repository.delete(project.id);
+      expect(await repository.list(), isEmpty);
+      expect(ProjectAppFiles.dirOf(project.rootPath).existsSync(), isFalse);
+      expect(
+        File(p.join(project.rootPath, 'projectspec.json')).existsSync(),
+        isTrue,
+      );
+    },
+  );
 
-  test('a project keeps its data in its own folder', () async {
-    final databases = ProjectDatabases(db);
-    final repository = SqliteProjectRepository(db, databases: databases);
-    final project = await repository.create(
-      name: 'Vision',
-      rootPath: directory.path,
+  test('a project\'s preferences are in its project file and are written by the host', () async {
+    final project = await makeProject('Prefs');
+    expect(ProjectFolder.readSync(project.rootPath).defaultFormat, 'onnx');
+    File(p.join(project.rootPath, 'projectspec.json')).writeAsStringSync(
+      jsonEncode({
+        'version': 1,
+        'name': 'Prefs',
+        'description': 'Image classifier',
+        'python': {'version': '3.11'},
+        'preferences': {
+          'default_format': 'safetensors',
+          'show_warnings': false,
+          'copy_external_data': true,
+        },
+      }),
     );
-    final datasets = SqliteDatasetRepository(databases);
-    await datasets.save(
-      Dataset(
-        id: 'd',
-        projectId: project.id,
-        name: 'pets',
-        path: '/data/pets',
-        format: 'folders',
-        task: 'classification',
-        sampleCount: 2,
-        classCount: 2,
-        fingerprint: 'f',
-        createdAt: DateTime.utc(2026),
-      ),
-    );
+    final cfg = ProjectFolder.readSync(project.rootPath);
+    expect(cfg.description, 'Image classifier');
+    expect(cfg.pythonVersion, '3.11');
+    expect(cfg.defaultFormat, 'safetensors');
     expect(
-      File('${project.rootPath}/.mlstudio/project.db').existsSync(),
-      isTrue,
+      (cfg.showWarnings, cfg.autoFitOnOpen, cfg.copyExternalData),
+      (false, true, true),
     );
-    await databases.close();
 
-    // A brand new app database, as after losing the app's data.
-    final fresh = Directory.systemTemp.createTempSync('mlsdb3');
-    addTearDown(() => fresh.deleteSync(recursive: true));
-    final other = await openMetadataDatabase('${fresh.path}/m.db');
-    addTearDown(other.close);
-    final otherDatabases = ProjectDatabases(other);
-    final registered = await SqliteProjectRepository(
-      other,
-      databases: otherDatabases,
-    ).register(project.rootPath);
-    final found = await SqliteDatasetRepository(otherDatabases)
-        .list(registered.id);
-    expect(found.single.name, 'pets');
-    expect(found.single.projectId, registered.id);
-    await otherDatabases.close();
+    Map<String, Object?>? sent;
+    ProjectFolder.writer = (id, preferences) async {
+      expect(id, project.id);
+      sent = preferences;
+    };
+    addTearDown(() => ProjectFolder.writer = null);
+    await ProjectFolder.saveSettings(
+      project,
+      description: ' New ',
+      defaultFormat: 'onnx',
+      showWarnings: true,
+      autoFitOnOpen: false,
+    );
+    expect(sent, {
+      'description': 'New',
+      'pythonVersion': '3.11',
+      'defaultFormat': 'onnx',
+      'showWarnings': true,
+      'autoFitOnOpen': false,
+      'copyExternalData': true,
+    });
+    // A file that cannot be read gives the defaults and never an error.
+    File(p.join(project.rootPath, 'projectspec.json'))
+        .writeAsStringSync('{ nope');
+    expect(ProjectFolder.readSync(project.rootPath).defaultFormat, 'onnx');
+    expect(ProjectFolder.isProject(project.rootPath), isTrue);
   });
 
   test(
-    'data an older version kept in the app database moves to the project',
+    'the models of a project are the files its project file lists in artifacts',
     () async {
-      final repository = SqliteProjectRepository(db);
-      final project = await repository.create(
-        name: 'Old',
-        rootPath: directory.path,
-      );
-      // How the app stored a task before projects had their own database.
-      await db.insert('tasks', {
-        'id': 'old-task',
-        'project_id': project.id,
-        'task_type': 'x',
-        'status': 'completed',
-        'created_at': 1,
-        'updated_at': 1,
+      final project = await makeProject('M');
+      final models = Directory(p.join(project.rootPath, 'artifacts', 'models'))
+        ..createSync(recursive: true);
+      Directory(p.join(project.rootPath, 'artifacts', 'weights'))
+          .createSync(recursive: true);
+      File(p.join(models.path, 'net.onnx')).writeAsBytesSync([1, 2, 3]);
+      File(p.join(models.path, 'notes.txt')).writeAsStringSync('not listed');
+      File(p.join(project.rootPath, 'artifacts', 'weights', 'w.safetensors'))
+          .writeAsBytesSync([9]);
+      var inspected = 0;
+      final artifacts = SpecArtifactRepository(host.call, repository.rootOf, (
+        path,
+      ) async {
+        inspected++;
+        return ArtifactInspection(
+          format: p.extension(path).substring(1),
+          artifactKind: path.contains('weights') ? 'weights_only' : 'complete',
+          modelName: p.basenameWithoutExtension(path),
+          framework: 'onnx',
+          frameworkVersion: '1',
+          supportLevel: 'full',
+          warnings: const [],
+          sizeBytes: 3,
+          nodeCount: 7,
+        );
       });
-      final databases = ProjectDatabases(db);
-      final tasks = SqliteTaskRepository(databases);
-      expect((await tasks.recent(projectId: project.id)).single.id, 'old-task');
-      expect(await db.query('tasks'), isEmpty);
-      await databases.close();
-    },
-  );
-
-  test('a project is renamed in the database and in its own file', () async {
-    final repository = SqliteProjectRepository(db);
-    final created = await repository.create(
-      name: 'Vision',
-      rootPath: directory.path,
-    );
-    final renamed = await repository.rename(created.id, '  Pets  ');
-    expect(renamed.name, 'Pets');
-    expect(renamed.rootPath, created.rootPath); // the folder keeps its name
-    expect((await repository.list()).single.name, 'Pets');
-    final manifest = jsonDecode(
-      File(ProjectFolder.manifestPath(created.rootPath)).readAsStringSync(),
-    ) as Map<String, dynamic>;
-    expect(manifest['name'], 'Pets');
-    expect(manifest['id'], created.id); // the rest is as it was
-    expect(manifest['paths'], isNotNull);
-
-    // Opening the folder again, from the file, keeps the new name.
-    await repository.delete(created.id);
-    expect((await repository.register(created.rootPath)).name, 'Pets');
-
-    for (final bad in ['', '   ', 'x' * 121]) {
-      await expectLater(
-        repository.rename((await repository.list()).single.id, bad),
-        throwsA(isA<AppError>()),
-        reason: '"$bad"',
-      );
-    }
-    await expectLater(
-      repository.rename('missing', 'Name'),
-      throwsA(isA<AppError>()),
-    );
-  });
-
-  test('a model keeps its file and takes a new name', () async {
-    final project = await SqliteProjectRepository(db)
-        .create(name: 'M', rootPath: directory.path);
-    final databases = ProjectDatabases(db);
-    final artifacts = SqliteArtifactRepository(databases);
-    final model = File('${directory.path}/net.onnx')..writeAsBytesSync([1]);
-    await artifacts.add(
-      Artifact(
-        id: 'a1',
+      Artifact artifact(String rel, String kind) => Artifact(
+        id: 'x',
         projectId: project.id,
-        displayName: 'net.onnx',
-        uri: model.uri.toString(),
-        format: 'onnx',
-        artifactKind: 'complete',
-        sizeBytes: 1,
+        displayName: p.basename(rel),
+        uri: File(p.join(project.rootPath, rel)).uri.toString(),
+        format: p.extension(rel).substring(1),
+        artifactKind: kind,
+        sizeBytes: 3,
         createdAt: DateTime.utc(2026),
         availabilityStatus: 'available',
-      ),
-      ModelRecord(
-        id: 'm1',
+      );
+      ModelRecord record(String name) => ModelRecord(
+        id: 'm',
         projectId: project.id,
-        artifactId: 'a1',
-        name: 'net',
+        artifactId: 'x',
+        name: name,
         supportLevel: 'full',
         warnings: const [],
-        nodeCount: 3,
+        nodeCount: 7,
         createdAt: DateTime.utc(2026),
-      ),
+      );
+      // Nothing is a model of the project until the project file lists it.
+      expect(await artifacts.list(project.id), isEmpty);
+      await artifacts.add(
+        artifact('artifacts/models/net.onnx', 'complete'),
+        record('net'),
+      );
+      await artifacts.add(
+        artifact('artifacts/weights/w.safetensors', 'weights_only'),
+        record('w'),
+      );
+      final found = await artifacts.list(project.id);
+      expect(found.map((e) => e.$1.displayName), ['net.onnx', 'w.safetensors']);
+      final net = found.firstWhere((e) => e.$1.displayName == 'net.onnx');
+      expect((net.$2.nodeCount, net.$2.supportLevel), (7, 'full'));
+      expect(
+        found
+            .firstWhere((e) => e.$1.displayName == 'w.safetensors')
+            .$1
+            .artifactKind,
+        'weights_only',
+      );
+      // What the import found out is remembered, and so is what a later listing reads: the files are not read again.
+      await artifacts.list(project.id);
+      expect(inspected, 0);
+      // A file that cannot be inspected is still listed, and says so.
+      final failing = SpecArtifactRepository(
+        host.call,
+        repository.rootOf,
+        (_) async => throw StateError('no'),
+      );
+      File(p.join(models.path, 'broken.onnx')).writeAsBytesSync([0]);
+      await failing.add(
+        artifact('artifacts/models/broken.onnx', 'complete'),
+        record('broken'),
+      );
+      final listed = await failing.list(project.id);
+      expect(
+        listed.firstWhere((e) => e.$1.displayName == 'net.onnx').$2.warnings,
+        isNotEmpty,
+        reason: 'this repository has not seen net.onnx, and cannot read it',
+      );
+      // A listed file that is gone is shown as missing.
+      File(p.join(models.path, 'broken.onnx')).deleteSync();
+      expect(
+        (await artifacts.list(project.id))
+            .firstWhere((e) => e.$1.displayName == 'broken.onnx')
+            .$1
+            .availabilityStatus,
+        'missing',
+      );
+
+      await artifacts.rename(project.id, net.$1.id, 'Pets classifier v2');
+      expect(
+        File(p.join(models.path, 'Pets classifier v2.onnx')).existsSync(),
+        isTrue,
+      );
+      expect(File(p.join(models.path, 'net.onnx')).existsSync(), isFalse);
+      final renamed = (await artifacts.list(project.id))
+          .firstWhere((e) => e.$1.displayName == 'Pets classifier v2.onnx');
+      await artifacts.remove(project.id, renamed.$1.id);
+      expect(
+        File(p.join(models.path, 'Pets classifier v2.onnx')).existsSync(),
+        isFalse,
+      );
+      // Only a file inside the project is a model of the project.
+      final outside = File(p.join(directory.path, 'outside.onnx'))
+        ..writeAsBytesSync([1]);
+      await expectLater(
+        artifacts.add(
+          Artifact(
+            id: 'a',
+            projectId: project.id,
+            displayName: 'outside.onnx',
+            uri: outside.uri.toString(),
+            format: 'onnx',
+            artifactKind: 'complete',
+            sizeBytes: 1,
+            createdAt: DateTime.utc(2026),
+            availabilityStatus: 'available',
+          ),
+          record('outside'),
+        ),
+        throwsA(isA<AppError>()),
+      );
+    },
+  );
+
+  test('the datasets of a project are its mounts, and the split is the app\'s note', () async {
+    final project = await makeProject('D');
+    final datasets = MountDatasetRepository(host.call, repository.rootOf);
+    Dataset make(String name, String path, {String? split}) => Dataset(
+      id: 'x-$name',
+      projectId: project.id,
+      name: name,
+      path: path,
+      format: 'folders',
+      task: 'classification',
+      sampleCount: 1,
+      classCount: 1,
+      fingerprint: 'f',
+      splitJson: split,
+      createdAt: DateTime.utc(2026),
     );
-    await artifacts.rename(project.id, 'a1', 'Pets classifier v2');
-    final (found, record) = (await artifacts.list(project.id)).single;
-    expect(found.displayName, 'Pets classifier v2');
-    expect(found.uri, model.uri.toString());
-    expect(record.nodeCount, 3);
-    expect(model.existsSync(), isTrue);
-    await databases.close();
+    await datasets.save(make('pets', '/data/pets'));
+    var listed = await datasets.list(project.id);
+    expect(listed.single.name, 'pets');
+    expect(
+      (
+        listed.single.sampleCount,
+        listed.single.classCount,
+        listed.single.format,
+      ),
+      (12, 2, 'folders'),
+    );
+    // Described once and remembered while the app runs.
+    await datasets.list(project.id);
+    expect(host.described, 1);
+    // The same path under another name is the same dataset.
+    await expectLater(
+      datasets.save(make('again', '/data/pets')),
+      throwsA(isA<AppError>()),
+    );
+    // A split chosen for it is kept in the app's folder, not in the project.
+    await datasets.save(make('pets', '/data/pets', split: '{"train":0.8}'));
+    listed = await datasets.list(project.id);
+    expect(jsonDecode(listed.single.splitJson!), {'train': 0.8});
+    expect(
+      Directory(project.rootPath).listSync().map((e) => p.basename(e.path)),
+      ['projectspec.json'],
+    );
+    await datasets.remove(project.id, listed.single.id);
+    expect(await datasets.list(project.id), isEmpty);
   });
 
-  test('training runs are kept in the project and survive reopening', () async {
-    final project = await SqliteProjectRepository(db)
-        .create(name: 'T', rootPath: directory.path);
-    var databases = ProjectDatabases(db);
-    await SqliteTrainingRepository(databases).save(
-      TrainingRun(
-        id: 'r1',
+  test(
+    'tasks, evaluations and training runs are kept by the app, one file each',
+    () async {
+      final project = await makeProject('T');
+      final tasks = FileTaskRepository(repository.rootOf);
+      await tasks.save(task(TaskStatus.running, projectId: project.id));
+      await tasks.save(task(TaskStatus.completed, projectId: project.id));
+      await tasks.save(task(TaskStatus.running));
+      expect(await tasks.interruptUnfinished(projectId: project.id), 1);
+      expect(await tasks.interruptUnfinished(), 1);
+      final statuses = {
+        for (final t in await tasks.recent(projectId: project.id))
+          t.id: t.status,
+      };
+      expect(statuses['t-running'], TaskStatus.interrupted);
+      expect(statuses['t-completed'], TaskStatus.completed);
+
+      final training = FileTrainingRepository(repository.rootOf);
+      await training.save(
+        TrainingRun(
+          id: 'r1',
+          projectId: project.id,
+          name: 'pets-net',
+          architecture: 'resnet18',
+          datasetId: 'd',
+          datasetName: 'pets',
+          status: 'completed',
+          runDir: '${project.rootPath}/runs/r1',
+          configJson: '{"epochs": 3}',
+          epochs: 3,
+          bestEpoch: 2,
+          bestValAcc: 0.875,
+          modelName: 'pets-net.onnx',
+          createdAt: DateTime.utc(2026, 2),
+        ),
+      );
+      final found = (await FileTrainingRepository(
+        repository.rootOf,
+      ).list(project.id)).single;
+      expect(
+        (found.name, found.bestValAcc, found.bestEpoch),
+        ('pets-net', 0.875, 2),
+      );
+      expect(jsonDecode(found.configJson), {'epochs': 3});
+      await training.remove(project.id, 'r1');
+      expect(await training.list(project.id), isEmpty);
+
+      final evaluations = FileEvaluationRepository(repository.rootOf);
+      EvaluationRun eval(String id, int day) => EvaluationRun(
+        id: id,
         projectId: project.id,
-        name: 'pets-net',
-        architecture: 'resnet18',
+        modelName: 'net',
         datasetId: 'd',
         datasetName: 'pets',
+        task: 'classification',
+        split: 'val',
         status: 'completed',
-        runDir: '${directory.path}/runs/train-r1',
-        configJson: '{"epochs": 3}',
-        epochs: 3,
-        bestEpoch: 2,
-        bestValAcc: 0.875,
-        modelName: 'pets-net.onnx',
-        createdAt: DateTime.utc(2026, 2),
-      ),
-    );
-    await databases.close();
-    databases = ProjectDatabases(db);
-    final found = (await SqliteTrainingRepository(databases).list(project.id))
-        .single;
-    expect(found.name, 'pets-net');
-    expect(found.bestValAcc, 0.875);
-    expect(found.bestEpoch, 2);
-    expect(found.modelName, 'pets-net.onnx');
-    expect(found.configJson, '{"epochs": 3}');
-    await SqliteTrainingRepository(databases).remove(project.id, 'r1');
-    expect(await SqliteTrainingRepository(databases).list(project.id), isEmpty);
-    await databases.close();
-  });
+        resultPath: '/r/$id.json',
+        metricsJson: '{"acc": 0.9}',
+        createdAt: DateTime.utc(2026, 1, day),
+      );
+      await evaluations.save(eval('e1', 1));
+      await evaluations.save(eval('e2', 2));
+      expect((await evaluations.list(project.id)).map((e) => e.id), [
+        'e2',
+        'e1',
+      ]);
+      await evaluations.remove(project.id, 'e1');
+      expect((await evaluations.list(project.id)).single.id, 'e2');
+      // A damaged record is skipped, and an id cannot leave its folder.
+      File(
+        p.join(
+          ProjectAppFiles.dirOf(project.rootPath).path,
+          'evaluations',
+          'bad.json',
+        ),
+      ).writeAsStringSync('{ nope');
+      expect((await evaluations.list(project.id)).length, 1);
+      await expectLater(
+        tasks.save(
+          TaskRecord(
+            id: '../escape',
+            taskType: 'x',
+            status: TaskStatus.running,
+            createdAt: DateTime.utc(2026),
+            updatedAt: DateTime.utc(2026),
+          ),
+        ),
+        throwsA(isA<ArgumentError>()),
+      );
+      // None of it is in the project's folder.
+      expect(
+        Directory(project.rootPath).listSync().map((e) => p.basename(e.path)),
+        ['projectspec.json'],
+      );
+    },
+  );
 
-  test('unfinished tasks are interrupted when first loaded', () async {
-    final databases = ProjectDatabases(db);
-    final tasks = SqliteTaskRepository(databases);
-    await tasks.save(task(TaskStatus.running));
-    await tasks.save(task(TaskStatus.completed));
-    expect(await tasks.interruptUnfinished(), 1);
-    final statuses = {for (final t in await tasks.recent()) t.id: t.status};
-    expect(statuses['t-running'], TaskStatus.interrupted);
-    expect(statuses['t-completed'], TaskStatus.completed);
-  });
-
-  test('refuses a database from a newer release', () async {
-    await db.execute('PRAGMA user_version = ${schemaVersion + 1}');
-    await db.close();
-    await expectLater(open(), throwsA(anything));
-    db = await databaseFactoryFfi.openDatabase('${directory.path}/m.db');
-  });
+  test(
+    'the key of a folder is the same every time and differs between folders',
+    () {
+      expect(ProjectAppFiles.keyOf('/a/b'), ProjectAppFiles.keyOf('/a/b/'));
+      expect(
+        ProjectAppFiles.keyOf('/a/b'),
+        isNot(ProjectAppFiles.keyOf('/a/c')),
+      );
+      expect(ProjectAppFiles.keyOf('/a/b').length, 16);
+    },
+  );
 }

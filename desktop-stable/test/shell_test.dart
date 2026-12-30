@@ -8,7 +8,12 @@ import 'package:ml_studio_desktop/app/window_manager.dart';
 import 'package:ml_studio_desktop/components/buttons.dart';
 import 'package:ml_studio_desktop/components/inspector.dart';
 import 'package:ml_studio_desktop/components/layout.dart';
+import 'package:ml_studio_desktop/components/modifiers.dart';
 import 'package:ml_studio_desktop/features/models/models_controller.dart';
+import 'package:ml_studio_desktop/features/presets/presets_controller.dart';
+import 'package:ml_studio_desktop/features/workflows/workflow_models.dart';
+import 'package:ml_studio_desktop/features/workflows/workflows_backend.dart';
+import 'package:ml_studio_desktop/features/workflows/workflows_controller.dart';
 import 'package:ml_studio_desktop/features/projects/projects_controller.dart';
 import 'package:ml_studio_desktop/features/tasks/tasks_controller.dart';
 import 'package:ml_studio_ipc/ml_studio_ipc.dart';
@@ -69,19 +74,21 @@ void main() {
     expect(find.text('0 models'), findsWidgets);
     expect(find.text('Run self-test'), findsNothing);
     expect(find.text('Import model'), findsWidgets);
-    expect(find.byTooltip('Switch explorer view'), findsOneWidget);
+    expect(find.text('artifacts/'), findsOneWidget);
     expect(find.text('Project'), findsWidgets);
-    expect(find.text('models'), findsOneWidget);
+    expect(find.text('models/'), findsOneWidget);
     expect(find.text('No models — Import…'), findsOneWidget);
     expect(find.text('PROJECT FILES'), findsNothing);
-    expect(find.text('.mlstudio/project.json'), findsNothing);
-    // The settings are folded away until asked for.
-    expect(find.text('Project Configuration & Properties'), findsNothing);
+    // The settings are an editor of their own, opened from the Overview (or by clicking the project).
+    expect(find.text('Default model format'), findsNothing);
     await tester.ensureVisible(find.byKey(const ValueKey('project-settings')));
     await tester.pump();
     await tester.tap(find.byKey(const ValueKey('project-settings')));
     await tester.pumpAndSettle();
-    expect(find.text('Default Import Mode'), findsOneWidget);
+    expect(find.text('Default model format'), findsOneWidget);
+    await tester.tap(find.byKey(const ValueKey('project-section-python')));
+    await tester.pumpAndSettle();
+    expect(find.text('Python version'), findsOneWidget);
     expect(find.text('Auto-saved'), findsNothing);
     expect(find.text('Save config'), findsNothing);
     expect(find.text('Revert'), findsNothing);
@@ -95,8 +102,11 @@ void main() {
     expect(find.text('Worker stopped'), findsNothing);
     // The status bar no longer carries a worker chip; status is in Settings.
     expect(find.widgetWithText(StatusChip, 'worker stopped'), findsNothing);
-    expect(find.byTooltip('Close tab'), findsOneWidget);
+    // Two tabs: the Overview, and the project editor opened above.
+    expect(find.byTooltip('Close tab'), findsNWidgets(2));
 
+    await tester.tap(find.byTooltip('Close tab').last);
+    await tester.pumpAndSettle();
     await tester.tap(find.byTooltip('Close tab'));
     await tester.pumpAndSettle();
     expect(find.byTooltip('Close tab'), findsNothing);
@@ -123,7 +133,8 @@ void main() {
     expect(find.text('Project'), findsWidgets);
     expect(find.text('Current'), findsOneWidget);
     expect(find.text('Runtime'), findsOneWidget);
-    expect(find.text('No warnings'), findsOneWidget);
+    // Opening the project started the runtime, which cannot start without a host here: that is the one warning.
+    expect(find.textContaining('host library'), findsWidgets);
     expect(find.text('IDENTITY'), findsNothing);
     await tester.tap(find.byTooltip('Close warnings pane'));
     await tester.pumpAndSettle();
@@ -171,12 +182,12 @@ void main() {
     await tester.pump();
     await tester.tap(find.byKey(const ValueKey('project-settings')));
     await tester.pumpAndSettle();
-    await tester.ensureVisible(find.text('Delete project'));
+    await tester.ensureVisible(find.byKey(const ValueKey('delete-project')));
     await tester.pump();
-    await tester.tap(find.text('Delete project'));
+    await tester.tap(find.byKey(const ValueKey('delete-project')));
     await tester.pumpAndSettle();
     expect(projects.projects, hasLength(1));
-    await tester.tap(find.text('Delete'));
+    await tester.tap(find.byKey(const ValueKey('confirm-delete-project')));
     await tester.pumpAndSettle();
     expect(projects.projects, isEmpty);
   });
@@ -227,51 +238,251 @@ void main() {
     expect(tester.takeException(), isNull);
     await tester.tap(find.byTooltip('Hide Explorer'));
     await tester.pumpAndSettle();
-    expect(find.byTooltip('Switch explorer view'), findsNothing);
-    expect(find.text('models'), findsNothing);
+    expect(find.text('models/'), findsNothing);
   });
 
-  testWidgets('side pane switches between Project view and Files view', (
-    tester,
-  ) async {
-    final temp = Directory.systemTemp.createTempSync('ml360_explorer_');
-    addTearDown(() => temp.deleteSync(recursive: true));
+  testWidgets(
+    'the side pane shows the project\'s folders as tiles, not raw files',
+    (tester) async {
+      final temp = Directory.systemTemp.createTempSync('ml360_explorer_');
+      addTearDown(() => temp.deleteSync(recursive: true));
 
-    await pumpApp(tester);
-    await projects.create('Demo', temp.path);
-    final root = projects.projects.single.rootPath;
-    Directory('$root/.mlstudio').createSync(recursive: true);
-    Directory('$root/artifacts').createSync(recursive: true);
-    File('$root/.mlstudio/config.json').writeAsStringSync('{}');
-    File('$root/.mlstudio/project.json').writeAsStringSync('{}');
-    await tester.pumpAndSettle();
+      await pumpApp(tester);
+      await projects.create('Demo', temp.path);
+      final root = projects.projects.single.rootPath;
+      // What a project holds: its own settings and Python environment (hidden), the app's folders, and the person's own.
+      Directory(root).createSync(recursive: true);
+      for (final name in [
+        'projectspec.json',
+        'pyproject.toml',
+        'uv.lock',
+        'uv.toml',
+        '.gitignore',
+      ]) {
+        File('$root/$name').writeAsStringSync('x');
+      }
+      Directory('$root/.venv/bin').createSync(recursive: true);
+      Directory('$root/artifacts/models').createSync(recursive: true);
+      Directory('$root/notebooks').createSync(recursive: true);
+      File('$root/notebooks/Study.ipynb').writeAsStringSync('{}');
+      Directory('$root/data').createSync(recursive: true);
+      File('$root/data/a.csv').writeAsStringSync('x\n');
+      File('$root/data/b.csv').writeAsStringSync('x\n');
+      await tester.pumpAndSettle();
 
-    // Default Project view shows virtual Overview + models, not raw disk entries.
-    expect(find.text('models'), findsOneWidget);
-    expect(find.text('.mlstudio'), findsNothing);
+      // The real folders, in the app's own words; the Python environment is one tile.
+      expect(find.text('artifacts/'), findsOneWidget);
+      expect(find.text('models/'), findsOneWidget);
+      expect(find.text('weights/'), findsOneWidget);
+      // Settings and environment files are not shown (a notebook is a tile named for what it is: see the context menu test).
+      for (final hidden in [
+        'projectspec.json',
+        'pyproject.toml',
+        'uv.lock',
+        'uv.toml',
+        '.venv',
+        '.venv/',
+        '.gitignore',
+      ]) {
+        expect(find.text(hidden), findsNothing, reason: hidden);
+      }
+      expect(find.text('Study.ipynb'), findsNothing);
 
-    // Open view switcher menu and pick Files.
-    await tester.tap(find.byTooltip('Switch explorer view'));
-    await tester.pumpAndSettle();
-    await tester.tap(find.text('Files'));
-    await tester.pumpAndSettle();
+      // The person's own folder is listed as it is, and opens as a folder.
+      expect(find.text('data/'), findsOneWidget);
+      expect(find.text('a.csv'), findsNothing);
+      await tester.tap(find.text('data/'));
+      await tester.pumpAndSettle();
+      expect(find.text('a.csv'), findsOneWidget);
+      expect(find.text('b.csv'), findsOneWidget);
+      // There is only one view now.
+      expect(find.byTooltip('Switch explorer view'), findsNothing);
+    },
+  );
 
-    expect(find.text('.mlstudio'), findsOneWidget);
-    expect(find.text('artifacts'), findsOneWidget);
+  testWidgets(
+    'the left pane has a navigator for the project, a search, its issues and its runs',
+    (tester) async {
+      await pumpApp(tester);
+      await projects.create('Demo', '/work/demo');
+      await tester.pumpAndSettle();
+      expect(find.text('models/'), findsOneWidget);
 
-    await tester.tap(find.text('.mlstudio'));
-    await tester.pumpAndSettle();
-    expect(find.text('config.json'), findsOneWidget);
-    expect(find.text('project.json'), findsOneWidget);
+      await tester.tap(find.byKey(const ValueKey('navigator-find')));
+      await tester.pumpAndSettle();
+      expect(find.byKey(const ValueKey('find-field')), findsOneWidget);
+      expect(find.text('models/'), findsNothing);
 
-    // Switch back to Project view.
-    await tester.tap(find.byTooltip('Switch explorer view'));
-    await tester.pumpAndSettle();
-    await tester.tap(find.text('Project').last);
-    await tester.pumpAndSettle();
-    expect(find.text('models'), findsOneWidget);
-    expect(find.text('config.json'), findsNothing);
-  });
+      await tester.tap(find.byKey(const ValueKey('navigator-runs')));
+      await tester.pumpAndSettle();
+      expect(find.textContaining('Nothing has been run'), findsOneWidget);
+
+      await tester.tap(find.byKey(const ValueKey('navigator-issues')));
+      await tester.pumpAndSettle();
+      expect(find.byKey(const ValueKey('find-field')), findsNothing);
+      expect(find.textContaining('Nothing has been run'), findsNothing);
+
+      await tester.tap(find.byKey(const ValueKey('navigator-project')));
+      await tester.pumpAndSettle();
+      expect(find.text('models/'), findsOneWidget);
+    },
+  );
+
+  testWidgets(
+    'clicking the project opens its editor, and the arrow only folds the tree',
+    (tester) async {
+      await pumpApp(tester);
+      await projects.create('Demo', '/work/demo');
+      await tester.pumpAndSettle();
+      expect(find.text('Default model format'), findsNothing);
+
+      // The arrow folds the tree and opens nothing.
+      final arrow = find.descendant(
+        of: find.ancestor(
+          of: find.text('Demo/'),
+          matching: find.byType(HoverBuilder),
+        ),
+        matching: find.byIcon(Icons.keyboard_arrow_down_rounded),
+      );
+      await tester.tap(arrow.first);
+      await tester.pumpAndSettle();
+      expect(find.text('artifacts/'), findsNothing);
+      expect(find.text('Default model format'), findsNothing);
+
+      // The project's own row opens its editor.
+      await tester.tap(find.text('Demo/'));
+      await tester.pumpAndSettle();
+      expect(find.text('Default model format'), findsOneWidget);
+    },
+  );
+
+  testWidgets(
+    'the jump bar names where an editor is, and goes back and forward through the editors',
+    (tester) async {
+      await pumpApp(tester);
+      await projects.create('Demo', '/work/demo');
+      await tester.pumpAndSettle();
+      expect(find.byKey(const ValueKey('jump-bar')), findsOneWidget);
+      // On the Overview: the project, then the Overview.
+      expect(
+        find.descendant(
+          of: find.byKey(const ValueKey('jump-bar')),
+          matching: find.text('Overview'),
+        ),
+        findsOneWidget,
+      );
+
+      await tester.tap(find.text('Demo/'));
+      await tester.pumpAndSettle();
+      expect(find.text('Default model format'), findsOneWidget);
+      expect(
+        find.descendant(
+          of: find.byKey(const ValueKey('jump-bar')),
+          matching: find.text('Settings'),
+        ),
+        findsOneWidget,
+      );
+
+      await tester.tap(find.byKey(const ValueKey('jump-back')));
+      await tester.pumpAndSettle();
+      expect(find.text('Default model format'), findsNothing);
+      await tester.tap(find.byKey(const ValueKey('jump-forward')));
+      await tester.pumpAndSettle();
+      expect(find.text('Default model format'), findsOneWidget);
+
+      // A step of the path lists its siblings: the project's editors.
+      await tester.tap(find.byKey(const ValueKey('jump-segment-0')));
+      await tester.pumpAndSettle();
+      expect(find.text('Project settings  ✓'), findsOneWidget);
+      await tester.tap(find.text('Overview').last);
+      await tester.pumpAndSettle();
+      expect(find.text('Default model format'), findsNothing);
+    },
+  );
+
+  testWidgets(
+    'the right pane has Details, Help for the open editor, and the History of what was run on it',
+    (tester) async {
+      await pumpApp(tester);
+      await projects.create('Demo', '/work/demo');
+      await tester.pumpAndSettle();
+      expect(find.text('IDENTITY'), findsOneWidget, reason: 'Details is first');
+
+      await tester.tap(find.byKey(const ValueKey('inspector-help')));
+      await tester.pumpAndSettle();
+      expect(find.byKey(const ValueKey('help-inspector')), findsOneWidget);
+      expect(find.textContaining('The project at a glance'), findsOneWidget);
+      expect(find.text('IDENTITY'), findsNothing);
+
+      // Help follows the open editor.
+      await tester.tap(find.text('Demo/'));
+      await tester.pumpAndSettle();
+      expect(
+        find.textContaining('Everything the project remembers about itself'),
+        findsOneWidget,
+      );
+
+      await tester.tap(find.byKey(const ValueKey('inspector-history')));
+      await tester.pumpAndSettle();
+      expect(find.textContaining('Nothing has been run'), findsOneWidget);
+
+      await tester.tap(find.byKey(const ValueKey('inspector-details')));
+      await tester.pumpAndSettle();
+      expect(find.byKey(const ValueKey('help-inspector')), findsNothing);
+    },
+  );
+
+  testWidgets(
+    'the Details inspector says what the open workflow and preset are',
+    (tester) async {
+      tester.view.physicalSize = const Size(1280, 900);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.reset);
+      final log = quietLog();
+      worker = WorkerManager(null);
+      projects = ProjectsController(MemoryProjects(), log);
+      await projects.load();
+      final workflows = WorkflowsController(_OneWorkflow());
+      final presets = PresetsController(_OnePreset());
+      addTearDown(workflows.dispose);
+      await tester.pumpWidget(
+        MlStudioApp(
+          projects: projects,
+          tasks: TasksController(MemoryTasks(), worker, log),
+          log: log,
+          pickDirectory: () async => '/work/demo',
+          models: ModelsController(MemoryArtifacts(), worker, log),
+          pickModelFile: () async => null,
+          windowController: const DesktopWindowController(nativeChrome: false),
+          workflows: workflows,
+          presets: presets,
+        ),
+      );
+      await projects.create('Demo', '/work/demo');
+      await tester.pumpAndSettle();
+
+      await tester.tap(find.text('nightly'));
+      await tester.pumpAndSettle();
+      expect(find.text('WORKFLOW'), findsOneWidget);
+      expect(find.text('2 steps · 1 training · 1 evaluation'), findsOneWidget);
+      expect(
+        find.text('IDENTITY'),
+        findsNothing,
+        reason: 'not the project’s facts',
+      );
+
+      await tester.tap(find.text('train · quick'));
+      await tester.pumpAndSettle();
+      expect(find.text('PRESET'), findsOneWidget);
+      expect(find.text('SETTINGS'), findsOneWidget);
+      expect(find.text('WORKFLOW'), findsNothing);
+
+      // Anything else is the project again.
+      await tester.tap(find.text('Overview').first);
+      await tester.pumpAndSettle();
+      expect(find.text('IDENTITY'), findsOneWidget);
+    },
+  );
 
   testWidgets('panel splitter shows centered drag indicator on hover', (
     tester,
@@ -304,4 +515,46 @@ void main() {
     await tester.pumpAndSettle();
     expect(tester.widget<AnimatedOpacity>(indicator).opacity, 0);
   });
+}
+
+class _OneWorkflow implements WorkflowsBackend {
+  @override
+  Future<WorkflowListing> list(String projectId) async => WorkflowListing([
+    WorkflowDef(
+      name: 'nightly',
+      steps: [
+        WorkflowStep(id: 'fit', kind: 'train'),
+        WorkflowStep(id: 'score', kind: 'evaluate', needs: ['fit']),
+      ],
+    ),
+  ], const []);
+  @override
+  Future<void> save(String projectId, WorkflowDef workflow) async {}
+  @override
+  Future<void> delete(String projectId, String name) async {}
+  @override
+  Future<WorkflowRunInfo> start(String projectId, String name) =>
+      throw UnimplementedError();
+  @override
+  Future<void> cancel(String workflowRunId) async {}
+  @override
+  Future<List<WorkflowRunInfo>> runs(String projectId) async => const [];
+  @override
+  Stream<String> changes() => const Stream.empty();
+}
+
+class _OnePreset implements PresetsBackend {
+  @override
+  Future<({List<Preset> presets, List<String> problems})> list(
+    String projectId,
+  ) async => (
+    presets: [
+      Preset(kind: 'train', name: 'quick', config: {'epochs': 2}),
+    ],
+    problems: const <String>[],
+  );
+  @override
+  Future<void> save(String projectId, Preset preset) async {}
+  @override
+  Future<void> delete(String projectId, String kind, String name) async {}
 }

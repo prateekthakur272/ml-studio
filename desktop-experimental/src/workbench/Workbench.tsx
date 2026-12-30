@@ -127,6 +127,13 @@ export function Workbench({ projectId }: { projectId: string }) {
       tensor: (path: string, name: string) => ipc.modelTensor(projectId, path, name),
       start: (kind: "convert" | "load", source: string, shape: number[] | null) =>
         ipc.runStart({ projectId, kind, name: `${kind === "convert" ? "Convert" : "Load"} ${source.split("/").pop() ?? source}`.slice(0, 120), config: { source, consent: true, ...(shape ? { input_shape: shape } : {}) } }),
+      makeRunnable: (source: string, o: { architecture: string | null; classNames: string[] | null; imageSize: number }) =>
+        ipc.runStart({
+          projectId,
+          kind: "weights",
+          name: `Make runnable ${source.split("/").pop() ?? source}`.slice(0, 120),
+          config: { source, image_size: o.imageSize, ...(o.architecture ? { architecture: o.architecture } : {}), ...(o.classNames ? { class_names: o.classNames } : {}) },
+        }),
     }),
     [projectId],
   );
@@ -139,6 +146,11 @@ export function Workbench({ projectId }: { projectId: string }) {
       mounts: () => ipc.datasetMounts(projectId),
       mount: (path: string, name?: string) => ipc.datasetMount(projectId, path, name),
       unmount: (name: string) => ipc.datasetUnmount(projectId, name),
+      folders: {
+        list: () => ipc.directoryMounts(projectId),
+        mount: (path: string, name?: string) => ipc.directoryMount(projectId, path, name),
+        unmount: (name: string) => ipc.directoryUnmount(projectId, name),
+      },
     }),
     [projectId],
   );
@@ -307,7 +319,7 @@ export function Workbench({ projectId }: { projectId: string }) {
               <Panel id="editor" minSize={20}>
                 <div className="flex h-full flex-col">
                   <ManifestNotice read={readManifest} refreshKey={editor.changedAt} onApprove={(fp) => ipc.manifestTrust(projectId, fp)}
-                                  onOpen={(line, column) => { setCenter("editor"); void editor.openAt("mlstudio.yaml", line ?? 1, column ?? 1); }} />
+                                  onOpen={(line, column) => { setCenter("editor"); void editor.openAt("projectspec.json", line ?? 1, column ?? 1); }} />
                   <div className="flex gap-1 border-b px-2 py-1" style={{ borderColor: "var(--line)", background: "var(--panel)" }}>
                     <button className="btn" aria-pressed={center === "editor"} onClick={() => setCenter("editor")}>Editor</button>
                     <button className="btn" aria-pressed={center === "data"} onClick={() => setCenter("data")}>Data</button>

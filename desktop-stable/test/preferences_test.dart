@@ -62,6 +62,32 @@ void main() {
     },
   );
 
+  test('the tabs a project had open are kept by its folder, in the app\'s own state', () {
+    final prefs = Preferences(PreferencesStore(dir, log));
+    prefs.updateState(
+      (s) => s.copyWith(
+        tabs: {
+          '/work/pets': const SavedTabs(
+            open: ['model:a', 'model:b'],
+            active: 'model:b',
+          ),
+        },
+      ),
+    );
+    prefs.flush();
+    final saved = Preferences(PreferencesStore(dir, log)).state.tabs;
+    expect(saved['/work/pets']!.open, ['model:a', 'model:b']);
+    expect(saved['/work/pets']!.active, 'model:b');
+    // What cannot be read is dropped, not guessed: a tab that is not in the list is no active tab.
+    File(p.join(dir.path, 'state.json')).writeAsStringSync(
+      '{"tabs": {"/a": {"open": ["model:x", 3, ""], "active": "model:zzz"}, "/b": 5, "/c": {"open": "no"}}}',
+    );
+    final read = Preferences(PreferencesStore(dir, log)).state.tabs;
+    expect(read.keys, ['/a']);
+    expect(read['/a']!.open, ['model:x']);
+    expect(read['/a']!.active, isNull);
+  });
+
   test('an unchanged value is not written again', () {
     final prefs = Preferences(PreferencesStore(dir, log));
     prefs.updateState(

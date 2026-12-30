@@ -1,6 +1,6 @@
 //! Datasets are not part of a project: they stay where they are and are **mounted by path**, read-only, never copied.
 //! A mount gives a dataset a name in this project (the name a workflow or a run uses). The project file can declare
-//! the names (`datasets:` in `mlstudio.yaml`); each computer mounts them where it keeps the data, and what is mounted
+//! the names (`datasets:` in `projectspec.json`); each computer mounts them where it keeps the data, and what is mounted
 //! here wins over the path the file gives (which is the author's, and may not exist here).
 
 use std::collections::BTreeMap;
@@ -40,25 +40,90 @@ pub struct MountInfo {
     pub declared_path: Option<String>,
 }
 
-/// The names the project's manifest declares, as full paths (the file is read without needing approval: a name is only a
-/// name until it is used, and using it needs approval of anything outside the project).
-fn declared(root: &Path) -> BTreeMap<String, PathBuf> {
-    crate::manifest::load(root)
-        .ok()
-        .flatten()
-        .map(|m| m.declared_datasets(root))
+/// The two kinds of mount: datasets (`mounts: datasets:`) and folders of sample data (`mounts: dir:`), both in `projectspec.json`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Kind {
+    Datasets,
+    Directories,
+}
+
+impl Kind {
+    fn store(self, core: &Core) -> &studio_core::DatasetMounts {
+        match self {
+            Kind::Datasets => &core.datasets,
+            Kind::Directories => &core.directories,
+        }
+    }
+
+    fn entries(self, mounts: &projectfile::mounts::Mounts) -> &BTreeMap<String, String> {
+        match self {
+            Kind::Datasets => &mounts.datasets,
+            Kind::Directories => &mounts.directories,
+        }
+    }
+
+    fn entries_mut(
+        self,
+        mounts: &mut projectfile::mounts::Mounts,
+    ) -> &mut BTreeMap<String, String> {
+        match self {
+            Kind::Datasets => &mut mounts.datasets,
+            Kind::Directories => &mut mounts.directories,
+        }
+    }
+
+    fn write(self, root: &Path, mounts: &projectfile::mounts::Mounts) -> std::io::Result<()> {
+        match self {
+            Kind::Datasets => projectfile::mounts::write_datasets(root, &mounts.datasets),
+            Kind::Directories => projectfile::mounts::write_directories(root, &mounts.directories),
+        }
+    }
+
+    fn word(self) -> &'static str {
+        match self {
+            Kind::Datasets => "dataset",
+            Kind::Directories => "folder",
+        }
+    }
+
+    fn base_name(self) -> &'static str {
+        match self {
+            Kind::Datasets => "dataset",
+            Kind::Directories => "samples",
+        }
+    }
+}
+
+/// The names the project's mounts files declare, as full paths (the files are read without needing approval: a name is
+/// only a name until it is used, and using it needs approval of anything outside the project).
+fn declared(root: &Path, kind: Kind) -> BTreeMap<String, PathBuf> {
+    projectfile::mounts::load(root)
+        .map(|m| match kind {
+            Kind::Datasets => m.dataset_paths(root),
+            Kind::Directories => m.directory_paths(root),
+        })
         .unwrap_or_default()
 }
 
-/// Every dataset this project can name, for the screen: mounted here, and declared only.
+/// Every mount of a kind this project can name, for the screen: mounted here, and declared only.
+#[cfg(test)]
 pub(crate) async fn list_mounts(
     core: &Core,
     project_id: &str,
     root: &Path,
 ) -> Reply<Vec<MountInfo>> {
-    let declared = declared(root);
+    list_kind(core, project_id, root, Kind::Datasets).await
+}
+
+async fn list_kind(
+    core: &Core,
+    project_id: &str,
+    root: &Path,
+    kind: Kind,
+) -> Reply<Vec<MountInfo>> {
+    let declared = declared(root, kind);
     let mut out: Vec<MountInfo> = vec![];
-    for m in core.datasets.list(project_id).await? {
+    for m in kind.store(core).list(project_id).await? {
         let declared_path = declared
             .get(&m.name)
             .map(|p| p.display().to_string())
@@ -86,26 +151,102 @@ pub(crate) async fn list_mounts(
     Ok(out)
 }
 
-/// The datasets a service of this project may read and a run may name: what the (approved) project file declares,
-/// overridden by what is mounted here. Refuses, like everything that uses the file, when it asks for something that is
-/// not approved yet.
+/// The datasets a service of this project may read and a run may name: what the (approved) mounts file declares,
+/// overridden by what is mounted here. Refuses, like everything that uses the project's files, when they ask for
+/// something that is not approved yet.
 pub(crate) async fn effective(
     core: &Core,
     project_id: &str,
     root: &Path,
 ) -> Reply<BTreeMap<String, PathBuf>> {
-    let mut found: BTreeMap<String, PathBuf> = BTreeMap::new();
-    if let Some(manifest) = crate::manifest::gate(core, project_id, root).await? {
-        found.extend(manifest.declared_datasets(root));
-    }
-    for m in core.datasets.list(project_id).await? {
+    effective_kind(core, project_id, root, Kind::Datasets).await
+}
+
+/// The same for the folders of sample data (what notebooks reach by name, and may read).
+pub(crate) async fn effective_directories(
+    core: &Core,
+    project_id: &str,
+    root: &Path,
+) -> Reply<BTreeMap<String, PathBuf>> {
+    effective_kind(core, project_id, root, Kind::Directories).await
+}
+
+async fn effective_kind(
+    core: &Core,
+    project_id: &str,
+    root: &Path,
+    kind: Kind,
+) -> Reply<BTreeMap<String, PathBuf>> {
+    crate::manifest::gate(core, project_id, root).await?;
+    let mut found = declared(root, kind);
+    for m in kind.store(core).list(project_id).await? {
         found.insert(m.name, PathBuf::from(m.path));
     }
     Ok(found)
 }
 
+/// Writes a mount the person made into the project's file (`mounts:` in `projectspec.json`), unless the file already names it (the
+/// file's own entry stays, and what is mounted here overrides it). What the person approved before stays approved: the
+/// new fingerprint is trusted when the old one was.
+async fn declare(
+    core: &Core,
+    project_id: &str,
+    root: &Path,
+    kind: Kind,
+    name: &str,
+    path: &str,
+) -> Reply<()> {
+    let mut mounts = projectfile::mounts::load(root)
+        .map_err(|e| AppError::new(ErrorCode::InvalidRequest, e.to_string()))?;
+    if kind.entries(&mounts).contains_key(name) {
+        return Ok(());
+    }
+    let was_approved = !matches!(
+        crate::manifest::gate(core, project_id, root).await,
+        Err(ref e) if e.code == ErrorCode::Untrusted
+    );
+    kind.entries_mut(&mut mounts)
+        .insert(name.to_string(), path.to_string());
+    kind.write(root, &mounts).map_err(|e| {
+        AppError::new(ErrorCode::Io, "The mounts file could not be written.").with_details(e)
+    })?;
+    if was_approved {
+        crate::manifest::keep_approved(core, project_id, root).await?;
+    }
+    Ok(())
+}
+
+/// Takes a mount out of the project's file when the file holds exactly what was mounted.
+async fn undeclare(
+    core: &Core,
+    project_id: &str,
+    root: &Path,
+    kind: Kind,
+    name: &str,
+    path: &str,
+) -> Reply<()> {
+    let Ok(mut mounts) = projectfile::mounts::load(root) else {
+        return Ok(());
+    };
+    if kind.entries(&mounts).get(name).map(String::as_str) != Some(path) {
+        return Ok(());
+    }
+    let was_approved = !matches!(
+        crate::manifest::gate(core, project_id, root).await,
+        Err(ref e) if e.code == ErrorCode::Untrusted
+    );
+    kind.entries_mut(&mut mounts).remove(name);
+    kind.write(root, &mounts).map_err(|e| {
+        AppError::new(ErrorCode::Io, "The mounts file could not be written.").with_details(e)
+    })?;
+    if was_approved {
+        crate::manifest::keep_approved(core, project_id, root).await?;
+    }
+    Ok(())
+}
+
 /// A name for a folder that is a valid mount name: letters, digits, `-` and `_`, not already taken.
-pub(crate) fn suggest_name(path: &Path, taken: &[String]) -> String {
+pub(crate) fn suggest_name(path: &Path, taken: &[String], fallback: &str) -> String {
     let stem = path
         .file_stem()
         .or_else(|| path.file_name())
@@ -123,7 +264,7 @@ pub(crate) fn suggest_name(path: &Path, taken: &[String]) -> String {
         .collect();
     base = base.trim_matches('-').chars().take(36).collect();
     if base.is_empty() {
-        base = "dataset".into();
+        base = fallback.into();
     }
     if !taken.contains(&base) {
         return base;
@@ -135,11 +276,22 @@ pub(crate) fn suggest_name(path: &Path, taken: &[String]) -> String {
 }
 
 /// Mounts `path` as `name` (a name is chosen from the folder when none is given). A name already mounted is moved.
+#[cfg(test)]
 pub(crate) async fn mount_with(
     core: &Core,
     project_id: &str,
     path: &str,
     name: Option<&str>,
+) -> Reply<MountInfo> {
+    mount_kind(core, project_id, path, name, Kind::Datasets).await
+}
+
+async fn mount_kind(
+    core: &Core,
+    project_id: &str,
+    path: &str,
+    name: Option<&str>,
+    kind: Kind,
 ) -> Reply<MountInfo> {
     let given = Path::new(path);
     let found = canonical(given);
@@ -149,29 +301,30 @@ pub(crate) async fn mount_with(
         ));
     }
     if too_broad(&found) {
-        return Err(AppError::invalid("That is too broad: it would let the project read the whole disk or your whole home folder. Mount the dataset's own folder."));
+        return Err(AppError::invalid(format!("That is too broad: it would let the project read the whole disk or your whole home folder. Mount the {}'s own folder.", kind.word())));
     }
     let project = core.projects.get(project_id).await?;
-    let taken: Vec<String> = list_mounts(core, project_id, Path::new(&project.root_path))
+    let root = Path::new(&project.root_path);
+    let taken: Vec<String> = list_kind(core, project_id, root, kind)
         .await?
         .into_iter()
         .map(|m| m.name)
         .collect();
     let name = match name {
         Some(n) => n.to_string(),
-        None => suggest_name(&found, &taken),
+        None => suggest_name(&found, &taken, kind.base_name()),
     };
-    core.datasets
-        .mount(project_id, &name, &found.display().to_string())
-        .await?;
-    list_mounts(core, project_id, Path::new(&project.root_path))
+    let text = found.display().to_string();
+    kind.store(core).mount(project_id, &name, &text).await?;
+    declare(core, project_id, root, kind, &name, &text).await?;
+    list_kind(core, project_id, root, kind)
         .await?
         .into_iter()
         .find(|m| m.name == name)
         .ok_or_else(|| {
             AppError::new(
                 ErrorCode::Internal,
-                "The dataset was mounted but is not listed.",
+                format!("The {} was mounted but is not listed.", kind.word()),
             )
         })
 }
@@ -207,10 +360,17 @@ pub(crate) async fn require_mounted(core: &Core, project_id: &str, paths: &[Stri
 pub async fn dataset_mounts(app: &App, project_id: String) -> Reply<Vec<MountInfo>> {
     let state = app.state();
     let project = state.core.projects.get(&project_id).await?;
-    list_mounts(&state.core, &project_id, Path::new(&project.root_path)).await
+    list_kind(
+        &state.core,
+        &project_id,
+        Path::new(&project.root_path),
+        Kind::Datasets,
+    )
+    .await
 }
 
-/// Mounts a dataset by its path (read-only; nothing is copied). Services restart under the new permissions when next used.
+/// Mounts a dataset by its path (read-only; nothing is copied) and writes it under `mounts: datasets:` in `projectspec.json`. Services restart
+/// under the new permissions when next used.
 pub async fn dataset_mount(
     app: &App,
     project_id: String,
@@ -218,14 +378,77 @@ pub async fn dataset_mount(
     name: Option<String>,
 ) -> Reply<MountInfo> {
     let state = app.state();
-    mount_with(&state.core, &project_id, &path, name.as_deref()).await
+    mount_kind(
+        &state.core,
+        &project_id,
+        &path,
+        name.as_deref(),
+        Kind::Datasets,
+    )
+    .await
 }
 
 /// Takes a dataset out of the project and stops its services so none keeps the access.
 pub async fn dataset_unmount(app: &App, project_id: String, name: String) -> Reply<()> {
+    unmount_kind(app, &project_id, &name, Kind::Datasets).await
+}
+
+/// The folders of sample data (`mounts: dir:`), for testing; notebooks reach them by name.
+pub async fn directory_mounts(app: &App, project_id: String) -> Reply<Vec<MountInfo>> {
     let state = app.state();
-    state.core.datasets.unmount(&project_id, &name).await?;
-    state.workers.stop_project(&project_id).await;
+    let project = state.core.projects.get(&project_id).await?;
+    list_kind(
+        &state.core,
+        &project_id,
+        Path::new(&project.root_path),
+        Kind::Directories,
+    )
+    .await
+}
+
+pub async fn directory_mount(
+    app: &App,
+    project_id: String,
+    path: String,
+    name: Option<String>,
+) -> Reply<MountInfo> {
+    let state = app.state();
+    mount_kind(
+        &state.core,
+        &project_id,
+        &path,
+        name.as_deref(),
+        Kind::Directories,
+    )
+    .await
+}
+
+pub async fn directory_unmount(app: &App, project_id: String, name: String) -> Reply<()> {
+    unmount_kind(app, &project_id, &name, Kind::Directories).await
+}
+
+async fn unmount_kind(app: &App, project_id: &str, name: &str, kind: Kind) -> Reply<()> {
+    let state = app.state();
+    let project = state.core.projects.get(project_id).await?;
+    let mounted = kind
+        .store(&state.core)
+        .list(project_id)
+        .await?
+        .into_iter()
+        .find(|m| m.name == name);
+    kind.store(&state.core).unmount(project_id, name).await?;
+    if let Some(m) = mounted {
+        undeclare(
+            &state.core,
+            project_id,
+            Path::new(&project.root_path),
+            kind,
+            name,
+            &m.path,
+        )
+        .await?;
+    }
+    state.workers.stop_project(project_id).await;
     Ok(())
 }
 
@@ -247,28 +470,30 @@ mod tests {
     #[test]
     fn a_folder_becomes_a_valid_free_name() {
         assert_eq!(
-            suggest_name(Path::new("/data/My Faces (v2)"), &[]),
+            suggest_name(Path::new("/data/My Faces (v2)"), &[], "dataset"),
             "My-Faces--v2"
         );
         assert_eq!(
-            suggest_name(Path::new("/data/faces"), &["faces".into()]),
+            suggest_name(Path::new("/data/faces"), &["faces".into()], "dataset"),
             "faces-2"
         );
         assert_eq!(
             suggest_name(
                 Path::new("/data/faces"),
-                &["faces".into(), "faces-2".into()]
+                &["faces".into(), "faces-2".into()],
+                "dataset"
             ),
             "faces-3"
         );
         assert_eq!(
-            suggest_name(Path::new("/data/annotations.json"), &[]),
+            suggest_name(Path::new("/data/annotations.json"), &[], "dataset"),
             "annotations"
         );
-        assert_eq!(suggest_name(Path::new("/---"), &[]), "dataset");
+        assert_eq!(suggest_name(Path::new("/---"), &[], "dataset"), "dataset");
         assert!(studio_core::dataset_mounts::valid_name(&suggest_name(
             Path::new("/d/ünï cödé"),
-            &[]
+            &[],
+            "dataset"
         )));
     }
 
@@ -335,8 +560,8 @@ mod tests {
         let (core, pid, root, _dir) = setup().await;
         let mine = tempfile::tempdir().unwrap();
         std::fs::write(
-            root.join("mlstudio.yaml"),
-            "version: 1\nname: x\ndatasets:\n  faces: /authors/machine/faces\n  cars: data/cars\n",
+            root.join("projectspec.json"),
+            "{\"version\": 1, \"name\": \"p\", \"mounts\": {\"datasets\": [{\"name\": \"faces\", \"path\": \"/authors/machine/faces\"}, {\"name\": \"cars\", \"path\": \"data/cars\"}]}}",
         )
         .unwrap();
         // The file asks for a place outside the project: it is not usable until approved.
@@ -359,11 +584,7 @@ mod tests {
             ],
             "listing needs no approval"
         );
-        let fp = crate::manifest::load(&root)
-            .unwrap()
-            .unwrap()
-            .grants()
-            .fingerprint();
+        let fp = crate::manifest::grants_at(&root).unwrap().1.fingerprint();
         crate::manifest::approve(&core, &pid, &root, &fp)
             .await
             .unwrap();
@@ -427,5 +648,160 @@ mod tests {
         );
         assert!(e.message.contains("not mounted"));
         assert!(require_mounted(&core, &pid, &[]).await.is_ok());
+    }
+
+    #[tokio::test]
+    async fn mounting_writes_the_projects_mounts_file_and_what_was_approved_stays_approved() {
+        let (core, pid, root, _dir) = setup().await;
+        let data = tempfile::tempdir().unwrap();
+        let coco = data.path().join("coco");
+        std::fs::create_dir_all(&coco).unwrap();
+        let text = canonical(&coco).display().to_string();
+        let made = mount_kind(
+            &core,
+            &pid,
+            &coco.display().to_string(),
+            Some("coco"),
+            Kind::Datasets,
+        )
+        .await
+        .unwrap();
+        assert_eq!(made.name, "coco");
+        // It is in the project's file, where it can be read, shared and edited, and the person's own mount needs no second approval.
+        let file = projectfile::mounts::load(&root).unwrap();
+        assert_eq!(file.datasets["coco"], text);
+        assert_eq!(
+            effective(&core, &pid, &root).await.unwrap()["coco"],
+            Path::new(&text)
+        );
+        // A name the file already has keeps the file's path; what is mounted here overrides it on this computer.
+        let other = data.path().join("coco2");
+        std::fs::create_dir_all(&other).unwrap();
+        mount_kind(
+            &core,
+            &pid,
+            &other.display().to_string(),
+            Some("coco"),
+            Kind::Datasets,
+        )
+        .await
+        .unwrap();
+        assert_eq!(
+            projectfile::mounts::load(&root).unwrap().datasets["coco"],
+            text
+        );
+        assert_eq!(
+            effective(&core, &pid, &root).await.unwrap()["coco"],
+            canonical(&other)
+        );
+        // Unmounting takes the name out of the file only when the file holds what was mounted.
+        unmount_kind_for_test(&core, &pid, "coco", Kind::Datasets).await;
+        assert!(
+            projectfile::mounts::load(&root)
+                .unwrap()
+                .datasets
+                .contains_key("coco"),
+            "the file's own entry stays"
+        );
+    }
+
+    async fn unmount_kind_for_test(core: &Core, pid: &str, name: &str, kind: Kind) {
+        let project = core.projects.get(pid).await.unwrap();
+        let mounted = kind
+            .store(core)
+            .list(pid)
+            .await
+            .unwrap()
+            .into_iter()
+            .find(|m| m.name == name);
+        kind.store(core).unmount(pid, name).await.unwrap();
+        if let Some(m) = mounted {
+            undeclare(
+                core,
+                pid,
+                Path::new(&project.root_path),
+                kind,
+                name,
+                &m.path,
+            )
+            .await
+            .unwrap();
+        }
+    }
+
+    #[tokio::test]
+    async fn sample_folders_are_a_second_kind_of_mount_in_their_own_file_and_readable_by_notebooks()
+    {
+        let (core, pid, root, _dir) = setup().await;
+        let samples = tempfile::tempdir().unwrap();
+        let made = mount_kind(
+            &core,
+            &pid,
+            &samples.path().display().to_string(),
+            Some("samples"),
+            Kind::Directories,
+        )
+        .await
+        .unwrap();
+        assert_eq!(made.name, "samples");
+        let files = projectfile::mounts::load(&root).unwrap();
+        assert!(files.datasets.is_empty() && files.directories.contains_key("samples"));
+        assert!(list_kind(&core, &pid, &root, Kind::Datasets)
+            .await
+            .unwrap()
+            .is_empty());
+        assert_eq!(
+            effective_directories(&core, &pid, &root).await.unwrap()["samples"],
+            canonical(samples.path())
+        );
+        let policy = crate::access::policy_for(&core, &pid, &root, workers::Role::Notebook, None)
+            .await
+            .unwrap();
+        assert!(policy.readable.contains(&canonical(samples.path())));
+        assert!(!policy
+            .writable
+            .iter()
+            .any(|w| w.starts_with(canonical(samples.path()))));
+        // Unmounting the folder takes it out of the file too (it holds exactly what was mounted).
+        unmount_kind_for_test(&core, &pid, "samples", Kind::Directories).await;
+        assert!(projectfile::mounts::load(&root)
+            .unwrap()
+            .directories
+            .is_empty());
+    }
+
+    #[tokio::test]
+    async fn a_sample_folder_outside_the_project_in_a_file_that_came_from_elsewhere_is_not_usable_until_approved(
+    ) {
+        let (core, pid, root, _dir) = setup().await;
+        std::fs::write(
+            root.join("projectspec.json"),
+            "{\"version\": 1, \"name\": \"p\", \"mounts\": {\"dir\": [\"/authors/machine/samples\"]}}",
+        )
+        .unwrap();
+        let e = effective_directories(&core, &pid, &root).await.unwrap_err();
+        assert_eq!(e.code, ErrorCode::Untrusted);
+        assert!(
+            e.message
+                .contains("sample folders at /authors/machine/samples"),
+            "{}",
+            e.message
+        );
+        let fp = crate::manifest::grants_at(&root).unwrap().1.fingerprint();
+        crate::manifest::approve(&core, &pid, &root, &fp)
+            .await
+            .unwrap();
+        assert!(effective_directories(&core, &pid, &root)
+            .await
+            .unwrap()
+            .contains_key("samples"));
+        // A file that cannot be read is said so, with its name, not read as empty.
+        std::fs::write(
+            root.join("projectspec.json"),
+            "{\"version\": 1, \"name\": \"p\", \"mounts\": {\"dirz\": [\"/x\"]}}",
+        )
+        .unwrap();
+        let e = effective_directories(&core, &pid, &root).await.unwrap_err();
+        assert!(e.message.contains("dirz"), "{}", e.message);
     }
 }

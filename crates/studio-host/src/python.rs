@@ -29,11 +29,17 @@ impl PythonState {
     }
 }
 
+/// When `pyproject.toml` and `uv.lock` were last changed (none if missing).
+type FileTimes = (Option<std::time::SystemTime>, Option<std::time::SystemTime>);
+
 #[derive(Default)]
 pub struct PythonState {
     cache: std::sync::Arc<ProbeCache>,
     /// One change at a time per project; the token cancels it.
     jobs: Mutex<HashMap<String, CancellationToken>>,
+    /// The `pyproject.toml` and `uv.lock` times at which a project's packages were last found up to date, so a cell
+    /// run does not ask uv every time.
+    checked: Mutex<HashMap<String, FileTimes>>,
 }
 
 fn map(error: RuntimeError) -> AppError {
@@ -81,9 +87,19 @@ pub(crate) fn tool_dirs() -> Vec<PathBuf> {
     dirs
 }
 
-fn find_uv() -> PathBuf {
+/// The `uv` to use: `ML_STUDIO_UV` as given, else the one shipped with the app (`resources/uv/uv`), else one found on
+/// the machine (a development setup).
+fn find_uv(shipped: Option<&Path>) -> PathBuf {
     if let Some(chosen) = std::env::var_os("ML_STUDIO_UV").map(PathBuf::from) {
         return chosen;
+    }
+    if let Some(dir) = shipped {
+        let own = dir
+            .join("uv")
+            .join(if cfg!(windows) { "uv.exe" } else { "uv" });
+        if own.is_file() {
+            return own;
+        }
     }
     runtime_manager::find_tool("uv", &tool_dirs()).unwrap_or_else(|| PathBuf::from("uv"))
 }
@@ -98,9 +114,15 @@ fn env_of(app: &App, root: &Path) -> Reply<ProjectEnv> {
     let python_dir = app.data_dir().join("pythons");
     Ok(ProjectEnv {
         root: root.to_path_buf(),
-        uv: find_uv(),
+        uv: find_uv(app.resource_dir().as_deref()),
         python_dir,
         runtime_requirements: requirements(),
+        // What the project's file asks for; a file that cannot be read asks for nothing here (it is reported where it is used).
+        python_version: projectfile::load(root)
+            .ok()
+            .flatten()
+            .and_then(|m| m.python)
+            .and_then(|p| p.version),
     })
 }
 
@@ -313,6 +335,233 @@ pub async fn env_run(app: &App, project_id: String, change: EnvChange) -> Reply<
         let _ = handle.emit("env://finished", finished);
     });
     Ok(())
+}
+
+/// The project's own Python for code that is about to run in it (a kernel, a training, the language server). A project
+/// with no Python yet, or whose own `.venv` is gone, gets its environment made now, without being asked: the person
+/// asked to run something, and `uv` makes it in the background of that request (progress arrives as `env://progress`).
+/// A Python the person chose or the manifest pins is never replaced: if it does not work, that is the error.
+pub(crate) async fn ensure_project_python(app: &App, project_id: &str) -> Reply<PathBuf> {
+    let state = app.state();
+    let first = match crate::services::project_python(state, project_id).await {
+        Ok(python) => {
+            install_declared(app, project_id, &python).await;
+            return Ok(python);
+        }
+        Err(error) => error,
+    };
+    let root = root_of(state, project_id).await?;
+    let env = env_of(app, &root)?;
+    let may_make = match crate::manifest::effective_interpreter(state, project_id).await? {
+        None => true,
+        Some(choice) => Path::new(&choice.path) == env.python(),
+    };
+    if !may_make {
+        return Err(first);
+    }
+    let cancel = CancellationToken::new();
+    {
+        let mut jobs = state.python.jobs.lock().unwrap();
+        if jobs.contains_key(project_id) {
+            return Err(AppError::new(
+                ErrorCode::AlreadyExists,
+                "This project's Python is being made or changed. Try again when it has finished.",
+            ));
+        }
+        jobs.insert(project_id.to_string(), cancel.clone());
+    }
+    let progress = {
+        let (handle, project_id) = (app.clone(), project_id.to_string());
+        move |line: &str| {
+            let _ = handle.emit(
+                "env://progress",
+                EnvProgress {
+                    project_id: project_id.clone(),
+                    line: line.to_string(),
+                },
+            );
+        }
+    };
+    let made = env.sync(&state.supervisor, &[], &cancel, progress).await;
+    state.python.jobs.lock().unwrap().remove(project_id);
+    let finished = match &made {
+        Ok(done) => EnvFinished {
+            project_id: project_id.to_string(),
+            state: Some(done.clone()),
+            error: None,
+            cancelled: false,
+        },
+        Err(error) => EnvFinished {
+            project_id: project_id.to_string(),
+            state: None,
+            error: Some(error.to_string()),
+            cancelled: matches!(error, RuntimeError::Cancelled),
+        },
+    };
+    let _ = app.emit("env://finished", finished);
+    let done = made.map_err(map)?;
+    if !done.ready {
+        return Err(first);
+    }
+    // The project uses the Python it just got.
+    if state.core.interpreters.get(project_id).await?.is_none() {
+        state
+            .core
+            .interpreters
+            .set(
+                project_id,
+                &InterpreterChoice {
+                    path: env.python().display().to_string(),
+                    kind: "uv".into(),
+                },
+            )
+            .await?;
+    }
+    state.workers.stop_project(project_id).await;
+    crate::services::project_python(state, project_id).await
+}
+
+/// Installs the packages `needed` that the project's own environment lacks, before a run that imports them starts
+/// (the person asked to make a model; it should not end in "add torch, then try again"). `needed` is a fixed list of the
+/// app's own (`requirements`), not names from code. A Python the person chose elsewhere is never installed into: the run
+/// reports what is missing there. Progress is `env://progress`, the end `env://finished`.
+pub(crate) async fn ensure_packages(
+    app: &App,
+    project_id: &str,
+    python: &Path,
+    needed: &[String],
+) -> Reply<()> {
+    let state = app.state();
+    let root = root_of(state, project_id).await?;
+    let env = env_of(app, &root)?;
+    if needed.is_empty() || python != env.python() {
+        return Ok(());
+    }
+    let have = env.state(&state.supervisor).await.map_err(map)?;
+    let installed: std::collections::HashSet<String> = have
+        .packages
+        .iter()
+        .map(|p| runtime_manager::normalise(&p.name))
+        .collect();
+    let missing: Vec<String> = needed
+        .iter()
+        .filter(|n| !installed.contains(&runtime_manager::normalise(n)))
+        .cloned()
+        .collect();
+    if missing.is_empty() {
+        return Ok(());
+    }
+    let cancel = CancellationToken::new();
+    {
+        let mut jobs = state.python.jobs.lock().unwrap();
+        if jobs.contains_key(project_id) {
+            return Err(AppError::new(
+                ErrorCode::AlreadyExists,
+                "This project's packages are being changed. Try again when that has finished.",
+            ));
+        }
+        jobs.insert(project_id.to_string(), cancel.clone());
+    }
+    let say = {
+        let (handle, id) = (app.clone(), project_id.to_string());
+        move |line: &str| {
+            let _ = handle.emit(
+                "env://progress",
+                EnvProgress {
+                    project_id: id.clone(),
+                    line: line.to_string(),
+                },
+            );
+        }
+    };
+    say(&format!("Installing {}…", missing.join(", ")));
+    let made = env.add(&state.supervisor, &missing, &cancel, &say).await;
+    state.python.jobs.lock().unwrap().remove(project_id);
+    let _ = app.emit(
+        "env://finished",
+        EnvFinished {
+            project_id: project_id.to_string(),
+            state: made.as_ref().ok().cloned(),
+            error: made.as_ref().err().map(|e| e.to_string()),
+            cancelled: matches!(made, Err(RuntimeError::Cancelled)),
+        },
+    );
+    made.map_err(map)?;
+    state.workers.stop_project(project_id).await;
+    Ok(())
+}
+
+/// Installs the packages the project's `pyproject.toml` asks for when its own environment is behind it, before code
+/// runs. Best effort: if it cannot (offline, a bad requirement), the code still runs on what is installed, and the
+/// reason is in the log and on `env://finished`. It never touches a Python the person chose elsewhere.
+async fn install_declared(app: &App, project_id: &str, python: &Path) {
+    let state = app.state();
+    let Ok(root) = root_of(state, project_id).await else {
+        return;
+    };
+    let Ok(env) = env_of(app, &root) else { return };
+    if python != env.python() {
+        return;
+    }
+    let times = |name: &str| {
+        std::fs::metadata(env.folder().join(name))
+            .and_then(|m| m.modified())
+            .ok()
+    };
+    let now = (times("pyproject.toml"), times("uv.lock"));
+    if state.python.checked.lock().unwrap().get(project_id) == Some(&now) {
+        return;
+    }
+    let cancel = CancellationToken::new();
+    {
+        let mut jobs = state.python.jobs.lock().unwrap();
+        if jobs.contains_key(project_id) {
+            return;
+        }
+        jobs.insert(project_id.to_string(), cancel.clone());
+    }
+    let handle = app.clone();
+    let id = project_id.to_string();
+    let result = env
+        .install_declared(&state.supervisor, &cancel, |line| {
+            let _ = handle.emit(
+                "env://progress",
+                EnvProgress {
+                    project_id: id.clone(),
+                    line: line.to_string(),
+                },
+            );
+        })
+        .await;
+    state.python.jobs.lock().unwrap().remove(project_id);
+    let installed = matches!(result, Ok(true));
+    let error = result.as_ref().err().map(|e| e.to_string());
+    if let Err(e) = &result {
+        tracing::warn!(error = %e, "the project's packages could not be installed");
+    } else {
+        // Remember what was seen (the sync may have rewritten uv.lock).
+        let after = (times("pyproject.toml"), times("uv.lock"));
+        state
+            .python
+            .checked
+            .lock()
+            .unwrap()
+            .insert(project_id.to_string(), after);
+    }
+    if installed {
+        state.workers.stop_project(project_id).await;
+    }
+    if installed || error.is_some() {
+        let _ = app.emit(
+            "env://finished",
+            EnvFinished {
+                project_id: project_id.to_string(),
+                state: None,
+                error,
+                cancelled: false,
+            },
+        );
+    }
 }
 
 pub fn env_cancel(app: &App, project_id: String) -> Reply<()> {

@@ -8,6 +8,9 @@ import 'package:path/path.dart' as p;
 
 import '../core/log.dart';
 import '../features/evaluations/evaluations_controller.dart';
+import '../features/projects/project_editor.dart' show ProjectHostCall;
+import '../features/presets/presets_controller.dart';
+import '../features/workflows/workflows_controller.dart';
 import '../features/notebooks/notebooks_controller.dart';
 import '../features/packages/packages_controller.dart';
 import '../features/training/training_controller.dart';
@@ -49,8 +52,14 @@ class MlStudioApp extends StatefulWidget {
     this.training,
     this.notebooks,
     this.packages,
+    this.workflows,
+    this.presets,
+    this.hostCall,
   });
 
+  final PresetsController? presets;
+  final ProjectHostCall? hostCall;
+  final WorkflowsController? workflows;
   final DatasetsController? datasets;
   final EvaluationsController? evaluations;
   final TrainingController? training;
@@ -278,6 +287,9 @@ class _MlStudioAppState extends State<MlStudioApp> {
                   training: widget.training,
                   notebooks: widget.notebooks,
                   packages: widget.packages,
+                  workflows: widget.workflows,
+                  presets: widget.presets,
+                  hostCall: widget.hostCall,
                   project: activeProject,
                   projects: widget.projects,
                   tasks: widget.tasks,

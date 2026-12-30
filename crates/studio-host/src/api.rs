@@ -72,6 +72,18 @@ pub async fn call(
     if let Some(result) = mounts_commands::dispatch(app, name, args.clone(), sink.clone()).await {
         return Some(result);
     }
+    if let Some(result) = artifacts_commands::dispatch(app, name, args.clone(), sink.clone()).await
+    {
+        return Some(result);
+    }
+    if let Some(result) =
+        preferences_commands::dispatch(app, name, args.clone(), sink.clone()).await
+    {
+        return Some(result);
+    }
+    if let Some(result) = presets_commands::dispatch(app, name, args.clone(), sink.clone()).await {
+        return Some(result);
+    }
     if let Some(result) = datasets_commands::dispatch(app, name, args.clone(), sink.clone()).await {
         return Some(result);
     }
@@ -200,6 +212,36 @@ mod commands_commands {
                     }
                     let a: A = serde_json::from_value(args).map_err(invalid)?;
                     json(crate::commands::update_settings(app, a.settings).await?)
+                })()
+                .await,
+            ),
+            "project_state_get" => Some(
+                (|| async {
+                    #[derive(serde::Deserialize)]
+                    #[serde(rename_all = "camelCase")]
+                    struct A {
+                        project_id: String,
+                        key: String,
+                    }
+                    let a: A = serde_json::from_value(args).map_err(invalid)?;
+                    json(crate::commands::project_state_get(app, a.project_id, a.key).await?)
+                })()
+                .await,
+            ),
+            "project_state_set" => Some(
+                (|| async {
+                    #[derive(serde::Deserialize)]
+                    #[serde(rename_all = "camelCase")]
+                    struct A {
+                        project_id: String,
+                        key: String,
+                        value_json: String,
+                    }
+                    let a: A = serde_json::from_value(args).map_err(invalid)?;
+                    json(
+                        crate::commands::project_state_set(app, a.project_id, a.key, a.value_json)
+                            .await?,
+                    )
                 })()
                 .await,
             ),
@@ -541,11 +583,6 @@ mod notebooks_commands {
     use crate::deps::serde::Serialize;
     use crate::deps::studio_core::{AppError, ErrorCode};
     use crate::deps::ts_rs::TS;
-    use crate::deps::workers::proto::runtime::v1::notebook_service_client::NotebookServiceClient;
-    use crate::deps::workers::proto::runtime::v1::{
-        ExecuteRequest, KernelInfo, KernelRequest, StartKernelRequest,
-    };
-    use crate::deps::workers::Role;
     use crate::notebooks::*;
     use std::path::{Path, PathBuf};
     pub async fn dispatch(
@@ -942,6 +979,45 @@ mod mounts_commands {
     ) -> Option<Result<Value, AppError>> {
         let _ = (&sink, &args, app);
         match name {
+            "directory_mounts" => Some(
+                (|| async {
+                    #[derive(serde::Deserialize)]
+                    #[serde(rename_all = "camelCase")]
+                    struct A {
+                        project_id: String,
+                    }
+                    let a: A = serde_json::from_value(args).map_err(invalid)?;
+                    json(crate::mounts::directory_mounts(app, a.project_id).await?)
+                })()
+                .await,
+            ),
+            "directory_mount" => Some(
+                (|| async {
+                    #[derive(serde::Deserialize)]
+                    #[serde(rename_all = "camelCase")]
+                    struct A {
+                        project_id: String,
+                        path: String,
+                        name: Option<String>,
+                    }
+                    let a: A = serde_json::from_value(args).map_err(invalid)?;
+                    json(crate::mounts::directory_mount(app, a.project_id, a.path, a.name).await?)
+                })()
+                .await,
+            ),
+            "directory_unmount" => Some(
+                (|| async {
+                    #[derive(serde::Deserialize)]
+                    #[serde(rename_all = "camelCase")]
+                    struct A {
+                        project_id: String,
+                        name: String,
+                    }
+                    let a: A = serde_json::from_value(args).map_err(invalid)?;
+                    json(crate::mounts::directory_unmount(app, a.project_id, a.name).await?)
+                })()
+                .await,
+            ),
             "dataset_mounts" => Some(
                 (|| async {
                     #[derive(serde::Deserialize)]
@@ -978,6 +1054,215 @@ mod mounts_commands {
                     }
                     let a: A = serde_json::from_value(args).map_err(invalid)?;
                     json(crate::mounts::dataset_unmount(app, a.project_id, a.name).await?)
+                })()
+                .await,
+            ),
+            _ => None,
+        }
+    }
+}
+
+mod artifacts_commands {
+    use super::*;
+    use crate::deps::serde_json::{json, Value};
+    use crate::deps::studio_core::AppError;
+    pub async fn dispatch(
+        app: &App,
+        name: &str,
+        args: Value,
+        _sink: Sink,
+    ) -> Option<Result<Value, AppError>> {
+        #[derive(serde::Deserialize)]
+        #[serde(rename_all = "camelCase")]
+        struct Project {
+            project_id: String,
+        }
+        #[derive(serde::Deserialize)]
+        #[serde(rename_all = "camelCase")]
+        struct Add {
+            project_id: String,
+            kind: String,
+            path: String,
+        }
+        #[derive(serde::Deserialize)]
+        #[serde(rename_all = "camelCase")]
+        struct Path {
+            project_id: String,
+            path: String,
+        }
+        #[derive(serde::Deserialize)]
+        #[serde(rename_all = "camelCase")]
+        struct Rename {
+            project_id: String,
+            path: String,
+            name: String,
+        }
+        match name {
+            "artifact_list" => Some(
+                (|| async {
+                    let a: Project = serde_json::from_value(args).map_err(invalid)?;
+                    json(crate::artifacts::artifact_list(app, a.project_id).await?)
+                })()
+                .await,
+            ),
+            "artifact_add" => Some(
+                (|| async {
+                    let a: Add = serde_json::from_value(args).map_err(invalid)?;
+                    json(crate::artifacts::artifact_add(app, a.project_id, a.kind, a.path).await?)
+                })()
+                .await,
+            ),
+            "artifact_remove" => Some(
+                (|| async {
+                    let a: Path = serde_json::from_value(args).map_err(invalid)?;
+                    json(crate::artifacts::artifact_remove(app, a.project_id, a.path).await?)
+                })()
+                .await,
+            ),
+            "artifact_delete" => Some(
+                (|| async {
+                    let a: Path = serde_json::from_value(args).map_err(invalid)?;
+                    json(crate::artifacts::artifact_delete(app, a.project_id, a.path).await?)
+                })()
+                .await,
+            ),
+            "artifact_rename" => Some(
+                (|| async {
+                    let a: Rename = serde_json::from_value(args).map_err(invalid)?;
+                    json(
+                        crate::artifacts::artifact_rename(app, a.project_id, a.path, a.name)
+                            .await?,
+                    )
+                })()
+                .await,
+            ),
+            _ => None,
+        }
+    }
+}
+
+mod preferences_commands {
+    use super::*;
+    use crate::deps::serde_json::{json, Value};
+    use crate::deps::studio_core::AppError;
+    pub async fn dispatch(
+        app: &App,
+        name: &str,
+        args: Value,
+        _sink: Sink,
+    ) -> Option<Result<Value, AppError>> {
+        match name {
+            "project_preferences" => Some(
+                (|| async {
+                    #[derive(serde::Deserialize)]
+                    #[serde(rename_all = "camelCase")]
+                    struct A {
+                        project_id: String,
+                    }
+                    let a: A = serde_json::from_value(args).map_err(invalid)?;
+                    json(crate::preferences::project_preferences(app, a.project_id).await?)
+                })()
+                .await,
+            ),
+            "project_preferences_set" => Some(
+                (|| async {
+                    #[derive(serde::Deserialize)]
+                    #[serde(rename_all = "camelCase")]
+                    struct A {
+                        project_id: String,
+                        preferences: crate::preferences::ProjectPreferences,
+                    }
+                    let a: A = serde_json::from_value(args).map_err(invalid)?;
+                    json(
+                        crate::preferences::project_preferences_set(
+                            app,
+                            a.project_id,
+                            a.preferences,
+                        )
+                        .await?,
+                    )
+                })()
+                .await,
+            ),
+            _ => None,
+        }
+    }
+}
+
+mod presets_commands {
+    use super::*;
+    use crate::deps::serde_json::{json, Value};
+    use crate::deps::studio_core::AppError;
+    pub async fn dispatch(
+        app: &App,
+        name: &str,
+        args: Value,
+        _sink: Sink,
+    ) -> Option<Result<Value, AppError>> {
+        match name {
+            "config_list" => Some(
+                (|| async {
+                    #[derive(serde::Deserialize)]
+                    #[serde(rename_all = "camelCase")]
+                    struct A {
+                        project_id: String,
+                        kind: Option<String>,
+                    }
+                    let a: A = serde_json::from_value(args).map_err(invalid)?;
+                    json(crate::presets::config_list(app, a.project_id, a.kind).await?)
+                })()
+                .await,
+            ),
+            "config_save" => Some(
+                (|| async {
+                    #[derive(serde::Deserialize)]
+                    #[serde(rename_all = "camelCase")]
+                    struct A {
+                        project_id: String,
+                        kind: String,
+                        name: String,
+                        #[serde(default)]
+                        description: String,
+                        config: Value,
+                    }
+                    let a: A = serde_json::from_value(args).map_err(invalid)?;
+                    json(
+                        crate::presets::config_save(
+                            app,
+                            a.project_id,
+                            a.kind,
+                            a.name,
+                            a.description,
+                            a.config,
+                        )
+                        .await?,
+                    )
+                })()
+                .await,
+            ),
+            "config_delete" => Some(
+                (|| async {
+                    #[derive(serde::Deserialize)]
+                    #[serde(rename_all = "camelCase")]
+                    struct A {
+                        project_id: String,
+                        kind: String,
+                        name: String,
+                    }
+                    let a: A = serde_json::from_value(args).map_err(invalid)?;
+                    json(crate::presets::config_delete(app, a.project_id, a.kind, a.name).await?)
+                })()
+                .await,
+            ),
+            "project_check" => Some(
+                (|| async {
+                    #[derive(serde::Deserialize)]
+                    #[serde(rename_all = "camelCase")]
+                    struct A {
+                        project_id: String,
+                    }
+                    let a: A = serde_json::from_value(args).map_err(invalid)?;
+                    json(crate::presets::project_check(app, a.project_id).await?)
                 })()
                 .await,
             ),

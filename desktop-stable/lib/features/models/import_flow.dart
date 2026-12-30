@@ -17,14 +17,10 @@ import 'model_list.dart';
 import 'models_controller.dart';
 
 /// [path] is the file to register: the chosen one, or its conversion.
-typedef ImportChoice = ({
-  String path,
-  bool copy,
-  ArtifactInspection inspection,
-});
+typedef ImportChoice = ({String path, ArtifactInspection inspection});
 
-/// Picks a file, shows what it is (or why it cannot be imported), then links
-/// or copies it when the user confirms.
+/// Picks a file, shows what it is (or why it cannot be imported), then copies it into the project when the user
+/// confirms.
 Future<void> runImportFlow(
   BuildContext context, {
   required Project project,
@@ -39,17 +35,12 @@ Future<void> runImportFlow(
       models: models,
       path: path,
       // Where a converted model is written.
-      outputDir: p.join(project.rootPath, 'artifacts'),
+      outputDir: p.join(project.rootPath, 'artifacts', 'models'),
       project: project.rootPath,
     ),
   );
   if (choice == null) return;
-  await models.import(
-    project,
-    choice.path,
-    copy: choice.copy,
-    inspection: choice.inspection,
-  );
+  await models.import(project, choice.path, inspection: choice.inspection);
 }
 
 class ImportDialog extends StatefulWidget {
@@ -203,11 +194,8 @@ class _ImportDialogState extends State<ImportDialog> {
 
   void _close() => Navigator.pop(context);
 
-  void _confirm(bool copy) => Navigator.pop<ImportChoice>(context, (
-    path: _path,
-    copy: copy,
-    inspection: _found!,
-  ));
+  void _confirm() =>
+      Navigator.pop<ImportChoice>(context, (path: _path, inspection: _found!));
 
   @override
   Widget build(BuildContext context) {
@@ -241,25 +229,13 @@ class _ImportDialogState extends State<ImportDialog> {
               _conversion = _Conversion.asking;
             }),
           ),
-        // A converted model is already in the project folder.
-        if (!refused && found != null && _converted)
+        // A converted model is already in the project folder; any other is copied into it.
+        if (!refused && found != null)
           Btn(
-            label: 'Add to project',
+            label: _converted ? 'Add to project' : 'Copy into project',
             primary: true,
-            onClick: () => _confirm(false),
+            onClick: _confirm,
           ),
-        if (!refused && found != null && !_converted) ...[
-          Btn(
-            label: 'Copy into project',
-            outlined: true,
-            onClick: () => _confirm(true),
-          ),
-          Btn(
-            label: 'Link to file',
-            primary: true,
-            onClick: () => _confirm(false),
-          ),
-        ],
       ],
       child: refused
           ? _refused(context)
@@ -534,8 +510,8 @@ class _ImportDialogState extends State<ImportDialog> {
         ],
         const SizedBox(height: 10),
         T(
-          'Link to the file where it is, or copy it into the project folder. '
-          'The original is not modified either way.',
+          'The model is copied into the project\'s artifacts folder, where its files are. '
+          'The original is not modified.',
           size: 12,
           color: pal.muted,
           maxLines: 4,

@@ -33,7 +33,7 @@ AppError appErrorOf(Object error, {required String component}) {
 }
 
 /// Where the host library is: `ML_STUDIO_BRIDGE`; beside the app (a packaged
-/// app, including a macOS bundle's `Frameworks`); and, walking up from
+/// app, including a macOS bundle's `Frameworks` and a Linux bundle's `lib`); and, walking up from
 /// [searchFrom], for a developer build in `crates/studio-bridge/target/`.
 /// Release builds pass no [searchFrom], so nothing planted in a parent folder
 /// is ever loaded.
@@ -52,13 +52,16 @@ String? discoverHostLibrary({
     ?env['ML_STUDIO_BRIDGE'],
     if (executableDirectory != null) ...[
       p.join(executableDirectory, name),
+      p.join(executableDirectory, 'lib', name),
       p.join(p.dirname(executableDirectory), 'Frameworks', name),
     ],
   ];
   for (final start in searchFrom) {
     var directory = p.absolute(start);
     while (true) {
-      for (final profile in const ['release', 'debug']) {
+      // Debug first: a developer's own debug build knows where the repository's runtime is; a release library (made
+      // when packaging) does not, and would hide the change they just made.
+      for (final profile in const ['debug', 'release']) {
         candidates.add(
           p.join(directory, 'crates', 'studio-bridge', 'target', profile, name),
         );
@@ -132,7 +135,7 @@ class HostProjects {
   final _ids = <String, Future<String>>{};
 
   /// The folder of the project that holds [path]: the nearest one above it
-  /// with a `.mlstudio` folder or an `mlstudio.yaml`, else [path] itself when
+  /// with a `projectspec.json`, else [path] itself when
   /// it is a folder, else its folder.
   static String rootOf(String path) {
     var folder = FileSystemEntity.isDirectorySync(path)
@@ -140,8 +143,7 @@ class HostProjects {
         : File(path).parent;
     final start = folder.path;
     for (var i = 0; i < 16; i++) {
-      if (Directory(p.join(folder.path, '.mlstudio')).existsSync() ||
-          File(p.join(folder.path, 'mlstudio.yaml')).existsSync()) {
+      if (File(p.join(folder.path, 'projectspec.json')).existsSync()) {
         return folder.path;
       }
       final up = folder.parent;
@@ -164,4 +166,19 @@ class HostProjects {
       rethrow;
     }
   });
+}
+
+/// The folder holding the `python/`, `runtime/` and `uv/` the app carries (the host's `resources`), for the executable
+/// at [executable]: `Contents/Resources` in a macOS bundle, `data/mlstudio` beside the executable elsewhere. Null when
+/// the app was built without them (`ML_STUDIO_BUNDLE=0`), so a development run uses its own settings.
+String? bundledResources(
+  String executable, {
+  bool? macOS,
+  bool Function(String path)? exists,
+}) {
+  final has = exists ?? (path) => Directory(path).existsSync();
+  final dir = (macOS ?? Platform.isMacOS)
+      ? p.join(p.dirname(p.dirname(executable)), 'Resources')
+      : p.join(p.dirname(executable), 'data', 'mlstudio');
+  return has(p.join(dir, 'python')) ? dir : null;
 }

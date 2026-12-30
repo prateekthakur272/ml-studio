@@ -17,22 +17,14 @@ class RuntimeChatBackend implements ChatBackend {
 
   final WorkerManager worker;
 
-  RuntimeClient get _client =>
-      worker.client ??
-      (throw AppError(
-        ErrorCode.workerDisconnected,
-        'Models run in the Python worker, and it is stopped. Start it in '
-        'Settings, then try again.',
-        component: 'chat',
-        recoverable: true,
-      ));
-
   @override
-  Future<ModelSignature> describe(String path) => _client.describeModel(path);
+  Future<ModelSignature> describe(String path) async =>
+      (await worker.ensureClient()).describeModel(path);
 
   @override
   Stream<GenerationEvent> generate(String path, Map<String, Object?> request) =>
-      _client.generate(path, request);
+      Stream.fromFuture(worker.ensureClient())
+          .asyncExpand((client) => client.generate(path, request));
 }
 
 enum ChatRole { user, assistant }

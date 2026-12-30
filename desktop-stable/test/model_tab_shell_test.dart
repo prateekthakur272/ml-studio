@@ -1,4 +1,5 @@
 import 'package:flutter_test/flutter_test.dart';
+import 'package:ml_studio_desktop/features/projects/project_explorer.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:ml_studio_desktop/app/app.dart';
 import 'package:ml_studio_desktop/app/commands/app_command.dart';
@@ -73,7 +74,13 @@ void main() {
       ),
     );
     await tester.pumpAndSettle();
-    await tester.tap(find.text(name).last);
+    // The side pane's row, which stays where it is however tall the Overview is.
+    await tester.tap(
+      find.descendant(
+        of: find.byType(ProjectExplorer),
+        matching: find.text(name),
+      ),
+    );
     // The graph is parsed on another isolate, which needs real time.
     for (var i = 0; i < 6; i++) {
       await tester.runAsync(

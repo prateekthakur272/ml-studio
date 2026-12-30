@@ -4,6 +4,7 @@ import 'dart:io';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:ml_studio_desktop/core/log.dart';
+import 'package:ml_studio_desktop/core/persistence/project_app_files.dart';
 import 'package:ml_studio_desktop/core/persistence/project_sandbox.dart';
 import 'package:ml_studio_desktop/features/notebooks/kernel_dialog.dart';
 import 'package:ml_studio_desktop/features/notebooks/notebook_file.dart';
@@ -22,7 +23,11 @@ void main() {
   late NotebooksController notebooks;
   late String python;
 
+  late Directory app;
+
   setUp(() {
+    app = Directory.systemTemp.createTempSync('mls-sbx-app');
+    ProjectAppFiles.configure(app);
     root = Directory.systemTemp.createTempSync('mls-sbx');
     project = Project(
       id: 'p',
@@ -45,27 +50,27 @@ void main() {
   tearDown(() {
     notebooks.dispose();
     root.deleteSync(recursive: true);
+    app.deleteSync(recursive: true);
   });
 
-  group('the policy is the project’s own file', () {
+  group('the policy is the project’s, kept by the app', () {
     test('is closed when there is none, or it is broken', () {
       expect(ProjectSandbox.read(root.path).network, isFalse);
       expect(ProjectSandbox.read(root.path).readable, isEmpty);
-      Directory(p.join(root.path, '.mlstudio')).createSync();
-      File(ProjectSandbox.fileOf(root.path)).writeAsStringSync('{"network": ');
+      File(ProjectSandbox.fileOf(root.path))
+        ..parent.createSync(recursive: true)
+        ..writeAsStringSync('{"network": ');
       expect(ProjectSandbox.read(root.path), same(ProjectSandbox.closed));
     });
 
-    test('is written in the project folder and read back', () {
+    test('is kept in the app\'s folder, not in the project, and read back', () {
       const policy = ProjectSandbox(network: true, readable: ['/data/shared']);
       policy.write(root.path);
-      expect(
-        File(p.join(root.path, '.mlstudio', 'sandbox.json')).existsSync(),
-        isTrue,
-      );
+      expect(File(ProjectSandbox.fileOf(root.path)).existsSync(), isTrue);
       final back = ProjectSandbox.read(root.path);
       expect(back.network, isTrue);
       expect(back.readable, ['/data/shared']);
+      expect(p.isWithin(root.path, ProjectSandbox.fileOf(root.path)), isFalse);
     });
 
     test(

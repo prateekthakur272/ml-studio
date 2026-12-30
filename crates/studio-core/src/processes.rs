@@ -1,52 +1,67 @@
-//! The process registry in SQLite: what the supervisor reports is kept, so a
-//! restart can find out what happened to the processes of the last run.
+//! The process registry in files: what the supervisor reports is kept, one file per process, so a restart can find out
+//! what happened to the processes of the last run. They are in the app's folder (`processes/<id>.json`): they are about
+//! this computer, and a project's folder holds nothing of them.
+
+use std::path::{Path, PathBuf};
 
 use async_trait::async_trait;
 use supervisor::{ProcessInfo, ProcessStore};
 
 use crate::error::Result;
-use crate::storage::Db;
+use crate::files;
+use crate::project_files::ProjectFiles;
+
+const UNFINISHED: [&str; 5] = ["Created", "Queued", "Starting", "Running", "Stopping"];
 
 #[derive(Clone)]
 pub struct ProcessRecords {
-    db: Db,
+    files: ProjectFiles,
+}
+
+fn read_all(dir: &Path) -> Vec<ProcessInfo> {
+    let Ok(entries) = std::fs::read_dir(dir) else {
+        return vec![];
+    };
+    entries
+        .flatten()
+        .filter(|e| e.path().extension().is_some_and(|x| x == "json"))
+        .filter_map(|e| match files::read_json::<ProcessInfo>(&e.path()) {
+            Ok(info) => info,
+            Err(error) => {
+                tracing::warn!(%error, "a process record was skipped");
+                None
+            }
+        })
+        .collect()
 }
 
 impl ProcessRecords {
-    pub fn new(db: Db) -> Self {
-        Self { db }
+    pub fn new(files: ProjectFiles) -> Self {
+        Self { files }
+    }
+
+    fn folder(&self) -> PathBuf {
+        self.files.app_dir().join("processes")
     }
 
     pub async fn save(&self, info: &ProcessInfo) -> Result<()> {
-        sqlx::query(
-            "INSERT INTO processes (id, project_id, job_id, state, created_at, info_json) \
-             VALUES (?, ?, ?, ?, ?, ?) \
-             ON CONFLICT(id) DO UPDATE SET state = excluded.state, info_json = excluded.info_json",
-        )
-        .bind(&info.id)
-        .bind(&info.owner_project_id)
-        .bind(&info.owner_job_id)
-        .bind(format!("{:?}", info.state))
-        .bind(info.created_at)
-        .bind(serde_json::to_string(info)?)
-        .execute(&self.db.pool)
-        .await?;
-        Ok(())
+        if !files::safe_id(&info.id) {
+            return Ok(());
+        }
+        let _guard = self.files.guard().await;
+        files::write_json(&self.folder().join(format!("{}.json", info.id)), info)
     }
 
     /// Newest first.
     pub async fn history(&self, project_id: &str, limit: u32) -> Result<Vec<ProcessInfo>> {
-        let rows: Vec<(String,)> = sqlx::query_as(
-            "SELECT info_json FROM processes WHERE project_id = ? ORDER BY created_at DESC LIMIT ?",
-        )
-        .bind(project_id)
-        .bind(limit.min(1000))
-        .fetch_all(&self.db.pool)
-        .await?;
-        Ok(rows
+        self.files.root_of(project_id).await?;
+        let mut all: Vec<ProcessInfo> = read_all(&self.folder())
             .into_iter()
-            .filter_map(|(json,)| serde_json::from_str(&json).ok())
-            .collect())
+            .filter(|p| p.owner_project_id.as_deref() == Some(project_id))
+            .collect();
+        all.sort_by_key(|p| std::cmp::Reverse(p.created_at));
+        all.truncate(limit.min(1000) as usize);
+        Ok(all)
     }
 }
 
@@ -59,20 +74,9 @@ impl ProcessStore for ProcessRecords {
     }
 
     async fn load_unfinished(&self) -> Vec<ProcessInfo> {
-        let rows: std::result::Result<Vec<(String,)>, _> = sqlx::query_as(
-            "SELECT info_json FROM processes WHERE state IN ('Created','Queued','Starting','Running','Stopping')",
-        )
-        .fetch_all(&self.db.pool)
-        .await;
-        match rows {
-            Ok(rows) => rows
-                .into_iter()
-                .filter_map(|(json,)| serde_json::from_str::<ProcessInfo>(&json).ok())
-                .collect(),
-            Err(error) => {
-                tracing::error!(%error, "could not read the process records");
-                vec![]
-            }
-        }
+        read_all(&self.folder())
+            .into_iter()
+            .filter(|info| UNFINISHED.contains(&format!("{:?}", info.state).as_str()))
+            .collect()
     }
 }

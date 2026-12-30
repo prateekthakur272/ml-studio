@@ -132,6 +132,42 @@ class WindowFrame {
   int get hashCode => Object.hash(x, y, width, height);
 }
 
+/// The tabs a project had open, as the app remembers them: the app's own state, kept by the project's folder.
+@immutable
+class SavedTabs {
+  const SavedTabs({this.open = const [], this.active});
+
+  final List<String> open;
+  final String? active;
+
+  Map<String, Object?> toJson() => {'open': open, 'active': active};
+
+  static SavedTabs? fromJson(Object? source) {
+    final json = _object(source);
+    if (json == null) return null;
+    final open = json['open'];
+    if (open is! List) return null;
+    final names = [
+      for (final t in open)
+        if (t is String && t.isNotEmpty && t.length <= 200) t,
+    ];
+    final active = json['active'];
+    return SavedTabs(
+      open: names.take(50).toList(),
+      active: active is String && names.contains(active) ? active : null,
+    );
+  }
+
+  @override
+  bool operator ==(Object other) =>
+      other is SavedTabs &&
+      other.active == active &&
+      jsonEncode(other.open) == jsonEncode(open);
+
+  @override
+  int get hashCode => Object.hash(active, jsonEncode(open));
+}
+
 /// Layout and session facts remembered between launches. Saved shortly after
 /// they change.
 @immutable
@@ -147,6 +183,7 @@ class UiState {
     this.window,
     this.lastProjectId,
     this.dismissedUpdateVersion,
+    this.tabs = const {},
   });
 
   /// Ranges match the splitters in the workspace shell.
@@ -172,6 +209,9 @@ class UiState {
   /// The newest version the user chose "Later" for.
   final String? dismissedUpdateVersion;
 
+  /// The tabs each project had open, by the project's folder.
+  final Map<String, SavedTabs> tabs;
+
   UiState copyWith({
     double? leftWidth,
     double? rightWidth,
@@ -183,6 +223,7 @@ class UiState {
     WindowFrame? window,
     String? Function()? lastProjectId,
     String? Function()? dismissedUpdateVersion,
+    Map<String, SavedTabs>? tabs,
   }) => UiState(
     leftWidth: leftWidth ?? this.leftWidth,
     rightWidth: rightWidth ?? this.rightWidth,
@@ -196,6 +237,7 @@ class UiState {
     dismissedUpdateVersion: dismissedUpdateVersion == null
         ? this.dismissedUpdateVersion
         : dismissedUpdateVersion(),
+    tabs: tabs ?? this.tabs,
   );
 
   Map<String, Object?> toJson() => {
@@ -210,6 +252,7 @@ class UiState {
     'window': window?.toJson(),
     'lastProjectId': lastProjectId,
     'dismissedUpdateVersion': dismissedUpdateVersion,
+    'tabs': {for (final e in tabs.entries) e.key: e.value.toJson()},
   };
 
   factory UiState.fromJson(Map<String, dynamic>? json) {
@@ -246,7 +289,19 @@ class UiState {
       window: WindowFrame.fromJson(json['window']),
       lastProjectId: text('lastProjectId'),
       dismissedUpdateVersion: text('dismissedUpdateVersion'),
+      tabs: _tabs(json['tabs']),
     );
+  }
+
+  static Map<String, SavedTabs> _tabs(Object? source) {
+    final saved = _object(source);
+    if (saved == null) return const {};
+    final out = <String, SavedTabs>{};
+    for (final e in saved.entries) {
+      final tabs = SavedTabs.fromJson(e.value);
+      if (tabs != null) out[e.key] = tabs;
+    }
+    return out;
   }
 
   // Compared as JSON because the window frame is a nested value.

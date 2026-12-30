@@ -5,9 +5,14 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:ml_studio_domain/ml_studio_domain.dart';
 import 'package:ml_studio_ipc/ml_studio_ipc.dart';
 import 'package:ml_studio_desktop/features/datasets/dataset_backend.dart';
+import 'package:ml_studio_desktop/features/models/model_backend.dart';
 import 'package:ml_studio_desktop/features/notebooks/notebook_backend.dart';
 import 'package:ml_studio_desktop/features/training/training_backend.dart';
 import 'package:ml_studio_desktop/features/packages/packages_backend.dart';
+import 'package:ml_studio_desktop/features/presets/presets_controller.dart';
+import 'package:ml_studio_desktop/features/workflows/workflow_models.dart';
+import 'package:ml_studio_desktop/features/workflows/workflows_backend.dart';
+import 'package:ml_studio_desktop/features/workflows/workflows_controller.dart';
 import 'package:path/path.dart' as p;
 
 /// The app's notebook and package backends against the real Rust host (through
@@ -15,6 +20,7 @@ import 'package:path/path.dart' as p;
 /// Needs ML_STUDIO_BRIDGE, ML_STUDIO_PYTHON and ML_STUDIO_RUNTIME, `uv` on the
 /// PATH and the network (or uv's cache): set ML_STUDIO_TEST_ENV=1 to run it.
 void main() {
+  packagedAppTests();
   final env = Platform.environment;
   final library = env['ML_STUDIO_BRIDGE'];
   final run = library != null && env['ML_STUDIO_TEST_ENV'] == '1';
@@ -28,9 +34,13 @@ void main() {
         data.deleteSync(recursive: true);
         project.deleteSync(recursive: true);
       });
-      File(p.join(project.path, 'mlstudio.yaml'))
-          .writeAsStringSync('version: 1\nname: t\n');
-      final host = HostClient.start(library: library!, dataDir: data.path);
+      File(p.join(project.path, 'projectspec.json'))
+          .writeAsStringSync('{"version": 1, "name": "t"}');
+      final host = HostClient.start(
+        library: library!,
+        dataDir: data.path,
+        resources: env['ML_STUDIO_TEST_RESOURCES'],
+      );
       addTearDown(host.close);
       final projects = HostProjects(host);
       final packages = HostPackagesBackend(host, projects);
@@ -65,6 +75,19 @@ void main() {
       File(notebook).writeAsStringSync(
         '{"cells":[],"metadata":{},"nbformat":4,"nbformat_minor":5}',
       );
+      // A folder of sample data mounted by name is written in the project file and reaches the notebook.
+      final samples = Directory.systemTemp.createTempSync('mlssamples');
+      addTearDown(() => samples.deleteSync(recursive: true));
+      File(p.join(samples.path, 'a.txt')).writeAsStringSync('hello');
+      await host.call('directory_mount', {
+        'projectId': await projects.idOf(project.path),
+        'path': samples.path,
+        'name': 'samples',
+      });
+      expect(
+        File(p.join(project.path, 'projectspec.json')).readAsStringSync(),
+        allOf(contains('"mounts"'), contains('"dir"'), contains(samples.path)),
+      );
       final started = await notebooks.start(notebook, python: '');
       expect(started.running, isTrue, reason: started.problem);
       expect(started.confined, isTrue, reason: started.sandbox);
@@ -74,8 +97,97 @@ void main() {
         isTrue,
       );
       expect(events.last.type, 'done');
+      final mounted = await notebooks
+          .execute(
+            notebook,
+            'import os, json\n'
+            'd = json.loads(os.environ["MLSTUDIO_DIRECTORIES"])["samples"]\n'
+            'print(sorted(os.listdir(d)))',
+          )
+          .toList();
+      expect(
+        mounted.any((e) => e.type == 'stream' && e.text.contains("['a.txt']")),
+        isTrue,
+        reason: mounted.map((e) => e.json).join(' '),
+      );
       final stopped = await notebooks.stop(notebook);
       expect(stopped.running, isFalse);
+    },
+    timeout: const Timeout(Duration(minutes: 6)),
+    skip: run ? null : 'set ML_STUDIO_BRIDGE and ML_STUDIO_TEST_ENV=1',
+  );
+
+  test(
+    'a project with no Python gets its environment when a notebook first runs',
+    () async {
+      final data = Directory.systemTemp.createTempSync('mlshost');
+      final project = Directory.systemTemp.createTempSync('mlsproj');
+      addTearDown(() {
+        data.deleteSync(recursive: true);
+        project.deleteSync(recursive: true);
+      });
+      File(p.join(project.path, 'projectspec.json'))
+          .writeAsStringSync('{"version": 1, "name": "t"}');
+      final host = HostClient.start(
+        library: library!,
+        dataDir: data.path,
+        resources: env['ML_STUDIO_TEST_RESOURCES'],
+      );
+      addTearDown(host.close);
+      final projects = HostProjects(host);
+      final packages = HostPackagesBackend(host, projects);
+      final notebooks = HostNotebookBackend(host, projects);
+      expect(Directory(p.join(project.path, '.venv')).existsSync(), isFalse);
+
+      final notebook = p.join(project.path, 'a.ipynb');
+      File(notebook).writeAsStringSync(
+        '{"cells":[],"metadata":{},"nbformat":4,"nbformat_minor":5}',
+      );
+      // Nobody makes the environment: starting the notebook does.
+      final started = await notebooks.start(notebook, python: '');
+      expect(started.running, isTrue, reason: started.problem);
+      final events = await notebooks
+          .execute(notebook, 'import sys; print(sys.prefix)')
+          .toList();
+      final printed = events
+          .where((e) => e.type == 'stream')
+          .map((e) => e.text)
+          .join();
+      expect(Directory(p.join(project.path, '.venv')).existsSync(), isTrue);
+      expect(
+        Directory(printed.trim()).resolveSymbolicLinksSync(),
+        Directory(p.join(project.path, '.venv')).resolveSymbolicLinksSync(),
+      );
+      final listed = await packages.run('1', envList, {
+        'project': project.path,
+      }).toList();
+      expect(listed.single.details!['ready'], isTrue);
+      final missing = await notebooks
+          .execute(notebook, 'import tabulate')
+          .toList();
+      expect(
+        missing.any((e) => e.type == 'error'),
+        isTrue,
+        reason: 'it is not installed yet',
+      );
+      // A package written into the project's own file is installed when code next runs, without being asked for.
+      final spec = File(p.join(project.path, 'pyproject.toml'));
+      expect(spec.readAsStringSync(), contains('dependencies = ['));
+      spec.writeAsStringSync(
+        spec.readAsStringSync().replaceFirst(
+          'dependencies = [',
+          'dependencies = [\n    "tabulate",',
+        ),
+      );
+      final before = await notebooks
+          .execute(notebook, 'import tabulate; print(tabulate.__version__)')
+          .toList();
+      expect(
+        before.any((e) => e.type == 'stream' && e.text.trim().isNotEmpty),
+        isTrue,
+        reason: before.map((e) => e.json).join(' '),
+      );
+      await notebooks.stop(notebook);
     },
     timeout: const Timeout(Duration(minutes: 6)),
     skip: run ? null : 'set ML_STUDIO_BRIDGE and ML_STUDIO_TEST_ENV=1',
@@ -113,9 +225,13 @@ for cls, colour in (("blue", (0, 0, 255)), ("red", (255, 0, 0))):
         project.deleteSync(recursive: true);
         dataset.deleteSync(recursive: true);
       });
-      File(p.join(project.path, 'mlstudio.yaml'))
-          .writeAsStringSync('version: 1\nname: t\n');
-      final host = HostClient.start(library: library!, dataDir: data.path);
+      File(p.join(project.path, 'projectspec.json'))
+          .writeAsStringSync('{"version": 1, "name": "t"}');
+      final host = HostClient.start(
+        library: library!,
+        dataDir: data.path,
+        resources: env['ML_STUDIO_TEST_RESOURCES'],
+      );
       addTearDown(host.close);
       final projects = HostProjects(host)..current = project.path;
       final backend = HostDatasetBackend(host, projects);
@@ -165,9 +281,13 @@ for cls, colour in (("blue", (0, 0, 255)), ("red", (255, 0, 0))):
         project.deleteSync(recursive: true);
         dataset.deleteSync(recursive: true);
       });
-      File(p.join(project.path, 'mlstudio.yaml'))
-          .writeAsStringSync('version: 1\nname: t\n');
-      final host = HostClient.start(library: library!, dataDir: data.path);
+      File(p.join(project.path, 'projectspec.json'))
+          .writeAsStringSync('{"version": 1, "name": "t"}');
+      final host = HostClient.start(
+        library: library!,
+        dataDir: data.path,
+        resources: env['ML_STUDIO_TEST_RESOURCES'],
+      );
       addTearDown(host.close);
       final projects = HostProjects(host)..current = project.path;
       final packages = HostPackagesBackend(host, projects);
@@ -223,15 +343,19 @@ for cls, colour in (("blue", (0, 0, 255)), ("red", (255, 0, 0))):
         data.deleteSync(recursive: true);
         project.deleteSync(recursive: true);
       });
-      File(p.join(project.path, 'mlstudio.yaml'))
-          .writeAsStringSync('version: 1\nname: t\n');
+      File(p.join(project.path, 'projectspec.json'))
+          .writeAsStringSync('{"version": 1, "name": "t"}');
       final model = p.join(
         env['ML_STUDIO_RUNTIME']!,
         'fixtures',
         'onnx',
         'tiny_cnn.onnx',
       );
-      final host = HostClient.start(library: library!, dataDir: data.path);
+      final host = HostClient.start(
+        library: library!,
+        dataDir: data.path,
+        resources: env['ML_STUDIO_TEST_RESOURCES'],
+      );
       addTearDown(host.close);
       final projects = HostProjects(host);
       final worker = WorkerManager(host, projects: projects);
@@ -299,5 +423,377 @@ for cls, colour in (("blue", (0, 0, 255)), ("red", (255, 0, 0))):
             env['ML_STUDIO_RUNTIME'] != null
         ? null
         : 'set ML_STUDIO_BRIDGE, ML_STUDIO_PYTHON and ML_STUDIO_RUNTIME',
+  );
+
+  test(
+    'a file of weights becomes a runnable model through the host',
+    () async {
+      final data = Directory.systemTemp.createTempSync('mlshost');
+      final project = Directory.systemTemp.createTempSync('mlsproj');
+      addTearDown(() {
+        data.deleteSync(recursive: true);
+        project.deleteSync(recursive: true);
+      });
+      File(p.join(project.path, 'projectspec.json'))
+          .writeAsStringSync('{"version": 1, "name": "t"}');
+      final host = HostClient.start(
+        library: library!,
+        dataDir: data.path,
+        resources: env['ML_STUDIO_TEST_RESOURCES'],
+      );
+      addTearDown(host.close);
+      final projects = HostProjects(host)..current = project.path;
+      final packages = HostPackagesBackend(host, projects);
+      final worker = WorkerManager(host, projects: projects);
+      addTearDown(worker.dispose);
+      final models = HostModelBackend(worker, host, projects);
+
+      final made = await packages.run('env', envSync, {
+        'project': project.path,
+        'packages': ['torch', 'torchvision', 'onnx'],
+      }).toList();
+      expect(
+        made.last.status,
+        TaskStatus.completed,
+        reason: '${made.last.error}',
+      );
+
+      // A state dict, as a training leaves it, made with the project's own Python.
+      final weights = p.join(project.path, 'runs', 'r1', 'best.pt');
+      Directory(p.dirname(weights)).createSync(recursive: true);
+      final python = p.join(project.path, '.venv', 'bin', 'python');
+      final wrote = Process.runSync(python, [
+        '-c',
+        'import torch, torchvision, sys; '
+            'torch.save(torchvision.models.resnet18(num_classes=3).state_dict(), sys.argv[1])',
+        weights,
+      ]);
+      expect(wrote.exitCode, 0, reason: '${wrote.stderr}');
+
+      final output = await models.weightsToOnnx(
+        weights,
+        p.join(project.path, 'artifacts', 'models'),
+        project: project.path,
+        imageSize: 64,
+        classNames: ['a', 'b', 'c'],
+      );
+      expect(File(output).existsSync(), isTrue);
+      expect(p.isWithin(project.resolveSymbolicLinksSync(), output), isTrue);
+      expect(p.basename(output), 'best.onnx');
+
+      // The runtime reads it as a model and can run it.
+      await worker.start();
+      worker.project = project.path;
+      final inspected = await worker.client!.inspectArtifact(output);
+      expect(inspected.format, 'onnx');
+      expect((await worker.client!.describeModel(output)).inputs, isNotEmpty);
+
+      // Weights that fit nothing are refused in words, and nothing is made.
+      final odd = p.join(project.path, 'odd.pt');
+      Process.runSync(python, [
+        '-c',
+        'import torch, sys; torch.save({"layer.weight": torch.zeros(2, 3)}, sys.argv[1])',
+        odd,
+      ]);
+      await expectLater(
+        models.weightsToOnnx(
+          odd,
+          p.join(project.path, 'artifacts', 'models'),
+          project: project.path,
+        ),
+        throwsA(
+          isA<AppError>().having(
+            (e) => e.message,
+            'message',
+            contains('do not fit'),
+          ),
+        ),
+      );
+    },
+    timeout: const Timeout(Duration(minutes: 15)),
+    skip:
+        library != null &&
+            env['ML_STUDIO_TEST_TRAIN'] == '1' &&
+            env['ML_STUDIO_PYTHON'] != null
+        ? null
+        : 'set ML_STUDIO_BRIDGE and ML_STUDIO_TEST_TRAIN=1',
+  );
+  test(
+    'a workflow made in the app trains a model, scores it, and the project keeps the file',
+    () async {
+      final data = Directory.systemTemp.createTempSync('mlshost');
+      final project = Directory.systemTemp.createTempSync('mlsproj');
+      final dataset = makeDataset();
+      addTearDown(() {
+        data.deleteSync(recursive: true);
+        project.deleteSync(recursive: true);
+        dataset.deleteSync(recursive: true);
+      });
+      File(p.join(project.path, 'projectspec.json'))
+          .writeAsStringSync('{"version": 1, "name": "t"}');
+      final host = HostClient.start(
+        library: library!,
+        dataDir: data.path,
+        resources: env['ML_STUDIO_TEST_RESOURCES'],
+      );
+      addTearDown(host.close);
+      final projects = HostProjects(host)..current = project.path;
+      final projectId = await projects.idOf(project.path);
+      await host.call('dataset_mount', {
+        'projectId': projectId,
+        'path': dataset.path,
+        'name': 'colours',
+      });
+      final controller = WorkflowsController(HostWorkflowsBackend(host));
+      addTearDown(controller.dispose);
+
+      // Made as the screen makes it: a name, then the steps and their settings.
+      expect(await controller.create(projectId, 'first'), isNull);
+      final made = controller.workflow(projectId, 'first')!.copy();
+      made.steps
+        ..clear()
+        ..addAll([
+          WorkflowStep(
+            id: 'train',
+            kind: 'train',
+            config: {
+              ...defaultsFor('train'),
+              'dataset': 'colours',
+              'name': 'colours',
+              'model': 'simple_cnn',
+              'epochs': 1,
+              'batch_size': 8,
+              'image_size': 32,
+              'lr': 0.01,
+              'device': 'cpu',
+            },
+          ),
+          WorkflowStep(
+            id: 'check',
+            kind: 'evaluate',
+            needs: ['train'],
+            config: {
+              ...defaultsFor('evaluate'),
+              'dataset': 'colours',
+              'model': {'from': 'train'},
+            },
+          ),
+        ]);
+      expect(await controller.save(projectId, made), isNull);
+      // The definition is a JSON file of the project; nothing else is needed to keep it.
+      final file = File(p.join(project.path, 'workflows', 'first.json'));
+      expect(file.existsSync(), isTrue);
+      expect(file.readAsStringSync(), contains('"from"'));
+
+      await controller.load(projectId);
+      expect(controller.workflow(projectId, 'first')!.sameAs(made), isTrue);
+      expect(await controller.start(projectId, 'first'), isNull);
+
+      // Follow it as the screen does: the host announces changes, and the runs are read again.
+      for (var i = 0; i < 360; i++) {
+        final runs = controller.runsOf(projectId, 'first');
+        if (runs.isNotEmpty && !runs.first.running) break;
+        await Future<void>.delayed(const Duration(milliseconds: 500));
+        await controller.refreshRuns(projectId);
+      }
+      final run = controller.runsOf(projectId, 'first').first;
+      final report = run.steps
+          .map((s) => '${s.id}: ${s.status} ${s.error ?? ''}')
+          .join('; ');
+      expect(run.status, 'completed', reason: report);
+      expect(run.steps.map((s) => s.status), [
+        'completed',
+        'completed',
+      ], reason: report);
+      expect(run.steps.first.output, endsWith('.onnx'));
+      expect(File(run.steps.first.output!).existsSync(), isTrue);
+      expect(run.steps.last.output, endsWith('.json'));
+
+      expect(await controller.remove(projectId, 'first'), isNull);
+      expect(file.existsSync(), isFalse);
+    },
+    timeout: const Timeout(Duration(minutes: 20)),
+    skip:
+        library != null &&
+            env['ML_STUDIO_TEST_TRAIN'] == '1' &&
+            env['ML_STUDIO_PYTHON'] != null
+        ? null
+        : 'set ML_STUDIO_BRIDGE and ML_STUDIO_TEST_TRAIN=1',
+  );
+
+  test(
+    'presets and mounts made in the app are files of the project and survive being read again',
+    () async {
+      final data = Directory.systemTemp.createTempSync('mlshost');
+      final project = Directory.systemTemp.createTempSync('mlsproj');
+      final samples = Directory.systemTemp.createTempSync('mlssamples');
+      addTearDown(() {
+        data.deleteSync(recursive: true);
+        project.deleteSync(recursive: true);
+        samples.deleteSync(recursive: true);
+      });
+      File(p.join(project.path, 'projectspec.json'))
+          .writeAsStringSync('{"version": 1, "name": "t"}');
+      final host = HostClient.start(
+        library: library!,
+        dataDir: data.path,
+        resources: env['ML_STUDIO_TEST_RESOURCES'],
+      );
+      addTearDown(host.close);
+      final projectId = await HostProjects(host).idOf(project.path);
+
+      // A preset: made, filled in as the panel fills it in, renamed, and read back.
+      final presets = PresetsController(HostPresetsBackend(host));
+      expect(
+        await presets.create(projectId, 'train', 'fast', defaultsFor('train')),
+        isNull,
+      );
+      final preset = presets.preset(projectId, 'train', 'fast')!.copy()
+        ..description = 'A quick try'
+        ..config['epochs'] = 2;
+      expect(await presets.save(projectId, preset), isNull);
+      final renamed = Preset(
+        kind: 'train',
+        name: 'quicker',
+        description: preset.description,
+        config: preset.config,
+      );
+      expect(await presets.save(projectId, renamed, replacing: 'fast'), isNull);
+      final file = File(
+        p.join(project.path, 'workflows', 'presets', 'train', 'quicker.json'),
+      );
+      expect(file.existsSync(), isTrue);
+      expect(
+        File(p.join(project.path, 'workflows', 'presets', 'train', 'fast.json'))
+            .existsSync(),
+        isFalse,
+      );
+      final again = PresetsController(HostPresetsBackend(host));
+      await again.load(projectId);
+      expect(again.presetsOf(projectId).single.config['epochs'], 2);
+      expect(again.presetsOf(projectId).single.description, 'A quick try');
+      expect(
+        await presets.save(projectId, Preset(kind: 'train', name: 'bad/name')),
+        isNotNull,
+      );
+      expect(
+        await presets.remove(projectId, again.presetsOf(projectId).single),
+        isNull,
+      );
+      expect(file.existsSync(), isFalse);
+
+      // A folder for notebooks: mounted by the project editor's call, listed, removed.
+      await host.call('directory_mount', {
+        'projectId': projectId,
+        'path': samples.path,
+        'name': 'samples',
+      });
+      final mounted =
+          await host.call('directory_mounts', {'projectId': projectId}) as List;
+      expect((mounted.single as Map)['name'], 'samples');
+      expect(
+        File(p.join(project.path, 'projectspec.json')).readAsStringSync(),
+        contains(samples.path),
+      );
+      await host.call('directory_unmount', {
+        'projectId': projectId,
+        'name': 'samples',
+      });
+      expect(
+        await host.call('directory_mounts', {'projectId': projectId}) as List,
+        isEmpty,
+      );
+    },
+    timeout: const Timeout(Duration(minutes: 2)),
+    skip: run ? null : 'set ML_STUDIO_BRIDGE and ML_STUDIO_TEST_ENV=1',
+  );
+
+  test(
+    'a run installs the packages it imports into the project before it starts',
+    () async {
+      final data = Directory.systemTemp.createTempSync('mlshost');
+      final project = Directory.systemTemp.createTempSync('mlsproj');
+      addTearDown(() {
+        data.deleteSync(recursive: true);
+        project.deleteSync(recursive: true);
+      });
+      File(p.join(project.path, 'projectspec.json'))
+          .writeAsStringSync('{"version": 1, "name": "t"}');
+      final host = HostClient.start(
+        library: library!,
+        dataDir: data.path,
+        resources: env['ML_STUDIO_TEST_RESOURCES'],
+      );
+      addTearDown(host.close);
+      final projects = HostProjects(host);
+      final packages = HostPackagesBackend(host, projects);
+      final projectId = await projects.idOf(project.path);
+      final source = File(p.join(project.path, 'm.pkl'))
+        ..writeAsBytesSync([0x80, 0x04, 0x4e, 0x2e]);
+
+      // No environment and no numpy: starting a load makes the environment and installs numpy, unasked.
+      final started = (await host.call('run_start', {
+        'start': {
+          'projectId': projectId,
+          'kind': 'load',
+          'name': 'load',
+          'config': {'source': source.path, 'consent': true},
+        },
+      }) as Map);
+      final names = [
+        for (final item
+            in (await packages.run('1', envList, {
+                  'project': project.path,
+                }).toList()).last.details!['packages']
+                as List)
+          (item as Map)['name'].toString().toLowerCase(),
+      ];
+      expect(
+        names,
+        contains('numpy'),
+        reason: 'installed by the run: ${started['id']}',
+      );
+    },
+    timeout: const Timeout(Duration(minutes: 6)),
+    skip: run ? null : 'set ML_STUDIO_BRIDGE and ML_STUDIO_TEST_ENV=1',
+  );
+}
+
+/// What a packaged app does: nothing is told where Python is. The host finds the app's own Python and the runtime in the
+/// resources the bundle plugin put into the app. Needs ML_STUDIO_BRIDGE (the app's own library) and
+/// ML_STUDIO_TEST_RESOURCES (the folder holding `python/` and `runtime/`), and neither ML_STUDIO_PYTHON nor
+/// ML_STUDIO_RUNTIME, which would win.
+void packagedAppTests() {
+  final env = Platform.environment;
+  final library = env['ML_STUDIO_BRIDGE'];
+  final resources = env['ML_STUDIO_TEST_RESOURCES'];
+  final ready =
+      library != null &&
+      resources != null &&
+      env['ML_STUDIO_PYTHON'] == null &&
+      env['ML_STUDIO_RUNTIME'] == null;
+  test(
+    "the app's own Python and runtime are found in the bundle and serve",
+    () async {
+      final data = Directory.systemTemp.createTempSync('mlshost');
+      addTearDown(() => data.deleteSync(recursive: true));
+      final host = HostClient.start(
+        library: library!,
+        dataDir: data.path,
+        resources: resources,
+      );
+      addTearDown(host.close);
+      final worker = WorkerManager(host, projects: HostProjects(host));
+      addTearDown(worker.dispose);
+      await worker.start();
+      expect(
+        worker.state,
+        WorkerState.ready,
+        reason: '${worker.error?.message}',
+      );
+      expect(worker.info!.supportedFormats, contains('onnx'));
+    },
+    timeout: const Timeout(Duration(minutes: 3)),
+    skip: ready ? null : 'set ML_STUDIO_BRIDGE and ML_STUDIO_TEST_RESOURCES, and unset ML_STUDIO_PYTHON and ML_STUDIO_RUNTIME',
   );
 }

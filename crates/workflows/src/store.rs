@@ -1,4 +1,4 @@
-//! Workflows as YAML files in one folder (`<project>/workflows/`), one file per workflow: `<name>.yaml`.
+//! Workflows as JSON files in one folder (`<project>/workflows/`), one file per workflow: `<name>.json`.
 
 use std::fs;
 use std::io;
@@ -7,10 +7,10 @@ use std::path::{Path, PathBuf};
 use serde::Serialize;
 use ts_rs::TS;
 
+use crate::json::{from_json, to_json, FileError};
 use crate::model::{valid_name, validate, Workflow};
-use crate::yaml::{from_yaml, to_yaml, YamlError};
 
-const EXT: &str = ".yaml";
+const EXT: &str = ".json";
 
 /// A workflow file that could not be used, and why. Listed, not hidden: a typo must be visible.
 #[derive(Debug, Clone, Serialize, TS, PartialEq, Eq)]
@@ -52,23 +52,23 @@ pub fn save(dir: &Path, workflow: &Workflow) -> Result<(), String> {
     }
     let target = file(dir, &workflow.name)?;
     fs::create_dir_all(dir).map_err(io_message)?;
-    let temp = target.with_extension("yaml.part");
-    fs::write(&temp, to_yaml(workflow)).map_err(io_message)?;
+    let temp = target.with_extension("json.part");
+    fs::write(&temp, to_json(workflow)).map_err(io_message)?;
     fs::rename(&temp, &target).map_err(io_message)
 }
 
-fn read(path: &Path, name: &str) -> Result<Workflow, YamlError> {
-    let text = fs::read_to_string(path).map_err(|e| YamlError {
+fn read(path: &Path, name: &str) -> Result<Workflow, FileError> {
+    let text = fs::read_to_string(path).map_err(|e| FileError {
         message: format!("The file cannot be read: {e}"),
         line: None,
         column: None,
     })?;
-    let workflow = from_yaml(name, &text)?;
+    let workflow = from_json(name, &text)?;
     let problems = validate(&workflow);
     if problems.is_empty() {
         Ok(workflow)
     } else {
-        Err(YamlError {
+        Err(FileError {
             message: problems.join(" "),
             line: None,
             column: None,
@@ -138,33 +138,4 @@ pub fn delete(dir: &Path, name: &str) -> Result<(), String> {
         Err(e) if e.kind() == io::ErrorKind::NotFound => Ok(()),
         Err(e) => Err(io_message(e)),
     }
-}
-
-/// Moves workflows kept as JSON by an earlier version (`<name>.workflow.json`) into YAML files. A JSON file is
-/// removed only after its YAML file is written; one whose YAML twin exists, or that cannot be read, is left alone.
-/// Returns the names moved.
-pub fn migrate_json(old_dir: &Path, new_dir: &Path) -> Vec<String> {
-    let Ok(entries) = fs::read_dir(old_dir) else {
-        return vec![];
-    };
-    let mut moved = vec![];
-    for entry in entries.filter_map(Result::ok) {
-        let file_name = entry.file_name().to_string_lossy().to_string();
-        let Some(name) = file_name.strip_suffix(".workflow.json") else {
-            continue;
-        };
-        let Ok(text) = fs::read_to_string(entry.path()) else {
-            continue;
-        };
-        let Ok(workflow) = serde_json::from_str::<Workflow>(&text) else {
-            continue;
-        };
-        if workflow.name != name || new_dir.join(format!("{name}{EXT}")).exists() {
-            continue;
-        }
-        if save(new_dir, &workflow).is_ok() && fs::remove_file(entry.path()).is_ok() {
-            moved.push(name.to_string());
-        }
-    }
-    moved
 }

@@ -255,4 +255,47 @@ describe("ModelViewer", () => {
     fireEvent.click(within(screen.getByRole("dialog")).getByText("Convert"));
     await waitFor(() => expect(screen.getByRole("alert").textContent).toContain("needs the Python package 'joblib'"));
   });
+
+  it("offers to make weights runnable, asks which structure and how big, and needs no tick because nothing in the file runs", async () => {
+    const makeRunnable = vi.fn(async () => aRun);
+    const started = vi.fn();
+    render(<ModelViewer api={{ ...apiOf(overview({ format: "pytorch", nodeCount: 0, tensorCount: 4, details: { layout: "state_dict" } })), makeRunnable }} onStarted={started} />);
+    fireEvent.change(screen.getByLabelText("Model file"), { target: { value: "/m/best.pt" } });
+    fireEvent.click(screen.getByText("Inspect"));
+    await screen.findByLabelText("Model summary");
+    expect(screen.queryByText("Convert to ONNX…")).toBeNull();
+    fireEvent.click(screen.getByText("Make runnable (ONNX)…"));
+    const dialog = screen.getByRole("dialog");
+    expect(dialog.textContent).toContain("Nothing in the file runs");
+    expect(dialog.textContent).toContain("/m/best.pt");
+    fireEvent.change(within(dialog).getByLabelText("Picture size"), { target: { value: "3" } });
+    expect((within(dialog).getByText("Make the model") as HTMLButtonElement).disabled).toBe(true);
+    fireEvent.change(within(dialog).getByLabelText("Picture size"), { target: { value: "64" } });
+    fireEvent.change(within(dialog).getByLabelText("Structure"), { target: { value: "resnet18" } });
+    fireEvent.change(within(dialog).getByLabelText("Class names"), { target: { value: "cat, dog" } });
+    fireEvent.click(within(dialog).getByText("Make the model"));
+    await waitFor(() => expect(started).toHaveBeenCalledWith(aRun));
+    expect(makeRunnable).toHaveBeenCalledWith("/m/best.pt", { architecture: "resnet18", classNames: ["cat", "dog"], imageSize: 64 });
+    expect(screen.queryByRole("dialog")).toBeNull();
+  });
+
+  it("leaves the structure to the app by default, and offers nothing for whole models, operators or other formats", async () => {
+    const makeRunnable = vi.fn(async () => aRun);
+    const { unmount } = render(<ModelViewer api={{ ...apiOf(overview({ format: "safetensors", nodeCount: 0, tensorCount: 2, details: {} })), makeRunnable }} />);
+    fireEvent.change(screen.getByLabelText("Model file"), { target: { value: "/m/w.safetensors" } });
+    fireEvent.click(screen.getByText("Inspect"));
+    await screen.findByLabelText("Model summary");
+    fireEvent.click(screen.getByText("Make runnable (ONNX)…"));
+    fireEvent.click(within(screen.getByRole("dialog")).getByText("Make the model"));
+    await waitFor(() => expect(makeRunnable).toHaveBeenCalledWith("/m/w.safetensors", { architecture: null, classNames: null, imageSize: 224 }));
+    unmount();
+    for (const shown of [pickled(), small, overview({ format: "gguf", nodeCount: 0, tensorCount: 3, details: {} })]) {
+      const { unmount: done } = render(<ModelViewer api={{ ...apiOf(shown), makeRunnable }} />);
+      fireEvent.change(screen.getByLabelText("Model file"), { target: { value: "/m/x" } });
+      fireEvent.click(screen.getByText("Inspect"));
+      await screen.findByLabelText("Model summary");
+      expect(screen.queryByText("Make runnable (ONNX)…")).toBeNull();
+      done();
+    }
+  });
 });

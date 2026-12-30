@@ -245,7 +245,7 @@ async fn cancelled_before_the_start_runs_nothing() {
 }
 
 #[test]
-fn a_workflow_is_written_as_readable_yaml_and_reads_back_the_same_in_order() {
+fn a_workflow_is_written_as_readable_json_and_reads_back_the_same_in_order() {
     let w = wf(vec![
         step(
             "zeta",
@@ -260,13 +260,17 @@ fn a_workflow_is_written_as_readable_yaml_and_reads_back_the_same_in_order() {
             json!({"model": {"from": "zeta"}, "dataset": "faces"}),
         ),
     ]);
-    let text = to_yaml(&w);
-    assert!(text.contains("zeta:\n    kind: train"), "{text}");
+    let text = to_json(&w);
     assert!(
-        text.contains("needs:\n    - zeta") || text.contains("needs:\n      - zeta"),
+        text.contains("\"zeta\": {\n      \"kind\": \"train\""),
         "{text}"
     );
-    let back = from_yaml("flow", &text).unwrap();
+    assert!(
+        text.contains("\"needs\": [\n        \"zeta\"\n      ]"),
+        "{text}"
+    );
+    assert!(text.find("zeta").unwrap() < text.find("alpha").unwrap());
+    let back = from_json("flow", &text).unwrap();
     assert_eq!(
         back, w,
         "steps keep the order they were written in, not alphabetical"
@@ -275,8 +279,18 @@ fn a_workflow_is_written_as_readable_yaml_and_reads_back_the_same_in_order() {
 
 #[test]
 fn a_hand_written_file_is_read_and_a_step_without_settings_is_allowed() {
-    let text = "# my pipeline\nsteps:\n  fit:\n    kind: train   # the long one\n    with: {dataset: data/faces, epochs: 5}\n  look:\n    kind: evaluate\n    needs: [fit]\n    with:\n      model: {from: fit}\n      dataset: data/faces\n  empty:\n    kind: train\n";
-    let w = from_yaml("mine", text).unwrap();
+    let text = r#"{
+  "steps": {
+    "fit": { "kind": "train", "with": { "dataset": "data/faces", "epochs": 5 } },
+    "look": {
+      "kind": "evaluate",
+      "needs": ["fit"],
+      "with": { "model": { "from": "fit" }, "dataset": "data/faces" }
+    },
+    "empty": { "kind": "train" }
+  }
+}"#;
+    let w = from_json("mine", text).unwrap();
     assert_eq!(
         w.steps.iter().map(|s| s.id.as_str()).collect::<Vec<_>>(),
         vec!["fit", "look", "empty"]
@@ -287,30 +301,34 @@ fn a_hand_written_file_is_read_and_a_step_without_settings_is_allowed() {
 
 #[test]
 fn mistakes_in_a_file_say_which_line() {
-    let typo = from_yaml("w", "steps:\n  a:\n    kind: train\n    nedes: [b]\n").unwrap_err();
-    assert!(typo.message.contains("nedes"), "{typo}");
-    assert_eq!(typo.line, Some(4));
-    let no_kind = from_yaml("w", "steps:\n  a:\n    with: {}\n").unwrap_err();
-    assert!(no_kind.message.contains("kind"), "{no_kind}");
-    let dup = from_yaml(
+    let typo = from_json(
         "w",
-        "steps:\n  a:\n    kind: train\n  a:\n    kind: train\n",
+        "{\n  \"steps\": {\n    \"a\": {\n      \"kind\": \"train\",\n      \"nedes\": [\"b\"]\n    }\n  }\n}",
+    )
+    .unwrap_err();
+    assert!(typo.message.contains("nedes"), "{typo}");
+    assert_eq!(typo.line, Some(5));
+    let no_kind = from_json("w", "{\"steps\": {\"a\": {\"with\": {}}}}").unwrap_err();
+    assert!(no_kind.message.contains("kind"), "{no_kind}");
+    let dup = from_json(
+        "w",
+        "{\"steps\": {\"a\": {\"kind\": \"train\"}, \"a\": {\"kind\": \"train\"}}}",
     )
     .unwrap_err();
     assert!(dup.message.contains("two steps are called"), "{dup}");
-    assert!(from_yaml("w", "steps: [1]\n").is_err());
-    assert!(from_yaml("w", "extra: 1\nsteps: {}\n")
+    assert!(from_json("w", "{\"steps\": [1]}").is_err());
+    assert!(from_json("w", "{\"extra\": 1, \"steps\": {}}")
         .unwrap_err()
         .message
         .contains("extra"));
-    assert!(from_yaml("w", "steps:\n  a: {kind: train\n")
+    assert!(from_json("w", "{\"steps\": {\"a\": {\"kind\": \"train\"")
         .unwrap_err()
         .line
         .is_some());
 }
 
 #[test]
-fn workflows_are_saved_listed_loaded_and_deleted_as_yaml_files() {
+fn workflows_are_saved_listed_loaded_and_deleted_as_json_files() {
     let dir = tempfile::tempdir().unwrap();
     let folder = dir.path().join("workflows");
     assert!(store::list(&folder).workflows.is_empty());
@@ -318,7 +336,7 @@ fn workflows_are_saved_listed_loaded_and_deleted_as_yaml_files() {
     let mut other = pipeline();
     other.name = "Another one".into();
     store::save(&folder, &other).unwrap();
-    assert!(folder.join("flow.yaml").is_file());
+    assert!(folder.join("flow.json").is_file());
     let listing = store::list(&folder);
     assert_eq!(
         listing
@@ -354,21 +372,22 @@ fn broken_files_are_listed_with_their_reason_and_line_not_hidden() {
     let dir = tempfile::tempdir().unwrap();
     store::save(dir.path(), &pipeline()).unwrap();
     std::fs::write(
-        dir.path().join("typo.yaml"),
-        "steps:\n  a:\n    kind: train\n    nedes: []\n",
+        dir.path().join("typo.json"),
+        "{\n  \"steps\": {\n    \"a\": {\n      \"kind\": \"train\",\n      \"nedes\": []\n    }\n  }\n}",
     )
     .unwrap();
     std::fs::write(
-        dir.path().join("circle.yaml"),
-        "steps:\n  a: {kind: train, needs: [b]}\n  b: {kind: train, needs: [a]}\n",
+        dir.path().join("circle.json"),
+        "{\"steps\": {\"a\": {\"kind\": \"train\", \"needs\": [\"b\"]}, \"b\": {\"kind\": \"train\", \"needs\": [\"a\"]}}}",
     )
     .unwrap();
     std::fs::write(
-        dir.path().join("bad/name.yaml".replace('/', "_")),
-        "steps: {}\n",
+        dir.path().join("bad/name.json".replace('/', "_")),
+        "{\"steps\": {}}",
     )
     .unwrap();
     std::fs::write(dir.path().join("notes.txt"), "not a workflow").unwrap();
+    std::fs::create_dir_all(dir.path().join("presets")).unwrap();
     let listing = store::list(dir.path());
     assert_eq!(listing.workflows.len(), 1);
     let by_file = |f: &str| {
@@ -378,12 +397,16 @@ fn broken_files_are_listed_with_their_reason_and_line_not_hidden() {
             .find(|p| p.file == f)
             .unwrap_or_else(|| panic!("{f}: {:?}", listing.problems))
     };
-    assert!(by_file("typo.yaml").message.contains("nedes") && by_file("typo.yaml").line == Some(4));
-    assert!(by_file("circle.yaml").message.contains("circle"));
-    assert!(by_file("bad_name.yaml")
+    assert!(by_file("typo.json").message.contains("nedes") && by_file("typo.json").line == Some(5));
+    assert!(by_file("circle.json").message.contains("circle"));
+    assert!(by_file("bad_name.json")
         .message
         .contains("at least one step"));
-    assert_eq!(listing.problems.len(), 3);
+    assert_eq!(
+        listing.problems.len(),
+        3,
+        "a folder such as presets/ is not a workflow"
+    );
 }
 
 #[test]
@@ -400,42 +423,4 @@ fn the_store_refuses_bad_workflows_and_names_that_leave_the_folder() {
     named.name = "a/b".into();
     assert!(store::save(dir.path(), &named).is_err());
     assert!(std::fs::read_dir(dir.path()).unwrap().next().is_none());
-}
-
-#[test]
-fn json_workflows_of_the_earlier_version_move_to_yaml_without_losing_anything() {
-    let dir = tempfile::tempdir().unwrap();
-    let (old, new) = (dir.path().join("old"), dir.path().join("new"));
-    std::fs::create_dir_all(&old).unwrap();
-    let w = pipeline();
-    std::fs::write(
-        old.join("flow.workflow.json"),
-        serde_json::to_string_pretty(&w).unwrap(),
-    )
-    .unwrap();
-    let mut twin = pipeline();
-    twin.name = "twin".into();
-    std::fs::write(
-        old.join("twin.workflow.json"),
-        serde_json::to_string(&twin).unwrap(),
-    )
-    .unwrap();
-    store::save(&new, &twin).unwrap();
-    std::fs::write(old.join("broken.workflow.json"), "{nope").unwrap();
-    assert_eq!(store::migrate_json(&old, &new), vec!["flow".to_string()]);
-    assert_eq!(store::load(&new, "flow").unwrap(), w);
-    assert!(
-        !old.join("flow.workflow.json").exists(),
-        "removed once the YAML is written"
-    );
-    assert!(
-        old.join("twin.workflow.json").exists(),
-        "a twin already in YAML is left alone"
-    );
-    assert!(
-        old.join("broken.workflow.json").exists(),
-        "an unreadable file is left alone"
-    );
-    assert!(store::migrate_json(&old, &new).is_empty());
-    assert!(store::migrate_json(&dir.path().join("none"), &new).is_empty());
 }

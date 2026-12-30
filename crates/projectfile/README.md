@@ -1,23 +1,36 @@
 # projectfile
 
-A project is a folder, and its definition is YAML in that folder. This project reads and checks
-`mlstudio.yaml`, the manifest at the project's root:
+A project is a folder, and its definition is one JSON file in it. This crate reads, checks and writes `projectspec.json`, the
+file at the project's root (the whole layout is in `docs/project-structure.md`):
 
-```yaml
-version: 1
-name: Faces                       # informational
-python:
-  interpreter: .mlstudio/python/.venv/bin/python   # relative to the project, or absolute
-sandbox:
-  network: false                  # may notebook kernels use the network?
-  readable: [data]                # more folders kernels may read (the project itself is always writable)
-datasets:                         # names to use in workflows instead of paths
-  faces: data/faces
+```json
+{
+  "version": 1,
+  "name": "Faces",
+  "description": "Finds faces",
+  "python": { "version": "3.12", "interpreter": ".venv/bin/python" },
+  "preferences": { "default_format": "onnx", "show_warnings": true, "auto_fit_on_open": true, "copy_external_data": false },
+  "sandbox": { "network": false, "readable": ["data"] },
+  "mounts": {
+    "datasets": ["/data/coco", { "name": "faces", "path": "data/faces" }],
+    "dir": ["/data/samples"]
+  },
+  "artifacts": {
+    "models": ["artifacts/models/net.onnx"],
+    "weights": ["artifacts/weights/resnet.safetensors"]
+  }
+}
 ```
 
-- Unknown keys are **errors**, not ignored (a typo in `netwrok:` must not silently leave the network closed).
-- Errors say the line and column.
-- Relative paths are relative to the project folder; `resolve_config` turns a workflow step's dataset name or
-  relative path into a full path, so a workflow written on one machine runs from a clone on another.
-- Nothing here writes the file except `create`, which makes a first manifest and **never replaces one**: the app does
-  not rewrite a manifest someone wrote by hand (their comments would be lost).
+- Unknown keys are **errors**, not ignored (a typo in `"netwrok"` must not silently leave the network closed). Errors say the
+  line and column.
+- What the project **asks for** (`python.interpreter`, `sandbox`, and mounts outside the project) is `Manifest::grants()`; its
+  fingerprint is what a person approves. `description`, `python.version`, `preferences`, `artifacts` and mounts inside the
+  project ask for nothing.
+- Relative paths are relative to the project folder; `resolve_config` turns a workflow step's dataset name or relative path into
+  a full path, so a workflow written on one machine runs from a clone on another.
+- A mount's name is its folder's name unless the entry is `{ "name", "path" }`.
+- `artifacts` lists files inside the project, relative to it.
+- `create` makes a first file and **never replaces one**. `update` changes the file that is there, whole-or-nothing, and
+  refuses (changes nothing) when the file cannot be read or what results is not valid; the app uses it for `description`,
+  `python.version`, `preferences`, `mounts` and `artifacts`, never for what the project asks for.

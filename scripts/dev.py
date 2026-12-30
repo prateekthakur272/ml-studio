@@ -63,6 +63,7 @@ PROJECTS = {
     "crates/sandbox": {k: [(".", c) for c in v] for k, v in CRATE.items()},
     "integrations/git": {k: [(".", c) for c in v] for k, v in CRATE.items()},
     "integrations/devtools": {k: [(".", c) for c in v] for k, v in CRATE.items()},
+    "integrations/jupyter": {k: [(".", c) for c in v] for k, v in CRATE.items()},
     "packages/shared-types": {k: [(".", c) for c in v] for k, v in TYPES.items()},
     "crates/studio-host": {k: [(".", c) for c in v] for k, v in CRATE.items()},
     "crates/studio-bridge": {k: [(".", c) for c in v] for k, v in CRATE.items()},

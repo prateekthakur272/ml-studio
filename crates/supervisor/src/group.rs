@@ -9,6 +9,7 @@ mod imp {
     #[derive(Debug, Clone, Copy)]
     pub enum Sig {
         Hangup,
+        Interrupt,
         Term,
         Kill,
     }
@@ -24,6 +25,7 @@ mod imp {
         pub fn signal(&self, sig: Sig) {
             let signal = match sig {
                 Sig::Hangup => Signal::SIGHUP,
+                Sig::Interrupt => Signal::SIGINT,
                 Sig::Term => Signal::SIGTERM,
                 Sig::Kill => Signal::SIGKILL,
             };
@@ -50,6 +52,7 @@ mod imp {
 
     #[derive(Debug, Clone, Copy)]
     pub enum Sig {
+        Interrupt,
         Hangup,
         Term,
         Kill,

@@ -243,6 +243,14 @@ pub(crate) async fn python_of(state: &AppState, project_id: &str) -> Reply<(Path
     Ok((PathBuf::from(project.root_path), python))
 }
 
+/// Like `python_of`, for what starts the project's code or tools (the language server, the debugger): a project with no
+/// Python gets its environment made first. Lint and format, which run on every edit, do not.
+pub(crate) async fn python_of_making(app: &App, project_id: &str) -> Reply<(PathBuf, PathBuf)> {
+    let project = app.state().core.projects.get(project_id).await?;
+    let python = crate::python::ensure_project_python(app, project_id).await?;
+    Ok((PathBuf::from(project.root_path), python))
+}
+
 /// Problems in the editor's text (unsaved edits included), by Ruff on the project's own Python.
 pub async fn lint_file(
     app: &App,

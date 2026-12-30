@@ -99,7 +99,15 @@ def load_weights(torch, model, path: str) -> None:
     try:
         loaded = torch.load(path, map_location="cpu", weights_only=True)
     except Exception as error:
-        fail(f"The weights file could not be read as plain weights: {str(error)[:200]}")
+        text = str(error)
+        if "weights_only" in text or "Weights only" in text or "Unsupported global" in text:
+            fail(
+                "The weights file holds more than plain weights (a checkpoint with its code), "
+                "so it is not opened here: that would run code from it. Choose a file of plain "
+                "weights, or import the checkpoint as a model file first."
+            )
+        reason = " ".join(text.split())[:200]
+        fail(f"The weights file could not be read as plain weights: {reason}")
     if isinstance(loaded, dict) and isinstance(loaded.get("state_dict"), dict):
         loaded = loaded["state_dict"]
     if not isinstance(loaded, dict):

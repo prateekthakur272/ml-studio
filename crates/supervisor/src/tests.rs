@@ -219,6 +219,40 @@ async fn stopping_ends_the_whole_tree_not_just_the_parent() {
     assert!(gone(child).await, "the grandchild was left running");
 }
 
+#[cfg(unix)]
+#[tokio::test]
+async fn an_interrupt_reaches_the_program_without_ending_it() {
+    let sup = sup();
+    // Prints when it gets SIGINT and keeps going; a finished or unknown process cannot be interrupted.
+    let id = sup
+        .spawn(sh(
+            "trap 'echo got-interrupt' INT; echo ready; while true; do sleep 0.1; done",
+        ))
+        .await
+        .unwrap();
+    for _ in 0..100 {
+        if text(&sup, &id).await.contains("ready") {
+            break;
+        }
+        tokio::time::sleep(std::time::Duration::from_millis(50)).await;
+    }
+    sup.interrupt(&id).unwrap();
+    for _ in 0..100 {
+        if text(&sup, &id).await.contains("got-interrupt") {
+            break;
+        }
+        tokio::time::sleep(std::time::Duration::from_millis(50)).await;
+    }
+    assert!(text(&sup, &id).await.contains("got-interrupt"));
+    assert!(sup.interrupt("nope").is_err());
+    sup.stop(&id).unwrap();
+    sup.wait(&id).await.unwrap();
+    assert!(
+        sup.interrupt(&id).is_err(),
+        "a finished process cannot be interrupted"
+    );
+}
+
 #[tokio::test]
 async fn a_process_that_ignores_the_gentle_signal_is_killed_after_the_grace_period() {
     let sup = sup();

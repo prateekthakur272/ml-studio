@@ -5,7 +5,7 @@ folders, or make the app run a program just by being opened.
 
 ## What needs approval
 
-`projectfile::Grants`: the three things in `mlstudio.yaml` that run or expose something.
+`projectfile::Grants`: the three things in `projectspec.yaml` that run or expose something.
 
 | In the manifest | What it lets the project do |
 |---|---|
@@ -35,7 +35,7 @@ Nothing else is a grant: `name`, `datasets` and comments never ask.
   starts until decided and to allow only projects they trust, and offers "Allow these" and "Review the file". It reads
   again on window focus, on editor saves and after a decision; a changed request replaces the old one on screen.
 - **`.mlstudio/sandbox.json` is no longer read.** It was a second way for a cloned repository to open the network with
-  no approval step. (Existing projects must move its settings into `mlstudio.yaml`; they will see the prompt once.)
+  no approval step. (Existing projects must move its settings into `projectspec.yaml`; they will see the prompt once.)
 
 ## Tests
 

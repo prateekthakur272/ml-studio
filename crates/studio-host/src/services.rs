@@ -169,7 +169,8 @@ pub(crate) async fn spec_for(
     spec.start_timeout = std::time::Duration::from_secs(90);
     // The service runs in the project's sandbox. Where it starts the project's own code (kernels, training) that
     // code's Python must be readable too, and the children inherit the sandbox.
-    if role != Role::Camera {
+    // Linux's sandbox gives a process an empty /dev, so a camera could not be listed there.
+    if role != Role::Camera || cfg!(target_os = "macos") {
         let python = match role {
             Role::Notebook | Role::Tasks => project_python(state, project_id).await.ok(),
             _ => None,

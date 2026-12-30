@@ -16,8 +16,7 @@ import tempfile
 import time
 from pathlib import Path
 
-from services import conversion
-from services.log import log
+from services import conversion, requirements
 from services.sandbox import confine
 
 TASK_TYPE = "load.pickled_model"
@@ -65,9 +64,11 @@ def load(
     if source.suffix.lower() not in SUFFIXES:
         raise LoadError("Only PyTorch checkpoints and pickle files can be loaded this way.")
     try:
-        needs = ["torch"] if source.suffix.lower() in {".pt", ".pth", ".bin", ".ckpt"} else []
         program, readable = conversion.project_interpreter(
-            project, ["numpy", *needs], "export.py", python=python
+            project,
+            requirements.modules(TASK_TYPE, {"source": str(source)}),
+            "export.py",
+            python=python,
         )
     except conversion.ConversionError as error:
         raise LoadError(str(error)) from error
@@ -80,7 +81,7 @@ def load(
             [*program, "load", "--input", copied.name, "--name", source.name], work, readable
         )
         if not confined:
-            log("warning", "INVALID_REQUEST", "no sandbox here: loading unconfined")
+            raise LoadError(conversion.NO_SANDBOX)
         with (work / "load.log").open("w+b") as log_file:
             process = subprocess.Popen(
                 command,

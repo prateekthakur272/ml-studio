@@ -36,7 +36,13 @@ def make(tmp_path: Path, code: str, project: Path) -> None:
 
 def run(tmp_path: Path, source: Path, project: Path, consent: bool = True):
     manager = tasks.TaskManager()
-    config = {"source": str(source), "output_dir": str(tmp_path / "out"), "project": str(project)}
+    config = {
+        "source": str(source),
+        "output_dir": str(tmp_path / "out"),
+        "project": str(project),
+        # The app names the project's Python; the runtime does not look for it.
+        "python": str(project / ".venv" / "bin" / "python"),
+    }
     if consent:
         config["allow_code_execution"] = True
     task = manager.start("t", pickle_loader.TASK_TYPE, json.dumps(config).encode())

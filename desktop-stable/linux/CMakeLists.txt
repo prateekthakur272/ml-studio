@@ -91,6 +91,18 @@ install(CODE "
 set(INSTALL_BUNDLE_DATA_DIR "${CMAKE_INSTALL_PREFIX}/data")
 set(INSTALL_BUNDLE_LIB_DIR "${CMAKE_INSTALL_PREFIX}/lib")
 
+# ML Studio's own Python, runtime, uv and host library (docs/rewrite/packaging.md), made on every build. NOT VERIFIED on Linux.
+if(NOT "$ENV{ML_STUDIO_BUNDLE}" STREQUAL "0")
+  set(ML_BUNDLE "${CMAKE_CURRENT_SOURCE_DIR}/../bundle")
+  add_custom_target(mlstudio_package ALL
+    COMMAND python3 "${CMAKE_CURRENT_SOURCE_DIR}/../../scripts/mlstudio_pack.py" build --out "${ML_BUNDLE}" --bridge
+    VERBATIM)
+  add_dependencies(${BINARY_NAME} mlstudio_package)
+  install(DIRECTORY "${ML_BUNDLE}/python" "${ML_BUNDLE}/runtime" "${ML_BUNDLE}/uv"
+    DESTINATION "${INSTALL_BUNDLE_DATA_DIR}/mlstudio" COMPONENT Runtime)
+  install(FILES "${ML_BUNDLE}/lib/libmlstudio_bridge.so" DESTINATION "${INSTALL_BUNDLE_LIB_DIR}" COMPONENT Runtime)
+endif()
+
 install(TARGETS ${BINARY_NAME} RUNTIME DESTINATION "${CMAKE_INSTALL_PREFIX}"
   COMPONENT Runtime)
 

@@ -38,17 +38,8 @@ class RuntimeBackend implements PlaygroundBackend {
 
   final WorkerManager worker;
 
-  RuntimeClient _client({String? operation}) {
-    final client = worker.client;
-    if (client == null) {
-      throw AppError(
-        ErrorCode.workerDisconnected,
-        'Models run in the Python worker, and it is stopped. Start it in '
-        'Settings, then try again.',
-        component: 'playground',
-        recoverable: true,
-      );
-    }
+  Future<RuntimeClient> _client({String? operation}) async {
+    final client = await worker.ensureClient();
     final operations = worker.info?.supportedOperations;
     if (operation != null &&
         operations != null &&
@@ -72,8 +63,8 @@ class RuntimeBackend implements PlaygroundBackend {
   }
 
   @override
-  Future<ModelSignature> describe(String path) =>
-      _client(operation: 'inference.run').describeModel(path);
+  Future<ModelSignature> describe(String path) async =>
+      (await _client(operation: 'inference.run')).describeModel(path);
 
   @override
   Future<InferenceResult> run(
@@ -83,7 +74,7 @@ class RuntimeBackend implements PlaygroundBackend {
     Uint8List? image,
     String provider = '',
     Future<void>? cancelWhen,
-  }) => _client(operation: 'inference.run').runInference(
+  }) async => (await _client(operation: 'inference.run')).runInference(
     path,
     mode,
     options,
@@ -93,7 +84,7 @@ class RuntimeBackend implements PlaygroundBackend {
   );
 
   @override
-  Future<CameraList> listCameras() => _client().listCameras();
+  Future<CameraList> listCameras() async => (await _client()).listCameras();
 
   @override
   Stream<CameraFrameResult> streamCamera(
@@ -102,11 +93,13 @@ class RuntimeBackend implements PlaygroundBackend {
     Map<String, Object?> options, {
     String provider = '',
     double maxFps = 0,
-  }) => _client(operation: 'inference.run').streamCamera(
-    path,
-    cameraIndex,
-    options,
-    provider: provider,
-    maxFps: maxFps,
+  }) => Stream.fromFuture(_client(operation: 'inference.run')).asyncExpand(
+    (client) => client.streamCamera(
+      path,
+      cameraIndex,
+      options,
+      provider: provider,
+      maxFps: maxFps,
+    ),
   );
 }

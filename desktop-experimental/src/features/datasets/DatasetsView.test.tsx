@@ -151,7 +151,7 @@ describe("DatasetsView", () => {
     const api = apiOf({ mounts: vi.fn(async () => [declared]), mount: vi.fn(async (path: string, name?: string) => mountInfo({ name, path })) });
     render(<DatasetsView api={api} />);
     const item = await screen.findByLabelText("Dataset faces");
-    expect(item.textContent).toContain("Named in mlstudio.yaml, not mounted here");
+    expect(item.textContent).toContain("Named in projectspec.json, not mounted here");
     expect(item.textContent).toContain("Not found on this computer");
     expect((within(item).getByText("faces") as HTMLButtonElement).disabled).toBe(true);
     expect(within(item).queryByText("Unmount")).toBeNull();
@@ -162,5 +162,27 @@ describe("DatasetsView", () => {
   it("shows where the project file says a mounted dataset is, when it is somewhere else here", async () => {
     render(<DatasetsView api={apiOf({ mounts: vi.fn(async () => [mountInfo({ declaredPath: "/authors/machine/faces" })]) })} />);
     expect((await screen.findByLabelText("Dataset faces")).textContent).toContain("The project file says /authors/machine/faces");
+  });
+
+  it("lists the sample folders apart from the datasets, mounts and unmounts them, and has none without the api", async () => {
+    const mount = (name: string, path: string, source: "mounted" | "declared" = "mounted"): MountInfo => ({ name, path, source, exists: true, declaredPath: null });
+    let listed = [mount("samples", "/home/me/samples"), mount("more", "/x/more", "declared")];
+    const folders = {
+      list: vi.fn(async () => listed),
+      mount: vi.fn(async (path: string) => { const m = mount("new", path); listed = [...listed, m]; return m; }),
+      unmount: vi.fn(async (name: string) => { listed = listed.filter((m) => m.name !== name); }),
+    };
+    const { unmount } = render(<DatasetsView api={apiOf({ folders })} />);
+    const section = await screen.findByLabelText("Sample folders");
+    expect(within(section).getByLabelText("Sample folder samples").textContent).toContain("/home/me/samples");
+    expect(within(section).getByLabelText("Sample folder more").textContent).toContain("not mounted here");
+    expect(within(section).getByText(/MLSTUDIO_DIRECTORIES/)).toBeTruthy();
+    expect(screen.queryByLabelText("Dataset samples")).toBeNull();
+    fireEvent.click(within(within(section).getByLabelText("Sample folder samples")).getByText("Unmount"));
+    await waitFor(() => expect(folders.unmount).toHaveBeenCalledWith("samples"));
+    await waitFor(() => expect(screen.queryByLabelText("Sample folder samples")).toBeNull());
+    unmount();
+    render(<DatasetsView api={apiOf()} />);
+    expect(screen.queryByLabelText("Sample folders")).toBeNull();
   });
 });

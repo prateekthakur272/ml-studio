@@ -38,6 +38,33 @@ void main() {
       p.joinAll(['crates', 'studio-bridge', 'target', 'debug', name]),
     );
     expect(find(from: ['${directory.path}/a/b']), built);
+    // With both built, a developer's run takes the debug one.
+    final both = Directory.systemTemp.createTempSync('mlsboth');
+    addTearDown(() => both.deleteSync(recursive: true));
+    for (final profile in ['debug', 'release']) {
+      final library = File(
+        p.joinAll([
+          both.path,
+          'crates',
+          'studio-bridge',
+          'target',
+          profile,
+          name,
+        ]),
+      )..createSync(recursive: true);
+      expect(library.existsSync(), isTrue);
+    }
+    expect(
+      discoverHostLibrary(searchFrom: [both.path], environment: {}),
+      p.joinAll([
+        both.path,
+        'crates',
+        'studio-bridge',
+        'target',
+        'debug',
+        name,
+      ]),
+    );
     // A release build searches no parent folders.
     expect(find(), isNull);
     final bundled = place('App/Contents/Frameworks/$name');
@@ -57,12 +84,36 @@ void main() {
     addTearDown(() => directory.deleteSync(recursive: true));
     final project = Directory(p.join(directory.path, 'proj', 'sub'))
       ..createSync(recursive: true);
-    File(p.join(directory.path, 'proj', 'mlstudio.yaml')).writeAsStringSync('');
+    File(p.join(directory.path, 'proj', 'projectspec.json'))
+        .writeAsStringSync('');
     expect(
       HostProjects.rootOf(p.join(project.path, 'a.ipynb')),
       p.join(directory.path, 'proj'),
     );
     final other = Directory(p.join(directory.path, 'plain'))..createSync();
     expect(HostProjects.rootOf(other.path), other.path);
+  });
+
+  test('the bundled resources are where each platform puts them, and null without them', () {
+    expect(
+      bundledResources(
+        '/A.app/Contents/MacOS/A',
+        macOS: true,
+        exists: (path) => path == '/A.app/Contents/Resources/python',
+      ),
+      '/A.app/Contents/Resources',
+    );
+    expect(
+      bundledResources(
+        '/opt/app/a',
+        macOS: false,
+        exists: (path) => path == '/opt/app/data/mlstudio/python',
+      ),
+      '/opt/app/data/mlstudio',
+    );
+    expect(
+      bundledResources('/opt/app/a', macOS: false, exists: (_) => false),
+      isNull,
+    );
   });
 }

@@ -14,8 +14,13 @@ class OverviewTarget extends ExplorerTarget {
   const OverviewTarget();
 }
 
-/// A folder row of the project view: `models`, `datasets`, `training`,
-/// `evaluations` or `notebooks`.
+/// The single tile for the project's Python environment and its packages.
+class EnvironmentTarget extends ExplorerTarget {
+  const EnvironmentTarget();
+}
+
+/// A folder row of the project view: `artifacts`, `models`, `weights`, `datasets`, `notebooks`, `workflows`, `presets`,
+/// `runs`, `training` or `evaluations`.
 class GroupTarget extends ExplorerTarget {
   const GroupTarget(this.kind);
   final String kind;
@@ -39,6 +44,17 @@ class TrainingTarget extends ExplorerTarget {
 class EvaluationTarget extends ExplorerTarget {
   const EvaluationTarget(this.run);
   final EvaluationRun run;
+}
+
+class PresetTarget extends ExplorerTarget {
+  const PresetTarget(this.kind, this.name);
+  final String kind;
+  final String name;
+}
+
+class WorkflowTarget extends ExplorerTarget {
+  const WorkflowTarget(this.name);
+  final String name;
 }
 
 class NotebookTarget extends ExplorerTarget {

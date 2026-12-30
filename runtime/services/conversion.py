@@ -11,10 +11,10 @@ environment is made by `uv` first, before any model code runs.
 
 import math
 import os
+import re
 import shutil
 import signal
 import subprocess
-import sys
 import tempfile
 import threading
 import time
@@ -22,13 +22,22 @@ from pathlib import Path
 
 from adapters.base.errors import AdapterError
 from adapters.pytorch_format.catalog import CACHE
+from services import requirements
 from services.log import log
 from services.sandbox import confine, python_roots
 
 TASK_TYPE = "convert.pytorch_to_onnx"
+WEIGHTS_TASK_TYPE = "convert.weights_to_onnx"
 TIMEOUT = 30 * 60.0
 MAX_SIZE = 64 * 1024 * 1024  # elements of the example input
 _SUFFIXES = {".pt", ".pth"}
+
+
+# Said where a file's own code would have to run and nothing can confine it.
+NO_SANDBOX = (
+    "This system has no sandbox, and loading this file would run code from it, "
+    "so it was not loaded."
+)
 
 
 class ConversionError(Exception):
@@ -76,26 +85,6 @@ def check_convertible(source: Path) -> None:
         raise ConversionError("This file is not a model that can be converted.")
 
 
-def _uv_name() -> str:
-    return "uv.exe" if os.name == "nt" else "uv"
-
-
-def find_uv() -> str | None:
-    """The `uv` to use: `ML_STUDIO_UV`, else one on the machine. An app started
-    from the desktop has a short PATH, so look further."""
-    chosen = os.environ.get("ML_STUDIO_UV")  # a developer's or tester's own
-    if chosen and Path(chosen).is_file():
-        return chosen
-    name = _uv_name()
-    places = [
-        Path.home() / ".local" / "bin",
-        Path.home() / ".cargo" / "bin",
-        Path("/opt/homebrew/bin"),
-        Path("/usr/local/bin"),
-    ]
-    return shutil.which("uv") or next((str(p / name) for p in places if (p / name).is_file()), None)
-
-
 def _commit_files(folder: Path) -> list[Path]:
     """Ultralytics looks for a repository around itself. Inside one (a project
     kept in git) let it read which commit, and no more."""
@@ -113,31 +102,26 @@ def scripts_dir() -> Path:
     return Path(__file__).resolve().parents[1] / "scripts"
 
 
-# Package names for the modules a script imports, where they differ.
-MODULE_PACKAGES = {"PIL": "pillow", "sklearn": "scikit-learn", "cv2": "opencv-python-headless"}
+MODULE_PACKAGES = requirements.MODULE_PACKAGES
 _FIND = (
     "import importlib.util as u, sys\n"
     "print(' '.join(m for m in sys.argv[1:] if u.find_spec(m) is None))"
 )
 
 
-def project_python(project: str | Path, python: str | Path | None = None) -> Path:
-    """The project's own interpreter, or ConversionError saying how to get one.
+def project_python(python: str | Path | None) -> Path:
+    """The project's own interpreter, as the app names it, or ConversionError saying what is wrong.
 
-    The app passes the one the project uses (`python`); without it, the environment the app
-    makes in the project (`.venv`)."""
-    if python:
-        given = Path(python)
-        if not given.is_absolute() or not given.is_file():
-            raise ConversionError(f"The project's Python was not found at {python}.")
-        return given
-    python = Path(project) / ".venv"
-    python = python / ("Scripts/python.exe" if os.name == "nt" else "bin/python")
-    if not python.is_file():
+    The runtime keeps no idea of where a project's environment is: the app passes the interpreter in
+    the task's configuration (`python`)."""
+    if not python:
         raise ConversionError(
-            "This project has no Python environment yet. Create it in Python packages first."
+            "No Python was given for this project. The app chooses it and passes it with the task."
         )
-    return python
+    given = Path(python)
+    if not given.is_absolute() or not given.is_file():
+        raise ConversionError(f"The project's Python was not found at {python}.")
+    return given
 
 
 def project_interpreter(
@@ -150,7 +134,7 @@ def project_interpreter(
     and the folders it has to read. The runtime owns the scripts; the project
     owns the interpreter and the libraries (torch, scikit-learn...) it imports.
     If a library is missing the error says which, and how to add it."""
-    python = project_python(project, python)
+    python = project_python(python)
     try:
         done = subprocess.run(
             [str(python), "-I", "-c", _FIND, *needs],
@@ -174,7 +158,7 @@ def project_interpreter(
         )
     folder = scripts_dir()
     readable = [*python_roots(str(python)), folder.resolve(), *_commit_files(python.parent)]
-    return [str(python), "-I", str(folder / script)], readable
+    return [str(python), "-I", "-B", str(folder / script)], readable
 
 
 def _environment(work: Path | None) -> dict[str, str]:
@@ -195,7 +179,12 @@ def _environment(work: Path | None) -> dict[str, str]:
 
 def _last(output: str) -> str:
     lines = output.strip().splitlines()
-    return lines[-1][:300] if lines else "no output"
+    return _plain(lines[-1])[:600] if lines else "no output"
+
+
+def _plain(text: str) -> str:
+    """Without the colour codes a program writes for a terminal."""
+    return re.sub(r"\x1b\[[0-9;?]*[ -/]*[@-~]", "", text)
 
 
 def _stop(process: subprocess.Popen) -> None:
@@ -229,15 +218,111 @@ def convert(
     """The new ONNX file, or None when cancelled. The source is never changed.
     It runs on the project's interpreter, so that needs torch and onnx."""
     check_convertible(source)
-    program, readable = project_interpreter(project, ["torch", "onnx"], python=python)
+    program, readable = project_interpreter(
+        project, requirements.modules(TASK_TYPE, {}), python=python
+    )
     arguments = ["--input", "model.pt"]
     if shape is not None:
         arguments += ["--shape", ",".join(map(str, shape))]
+    return _export(
+        program, readable, arguments, source, "model.pt", output_dir, cancelled, runs_code=True
+    )
+
+
+ARCHITECTURES = (
+    "simple_cnn",
+    "resnet18",
+    "resnet34",
+    "resnet50",
+    "mobilenet_v3_small",
+    "mobilenet_v3_large",
+    "efficientnet_b0",
+)
+_WEIGHT_SUFFIXES = {".pt", ".pth", ".bin", ".safetensors"}
+
+
+def request_weights(config: dict) -> dict:
+    """What making weights runnable is asked for, checked; ValueError otherwise. Nothing in the
+    file runs (only its
+    tensors are read), so unlike a whole model this needs no consent."""
+    values: dict = {}
+    for key in ("source", "output_dir", "project"):
+        value = config.get(key)
+        if not isinstance(value, str) or not Path(value).is_absolute():
+            raise ValueError(f"{key} must be an absolute path")
+        values[key] = Path(value)
+    if values["source"].suffix.lower() not in _WEIGHT_SUFFIXES:
+        raise ValueError("weights are a .pt, .pth, .bin or .safetensors file")
+    interpreter = config.get("python")
+    if interpreter is not None and (
+        not isinstance(interpreter, str) or not Path(interpreter).is_absolute()
+    ):
+        raise ValueError("python must be an absolute path")
+    values["python"] = interpreter
+    architecture = config.get("architecture")
+    if architecture not in (None, "auto") and architecture not in ARCHITECTURES:
+        raise ValueError(f"architecture must be one of {', '.join(ARCHITECTURES)}, or auto")
+    values["architecture"] = None if architecture in (None, "auto") else architecture
+    classes = config.get("classes")
+    if classes is not None and not (type(classes) is int and 1 <= classes <= 100_000):
+        raise ValueError("classes must be a whole number from 1 to 100000")
+    values["classes"] = classes
+    names = config.get("class_names")
+    if names is not None:
+        if (
+            not isinstance(names, list)
+            or not names
+            or len(names) > 100_000
+            or not all(isinstance(n, str) and n and "," not in n and "\n" not in n for n in names)
+        ):
+            raise ValueError("class_names is a list of names without commas")
+    values["class_names"] = names
+    size = config.get("image_size", 224)
+    if not (type(size) is int and 16 <= size <= 4096):
+        raise ValueError("image_size must be a whole number from 16 to 4096")
+    values["image_size"] = size
+    return values
+
+
+def convert_weights(values: dict, cancelled: threading.Event) -> Path | None:
+    """A runnable ONNX model made from a weights file, or None when cancelled. The architecture is
+    the one asked
+    for, or the first this app can build that the weights fit exactly."""
+    source: Path = values["source"]
+    if not source.is_file():
+        raise ConversionError("The weights file was not found.")
+    needs = requirements.modules(
+        WEIGHTS_TASK_TYPE, {"source": str(source), "architecture": values["architecture"]}
+    )
+    program, readable = project_interpreter(values["project"], needs, python=values["python"])
+    copy_as = "weights" + source.suffix.lower()
+    arguments = ["weights", "--input", copy_as, "--size", str(values["image_size"])]
+    if values["architecture"]:
+        arguments += ["--arch", values["architecture"]]
+    if values["classes"]:
+        arguments += ["--classes", str(values["classes"])]
+    if values["class_names"]:
+        arguments += ["--names", ",".join(values["class_names"])]
+    return _export(program, readable, arguments, source, copy_as, values["output_dir"], cancelled)
+
+
+def _export(
+    program: list[str],
+    readable: list[Path],
+    arguments: list[str],
+    source: Path,
+    copy_as: str,
+    output_dir: Path,
+    cancelled: threading.Event,
+    runs_code: bool = False,
+) -> Path | None:
     with tempfile.TemporaryDirectory(prefix="mlstudio-convert-") as directory:
         work = Path(directory).resolve()
-        shutil.copyfile(source, work / "model.pt")  # the exporter writes beside its input
+        shutil.copyfile(source, work / copy_as)  # the exporter writes beside its input
         command, confined = confine([*program, *arguments], work, readable)
         if not confined:
+            if runs_code:
+                raise ConversionError(NO_SANDBOX)
             log("warning", "INVALID_REQUEST", "no sandbox here: converting unconfined")
         # Kept open, so the child cannot swap the log for a link to another file.
         with (work / "export.log").open("w+b") as log_file:

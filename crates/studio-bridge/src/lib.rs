@@ -5,7 +5,7 @@
 //! - `{"t":"reply","id":N,"ok":<json>}` or `{"t":"reply","id":N,"error":<AppError>}`: the end of call `N`.
 //! - `{"t":"channel","id":N,"item":<json>}`: one item of a streaming call `N` (terminal output, kernel output, ...).
 //!   Items before the reply belong to the call; a terminal or a language server goes on sending after it, until the
-//!   UI calls `mls_close_channel(N)`.
+//!   UI calls `mls_close_channel(host, N)`.
 //! - `{"t":"event","name":"projects://changed","payload":<json>}`: the host tells the UI something happened.
 //!
 //! Each message is a heap string handed to the callback, which may run on any thread; the receiver owns it and gives it
@@ -16,7 +16,7 @@
 use std::collections::HashSet;
 use std::ffi::{c_char, c_void, CStr, CString};
 use std::path::PathBuf;
-use std::sync::{Arc, Mutex, OnceLock};
+use std::sync::{Arc, Mutex};
 
 use serde_json::{json, Value};
 use studio_host::{App, Platform};
@@ -29,10 +29,8 @@ struct Notify {
     user: usize,
 }
 
-fn closed() -> &'static Mutex<HashSet<u64>> {
-    static CLOSED: OnceLock<Mutex<HashSet<u64>>> = OnceLock::new();
-    CLOSED.get_or_init(Default::default)
-}
+/// The calls whose streams the UI has closed (call ids are the UI's, so they are kept per host).
+type Closed = Arc<Mutex<HashSet<u64>>>;
 
 impl Notify {
     fn send(&self, message: Value) {
@@ -63,6 +61,7 @@ pub struct Host {
     runtime: tokio::runtime::Runtime,
     app: App,
     notify: Notify,
+    closed: Closed,
 }
 
 thread_local! {
@@ -81,7 +80,7 @@ pub extern "C" fn mls_last_error() -> *const c_char {
     LAST_ERROR.with(|e| e.borrow().as_ptr())
 }
 
-/// Starts the host: opens the database in `data_dir`, and begins reporting to `callback`. `resources` (may be null)
+/// Starts the host: opens the app folder `data_dir`, and begins reporting to `callback`. `resources` (may be null)
 /// is the folder with the app's bundled `runtime/` and `python/`. Returns null on failure (see `mls_last_error`).
 ///
 /// # Safety
@@ -121,6 +120,7 @@ pub unsafe extern "C" fn mls_start(
             runtime,
             app,
             notify,
+            closed: Closed::default(),
         })),
         Err(message) => fail(message),
     }
@@ -142,8 +142,9 @@ pub unsafe extern "C" fn mls_call(
     let command = CStr::from_ptr(command).to_string_lossy().into_owned();
     let args = CStr::from_ptr(args).to_string_lossy().into_owned();
     let app = host.app.clone();
+    let closed = host.closed.clone();
     host.runtime.spawn(async move {
-        let reply = run(&app, &command, &args, id, notify).await;
+        let reply = run(&app, &command, &args, id, notify, closed).await;
         notify.send(match reply {
             Ok(value) => json!({"t": "reply", "id": id, "ok": value}),
             Err(error) => json!({"t": "reply", "id": id, "error": error}),
@@ -157,6 +158,7 @@ async fn run(
     args: &str,
     id: u64,
     notify: Notify,
+    closed: Closed,
 ) -> Result<Value, Value> {
     let args: Value = if args.trim().is_empty() {
         json!({})
@@ -165,7 +167,7 @@ async fn run(
             .map_err(|e| error_json(format!("The request is not valid JSON: {e}")))?
     };
     let sink: studio_host::api::Sink = Arc::new(move |item| {
-        if closed().lock().unwrap().contains(&id) {
+        if closed.lock().unwrap().contains(&id) {
             return false;
         }
         notify.send(json!({"t": "channel", "id": id, "item": item}));
@@ -206,8 +208,11 @@ pub unsafe extern "C" fn mls_free_message(message: *mut c_char) {
     }
 }
 
-/// The UI is done with the stream of call `id`: the host stops sending to it (and what was sending ends).
+/// The UI is done with the stream of call `id` of this host: the host stops sending to it (and what was sending ends).
+///
+/// # Safety
+/// `host` is from `mls_start` and not yet shut down.
 #[no_mangle]
-pub extern "C" fn mls_close_channel(id: u64) {
-    closed().lock().unwrap().insert(id);
+pub unsafe extern "C" fn mls_close_channel(host: *mut Host, id: u64) {
+    (*host).closed.lock().unwrap().insert(id);
 }

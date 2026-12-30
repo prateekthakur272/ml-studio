@@ -553,7 +553,7 @@ mod tests {
             .prefix(".mlstudio-real-viewer-")
             .tempdir_in(home)
             .unwrap();
-        let folder = project.path().join("models");
+        let folder = project.path().join("artifacts/models");
         std::fs::create_dir_all(&folder).unwrap();
         for entry in std::fs::read_dir(&samples).unwrap() {
             let entry = entry.unwrap();

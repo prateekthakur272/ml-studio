@@ -4,7 +4,8 @@ use serde::Serialize;
 use ts_rs::TS;
 
 use crate::error::{AppError, Result};
-use crate::storage::{now, Db};
+use crate::files::now;
+use crate::project_files::{ProjectFiles, Sealed};
 
 #[derive(Debug, Clone, Serialize, TS, PartialEq, Eq)]
 #[serde(rename_all = "camelCase")]
@@ -25,72 +26,110 @@ pub fn valid_name(name: &str) -> bool {
             .all(|c| c.is_ascii_alphanumeric() || c == '_' || c == '-')
 }
 
+/// Mounts by name, of two kinds: datasets (`mounts.datasets` in `projectspec.json`) and folders of sample data (`mounts.dir`). The
+/// same rules, the same sealing; only the list and the kind in the seal differ.
 #[derive(Clone)]
 pub struct DatasetMounts {
-    db: Db,
+    files: ProjectFiles,
+    directories: bool,
+    kind: &'static str,
+    what: &'static str,
 }
 
 impl DatasetMounts {
-    pub fn new(db: Db) -> Self {
-        Self { db }
+    pub fn new(files: ProjectFiles) -> Self {
+        Self {
+            files,
+            directories: false,
+            kind: "mount",
+            what: "dataset",
+        }
+    }
+
+    /// Folders of sample data.
+    pub fn directories(files: ProjectFiles) -> Self {
+        Self {
+            files,
+            directories: true,
+            kind: "directory",
+            what: "directory",
+        }
     }
 
     /// Mounts `path` (a full path, resolved by the caller) as `name`. A name that is already mounted points to the
     /// new path afterwards (mounting again is how a dataset is moved).
     pub async fn mount(&self, project_id: &str, name: &str, path: &str) -> Result<()> {
         if !valid_name(name) {
-            return Err(AppError::invalid(
-                "A dataset name is 1 to 40 letters, digits, - or _.",
-            ));
+            return Err(AppError::invalid(format!(
+                "A {} name is 1 to 40 letters, digits, - or _.",
+                self.what
+            )));
         }
         if path.is_empty()
             || path.contains('\0')
             || !path.starts_with('/') && !path.chars().nth(1).is_some_and(|c| c == ':')
         {
-            return Err(AppError::invalid("A dataset is mounted by its full path."));
+            return Err(AppError::invalid(format!(
+                "A {} is mounted by its full path.",
+                self.what
+            )));
         }
-        let saved = sqlx::query(
-            "INSERT INTO dataset_mounts (project_id, name, path, mounted_at) VALUES (?, ?, ?, ?) \
-             ON CONFLICT(project_id, name) DO UPDATE SET path = excluded.path, mounted_at = excluded.mounted_at",
-        )
-        .bind(project_id)
-        .bind(name)
-        .bind(path)
-        .bind(now())
-        .execute(&self.db.pool)
-        .await;
-        match saved {
-            Ok(_) => Ok(()),
-            Err(sqlx::Error::Database(e)) if e.is_foreign_key_violation() => {
-                Err(AppError::not_found("That project is not in the list."))
-            }
-            Err(e) => Err(e.into()),
-        }
+        let mac = self.files.seal().mac(&[self.kind, project_id, name, path]);
+        let directories = self.directories;
+        self.files
+            .edit_approvals(project_id, |a| {
+                let list = if directories {
+                    &mut a.directories
+                } else {
+                    &mut a.datasets
+                };
+                list.retain(|m| m.key != name);
+                list.push(Sealed {
+                    key: name.to_string(),
+                    value: path.to_string(),
+                    at: now(),
+                    mac,
+                });
+            })
+            .await
     }
 
     /// By name.
     pub async fn list(&self, project_id: &str) -> Result<Vec<DatasetMount>> {
-        let rows: Vec<(String, String, i64)> =
-            sqlx::query_as("SELECT name, path, mounted_at FROM dataset_mounts WHERE project_id = ? ORDER BY name COLLATE NOCASE")
-                .bind(project_id)
-                .fetch_all(&self.db.pool)
-                .await?;
-        Ok(rows
+        let approvals = self.files.approvals(project_id).await?;
+        let list = if self.directories {
+            approvals.directories
+        } else {
+            approvals.datasets
+        };
+        let mut mounts: Vec<DatasetMount> = list
             .into_iter()
-            .map(|(name, path, mounted_at)| DatasetMount {
-                name,
-                path,
-                mounted_at,
+            .filter(|m| {
+                self.files
+                    .seal()
+                    .verify(&[self.kind, project_id, &m.key, &m.value], &m.mac)
             })
-            .collect())
+            .map(|m| DatasetMount {
+                name: m.key,
+                path: m.value,
+                mounted_at: m.at,
+            })
+            .collect();
+        mounts.sort_by_key(|m| m.name.to_lowercase());
+        Ok(mounts)
     }
 
     pub async fn unmount(&self, project_id: &str, name: &str) -> Result<()> {
-        sqlx::query("DELETE FROM dataset_mounts WHERE project_id = ? AND name = ?")
-            .bind(project_id)
-            .bind(name)
-            .execute(&self.db.pool)
-            .await?;
-        Ok(())
+        let directories = self.directories;
+        self.files
+            .edit_approvals(project_id, |a| {
+                let list = if directories {
+                    &mut a.directories
+                } else {
+                    &mut a.datasets
+                };
+                list.retain(|m| m.key != name);
+            })
+            .await
     }
 }

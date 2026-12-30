@@ -6,7 +6,7 @@
   "build": {
     "beforeDevCommand": "pnpm dev:web",
     "devUrl": "http://localhost:1420",
-    "beforeBuildCommand": "pnpm build:web",
+    "beforeBuildCommand": "python3 ../scripts/mlstudio_pack.py build --out src-tauri/mlstudio-bundle && pnpm build:web",
     "frontendDist": "../dist"
   },
   "app": {
@@ -29,6 +29,11 @@
     "targets": "all",
     "icon": [
       "icons/icon.png"
-    ]
+    ],
+    "resources": {
+      "mlstudio-bundle/python": "python",
+      "mlstudio-bundle/runtime": "runtime",
+      "mlstudio-bundle/uv": "uv"
+    }
   }
 }

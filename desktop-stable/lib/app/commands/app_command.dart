@@ -99,7 +99,7 @@ final List<CommandSpec> kCommandSpecs = [
     'New Project…',
     'File',
     Icons.add_box_outlined,
-    subtitle: 'Create a project folder with .mlstudio config',
+    subtitle: 'Create a project folder',
     shortcut: _k(LogicalKeyboardKey.keyN),
   ),
   CommandSpec(

@@ -10,6 +10,8 @@ import '../datasets/datasets_controller.dart';
 import '../models/models_controller.dart';
 import '../playground/playground_options.dart';
 import '../playground/playground_widgets.dart';
+import '../presets/preset_bar.dart';
+import '../presets/presets_controller.dart';
 import 'evaluations_controller.dart';
 
 /// Chooses a model, a dataset and how to feed it, then starts a run.
@@ -20,7 +22,11 @@ class EvaluationDialog extends StatefulWidget {
     required this.evaluations,
     this.initialModelId,
     this.initialDatasetId,
+    this.presets,
   });
+
+  /// Saved settings to fill the form from; no preset line when null.
+  final PresetsController? presets;
 
   /// Chosen first when it is in the project.
   final String? initialModelId;
@@ -56,6 +62,12 @@ class _EvaluationDialogState extends State<EvaluationDialog> {
   List<int?>? _mapping;
   int _generation = 0;
 
+  /// A split a preset asked for, applied once the dataset has been read (reading chooses a split of its own).
+  String? _presetSplit;
+
+  /// What a preset asked for that this project does not have. Kept apart from `_problem`, which reading the data clears.
+  String? _presetNote;
+
   @override
   void initState() {
     super.initState();
@@ -90,7 +102,13 @@ class _EvaluationDialogState extends State<EvaluationDialog> {
       setState(() {
         _signature = signature;
         _description = description;
-        _split = description.splits.containsKey('val') ? 'val' : '';
+        _split =
+            _presetSplit != null &&
+                (_presetSplit!.isEmpty ||
+                    description.splits.containsKey(_presetSplit))
+            ? _presetSplit!
+            : (description.splits.containsKey('val') ? 'val' : '');
+        _presetSplit = null;
         _mapping = _byName(signature.classNames, description);
         if (signature.image == null) {
           _problem = 'This model has no image input, so it cannot be run here.';
@@ -113,6 +131,45 @@ class _EvaluationDialogState extends State<EvaluationDialog> {
         found.length == d.classes.length &&
         Iterable<int>.generate(found.length).every((i) => found[i] == i);
     return same ? null : found;
+  }
+
+  /// What is in the form, as a preset's settings.
+  Map<String, Object?> _presetConfig() => {
+    if (_dataset != null) 'dataset': _dataset!.name,
+    if (_model != null) 'model': Uri.parse(_model!.uri).toFilePath(),
+    if (_split.isNotEmpty) 'split': _split,
+    'confidence':
+        double.tryParse(_options.confidence.trim()) ?? defaultConfidence,
+    'overlap': double.tryParse(_overlap.trim()) ?? 0.45,
+  };
+
+  /// Fills the form from a preset's settings; what it does not say stays as it is.
+  void _applyPreset(Preset preset) {
+    final c = preset.config;
+    final dataset = _datasets.where((d) => d.name == c['dataset']).firstOrNull;
+    final model = _models
+        .where(
+          (m) =>
+              c['model'] is String &&
+              Uri.parse(m.uri).toFilePath() == c['model'],
+        )
+        .firstOrNull;
+    setState(() {
+      if (dataset != null) _dataset = dataset;
+      if (model != null) _model = model;
+      if (c['confidence'] != null) _options.confidence = '${c['confidence']}';
+      if (c['overlap'] != null) _overlap = '${c['overlap']}';
+      _presetSplit = c['split'] is String ? c['split'] as String : null;
+      _presetNote = [
+        if (c['dataset'] != null && dataset == null)
+          'The preset’s dataset “${c['dataset']}” is not in this project.',
+        if (c['model'] is Map) 'The preset scores the model a training step makes: that is for workflows.',
+        if (c['model'] is String && model == null)
+          'The preset’s model is not in this project.',
+      ].join(' ').trim();
+      if (_presetNote!.isEmpty) _presetNote = null;
+    });
+    _read();
   }
 
   void _start() {
@@ -177,12 +234,21 @@ class _EvaluationDialogState extends State<EvaluationDialog> {
           : Column(
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
+                if (widget.presets case final presets?)
+                  PresetBar(
+                    controller: presets,
+                    projectId: widget.project.id,
+                    kind: 'evaluate',
+                    onApply: _applyPreset,
+                    currentConfig: _presetConfig,
+                  ),
                 _choice<Artifact>(
                   'Model (ONNX)',
                   _model!,
                   [for (final m in _models) (m, m.displayName)],
                   (v) {
                     _model = v;
+                    _presetNote = null;
                     _read();
                   },
                 ),
@@ -192,9 +258,12 @@ class _EvaluationDialogState extends State<EvaluationDialog> {
                   [for (final d in _datasets) (d, d.name)],
                   (v) {
                     _dataset = v;
+                    _presetNote = null;
                     _read();
                   },
                 ),
+                if (_presetNote case final note?)
+                  NoteBox(note, kind: NoteKind.warning),
                 if (_problem case final problem?)
                   NoteBox(problem, kind: NoteKind.warning),
                 if (!ready && _problem == null)

@@ -16,6 +16,7 @@ Future<bool> showRenameDialog(
   String suffix = '',
   required Future<String?> Function(String name) onSubmit,
   String? note,
+  String action = 'Rename',
 }) async {
   final done = await showDialog<bool>(
     context: context,
@@ -24,6 +25,7 @@ Future<bool> showRenameDialog(
       current: current,
       suffix: suffix,
       note: note,
+      action: action,
       onSubmit: onSubmit,
     ),
   );
@@ -37,12 +39,16 @@ class _RenameDialog extends StatefulWidget {
     this.suffix = '',
     required this.onSubmit,
     this.note,
+    this.action = 'Rename',
   });
 
   final String title;
   final String current;
   final String suffix;
   final String? note;
+
+  /// What the confirming button says: Rename, Save, Make...
+  final String action;
   final Future<String?> Function(String name) onSubmit;
 
   @override
@@ -87,7 +93,7 @@ class _RenameDialogState extends State<_RenameDialog> {
         Btn(label: 'Cancel', onClick: () => Navigator.pop(context, false)),
         Btn(
           key: const ValueKey('rename-confirm'),
-          label: 'Rename',
+          label: widget.action,
           primary: true,
           onClick: _working ? null : _submit,
         ),

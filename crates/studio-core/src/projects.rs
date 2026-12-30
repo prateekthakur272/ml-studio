@@ -1,17 +1,16 @@
-//! Projects: a folder on disk the user works in, registered in the app
-//! database. Creating or opening one makes `<root>/.mlstudio/` (per-project
-//! data lives there, as in the current app: D-041).
+//! Projects: a folder on disk the user works in. The app keeps only the folder's path (and when it was last opened, in
+//! `projects.json`); the project's id, name and everything else about it is in the project's own folder.
 
 use std::path::{Component, Path, PathBuf};
 
 use serde::{Deserialize, Serialize};
-use sqlx::Row;
 use ts_rs::TS;
 
 use crate::error::{AppError, ErrorCode, Result};
-use crate::storage::{now, Db};
+use crate::files::now;
+use crate::project_files::{folder_name, PathEntry, ProjectFiles};
+use crate::workspace::Workspaces;
 
-pub const PROJECT_DIR: &str = ".mlstudio";
 const MAX_NAME: usize = 120;
 
 #[derive(Debug, Clone, Serialize, Deserialize, TS, PartialEq, Eq)]
@@ -25,21 +24,6 @@ pub struct Project {
     pub created_at: i64,
     #[ts(type = "number | null")]
     pub last_opened_at: Option<i64>,
-}
-
-#[derive(Clone)]
-pub struct Projects {
-    db: Db,
-}
-
-fn row(r: &sqlx::sqlite::SqliteRow) -> Project {
-    Project {
-        id: r.get("id"),
-        name: r.get("name"),
-        root_path: r.get("root_path"),
-        created_at: r.get("created_at"),
-        last_opened_at: r.get("last_opened_at"),
-    }
 }
 
 /// A name for people: not empty, one line, not too long.
@@ -73,50 +57,81 @@ pub fn validate_root(path: &str) -> Result<PathBuf> {
     Ok(path.to_path_buf())
 }
 
+#[derive(Clone)]
+pub struct Projects {
+    files: ProjectFiles,
+    workspaces: Workspaces,
+}
+
 impl Projects {
-    pub fn new(db: Db) -> Self {
-        Self { db }
+    pub fn new(files: ProjectFiles, workspaces: Workspaces) -> Self {
+        Self { files, workspaces }
     }
 
-    /// Most recently opened first; never opened ones by creation time.
+    fn paths(&self) -> Vec<PathEntry> {
+        let mut paths = self.files.read_paths();
+        paths.sort_by_key(|p| std::cmp::Reverse(p.last_opened_at));
+        paths
+    }
+
+    fn opened_at(&self, root_path: &str) -> Option<i64> {
+        self.files
+            .read_paths()
+            .into_iter()
+            .find(|p| p.path == root_path)
+            .map(|p| p.last_opened_at)
+    }
+
+    async fn project_at(&self, root_path: &str, last_opened_at: i64) -> Project {
+        let root = PathBuf::from(root_path);
+        let name = folder_name(&root);
+        match self.files.open_root_if_present(&root, &name).await {
+            Some(meta) => Project {
+                id: meta.id,
+                name: meta.name,
+                root_path: root_path.to_string(),
+                created_at: meta.created_at,
+                last_opened_at: Some(last_opened_at),
+            },
+            // The folder is gone (moved, on a drive that is not there): it stays in the list, and can be removed.
+            None => Project {
+                id: format!("missing-{}", missing_id(root_path)),
+                name,
+                root_path: root_path.to_string(),
+                created_at: 0,
+                last_opened_at: Some(last_opened_at),
+            },
+        }
+    }
+
+    /// Most recently opened first.
     pub async fn list(&self) -> Result<Vec<Project>> {
-        let rows = sqlx::query(
-            "SELECT id, name, root_path, created_at, last_opened_at FROM projects \
-             ORDER BY COALESCE(last_opened_at, created_at) DESC",
-        )
-        .fetch_all(&self.db.pool)
-        .await?;
-        Ok(rows.iter().map(row).collect())
+        let mut out = vec![];
+        for entry in self.paths() {
+            out.push(self.project_at(&entry.path, entry.last_opened_at).await);
+        }
+        Ok(out)
     }
 
     pub async fn get(&self, id: &str) -> Result<Project> {
-        sqlx::query(
-            "SELECT id, name, root_path, created_at, last_opened_at FROM projects WHERE id = ?",
-        )
-        .bind(id)
-        .fetch_optional(&self.db.pool)
-        .await?
-        .map(|r| row(&r))
-        .ok_or_else(|| AppError::not_found("That project is not in the list."))
+        let root = self.files.root_of(id).await?;
+        let text = root.to_string_lossy().to_string();
+        let at = self
+            .opened_at(&text)
+            .ok_or_else(|| AppError::not_found("That project is not in the list."))?;
+        Ok(self.project_at(&text, at).await)
     }
 
-    /// Makes a new project: creates the folder if needed (it may exist, but
-    /// must not already be a project) and registers it.
+    /// Makes a new project: creates the folder if needed (it may exist, but must not already be a project) and lists it.
     pub async fn create(&self, name: &str, root: &str) -> Result<Project> {
         let name = validate_name(name)?;
         let root = validate_root(root)?;
-        if root.join(PROJECT_DIR).exists() {
-            return Err(AppError::new(
-                ErrorCode::AlreadyExists,
-                "That folder is already an ML Studio project; open it instead.",
-            ));
-        }
-        tokio::fs::create_dir_all(root.join(PROJECT_DIR)).await?;
-        self.register(&name, &root).await
+        tokio::fs::create_dir_all(&root).await?;
+        let canonical = tokio::fs::canonicalize(&root).await?;
+        self.register(&canonical, Some(name)).await
     }
 
-    /// Registers an existing folder (one made by this app or elsewhere); a
-    /// folder that is already listed is just opened again.
+    /// Lists an existing folder (one made by this app or elsewhere); a folder that is already listed is just opened again.
     pub async fn open(&self, root: &str) -> Result<Project> {
         let root = validate_root(root)?;
         let meta = tokio::fs::metadata(&root)
@@ -127,81 +142,92 @@ impl Projects {
         }
         let canonical = tokio::fs::canonicalize(&root).await?;
         let text = canonical.to_string_lossy().to_string();
-        if let Some(found) = sqlx::query(
-            "SELECT id, name, root_path, created_at, last_opened_at FROM projects WHERE root_path = ?",
-        )
-        .bind(&text)
-        .fetch_optional(&self.db.pool)
-        .await?
-        {
-            let project = row(&found);
-            return self.touch(&project.id).await;
+        if self.opened_at(&text).is_some() {
+            return self.touch_path(&text).await;
         }
-        tokio::fs::create_dir_all(canonical.join(PROJECT_DIR)).await?;
-        let name = canonical
-            .file_name()
-            .map(|n| n.to_string_lossy().to_string())
-            .unwrap_or_else(|| "Project".into());
-        self.register(&validate_name(&name)?, &canonical).await
+        self.register(&canonical, None).await
     }
 
-    async fn register(&self, name: &str, root: &Path) -> Result<Project> {
-        let canonical = tokio::fs::canonicalize(root).await?;
-        let text = canonical.to_string_lossy().to_string();
-        let id = uuid::Uuid::new_v4().to_string();
-        let at = now();
-        let inserted = sqlx::query(
-            "INSERT INTO projects (id, name, root_path, created_at, last_opened_at) VALUES (?, ?, ?, ?, ?)",
-        )
-        .bind(&id)
-        .bind(name)
-        .bind(&text)
-        .bind(at)
-        .bind(at)
-        .execute(&self.db.pool)
-        .await;
-        match inserted {
-            Ok(_) => self.get(&id).await,
-            Err(sqlx::Error::Database(e)) if e.is_unique_violation() => Err(AppError::new(
-                ErrorCode::AlreadyExists,
-                "That folder is already in the project list.",
-            )),
-            Err(e) => Err(e.into()),
+    async fn register(&self, root: &Path, name: Option<String>) -> Result<Project> {
+        let text = root.to_string_lossy().to_string();
+        {
+            let _guard = self.files.guard().await;
+            let mut paths = self.files.read_paths();
+            if paths.iter().any(|p| p.path == text) {
+                return Err(AppError::new(
+                    ErrorCode::AlreadyExists,
+                    "That folder is already in the project list.",
+                ));
+            }
+            paths.push(PathEntry {
+                path: text.clone(),
+                last_opened_at: now(),
+                name,
+            });
+            self.files.write_paths(paths)?;
         }
+        self.touch_path(&text).await
+    }
+
+    async fn touch_path(&self, root_path: &str) -> Result<Project> {
+        let at = now();
+        {
+            let _guard = self.files.guard().await;
+            let mut paths = self.files.read_paths();
+            for entry in paths.iter_mut().filter(|p| p.path == root_path) {
+                entry.last_opened_at = at;
+            }
+            self.files.write_paths(paths)?;
+        }
+        Ok(self.project_at(root_path, at).await)
     }
 
     /// Marks a project as just opened (for the recent list).
     pub async fn touch(&self, id: &str) -> Result<Project> {
-        let changed = sqlx::query("UPDATE projects SET last_opened_at = ? WHERE id = ?")
-            .bind(now())
-            .bind(id)
-            .execute(&self.db.pool)
-            .await?;
-        if changed.rows_affected() == 0 {
+        let root = self.files.root_of(id).await?;
+        let text = root.to_string_lossy().to_string();
+        if self.opened_at(&text).is_none() {
             return Err(AppError::not_found("That project is not in the list."));
         }
-        self.get(id).await
+        self.touch_path(&text).await
     }
 
+    /// The name is the project's own (kept in its folder); the folder is not renamed.
     pub async fn rename(&self, id: &str, name: &str) -> Result<Project> {
         let name = validate_name(name)?;
-        let changed = sqlx::query("UPDATE projects SET name = ? WHERE id = ?")
-            .bind(&name)
-            .bind(id)
-            .execute(&self.db.pool)
-            .await?;
-        if changed.rows_affected() == 0 {
-            return Err(AppError::not_found("That project is not in the list."));
-        }
+        self.files.set_name(id, &name).await?;
         self.get(id).await
     }
 
-    /// Removes it from the list only. The folder and its files stay.
+    /// Takes it off the list only. The folder and everything in it stay, including its records.
     pub async fn remove(&self, id: &str) -> Result<()> {
-        sqlx::query("DELETE FROM projects WHERE id = ?")
-            .bind(id)
-            .execute(&self.db.pool)
-            .await?;
+        let mut gone: Vec<String> = vec![];
+        if let Ok(root) = self.files.root_of(id).await {
+            gone.push(root.to_string_lossy().to_string());
+        } else if let Some(hash) = id.strip_prefix("missing-") {
+            gone.extend(
+                self.paths()
+                    .into_iter()
+                    .filter(|p| missing_id(&p.path) == hash)
+                    .map(|p| p.path),
+            );
+        }
+        {
+            let _guard = self.files.guard().await;
+            let mut paths = self.files.read_paths();
+            paths.retain(|p| !gone.contains(&p.path));
+            self.files.write_paths(paths)?;
+        }
+        // The layout and UI state the app kept for it go too: they were the app's.
+        for path in &gone {
+            self.workspaces.forget_root(path);
+        }
+        self.files.forget(id).await;
         Ok(())
     }
+}
+
+fn missing_id(path: &str) -> String {
+    use sha2::{Digest, Sha256};
+    hex::encode(&Sha256::digest(path.as_bytes())[..8])
 }

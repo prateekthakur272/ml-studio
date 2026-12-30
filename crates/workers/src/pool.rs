@@ -1,5 +1,5 @@
 //! Keeping workers: one process per (role, project) for the shared services, one per (project, key) for
-//! the per-model ones (inference) and per-notebook ones, with the rules the old binder had (D-043):
+//! the per-model ones (inference), with the rules the old Go binder had (D-043):
 //! a limit, least-recently-used eviction of idle ones (a busy one is never evicted), an idle reaper, and
 //! restarts with a back-off that stops after repeated crashes.
 
@@ -37,11 +37,10 @@ impl Default for PoolConfig {
                 (Role::Tables, 10 * Duration::from_secs(60)),
                 (Role::Camera, 10 * Duration::from_secs(60)),
                 (Role::Inference, 10 * Duration::from_secs(60)),
-                // A kernel holds the notebook's variables; a task keeps running with no one watching.
-                (Role::Notebook, 8 * hour),
+                // A task keeps running with no one watching.
                 (Role::Tasks, 4 * hour),
             ]),
-            max_keyed: HashMap::from([(Role::Inference, 3), (Role::Notebook, 4)]),
+            max_keyed: HashMap::from([(Role::Inference, 3)]),
             backoff: vec![
                 Duration::ZERO,
                 Duration::from_secs(1),
@@ -55,7 +54,7 @@ impl Default for PoolConfig {
 
 impl Role {
     pub fn per_key(self) -> bool {
-        matches!(self, Role::Inference | Role::Notebook)
+        matches!(self, Role::Inference)
     }
 }
 
@@ -246,6 +245,11 @@ impl WorkerPool {
                 Err(error)
             }
         }
+    }
+
+    /// The supervisor its workers run under, for a worker a caller starts and stops itself.
+    pub fn supervisor(&self) -> &Supervisor {
+        &self.supervisor
     }
 
     pub fn status(&self) -> Vec<WorkerStatus> {

@@ -217,7 +217,7 @@ class _PackagesViewState extends State<PackagesView> {
               Icon(Icons.inventory_2_outlined, size: 20, color: p.accent),
               const SizedBox(width: 10),
               const Expanded(
-                child: T('Python packages', size: 16, weight: FontWeight.w700),
+                child: T('Environment', size: 16, weight: FontWeight.w700),
               ),
               StatusPill(
                 label: working

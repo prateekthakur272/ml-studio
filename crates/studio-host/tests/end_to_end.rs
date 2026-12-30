@@ -12,11 +12,9 @@ use runtime_manager::{find_tool, ProjectEnv};
 use supervisor::{Config, Supervisor};
 use tokio_util::sync::CancellationToken;
 use workers::proto::runtime::v1::inspector_service_client::InspectorServiceClient;
-use workers::proto::runtime::v1::notebook_service_client::NotebookServiceClient;
 use workers::proto::runtime::v1::table_service_client::TableServiceClient;
 use workers::proto::runtime::v1::DescribeTableRequest;
 use workers::proto::runtime::v1::InspectArtifactRequest;
-use workers::proto::runtime::v1::{ExecuteRequest, StartKernelRequest};
 use workers::{PoolConfig, Role, WorkerPool, WorkerSpec};
 
 /// What a project's environment holds for ML Studio (the same as `python::PROJECT_REQUIREMENTS`).
@@ -44,25 +42,20 @@ async fn services_run_on_the_apps_python_while_the_project_has_its_own_environme
         uv,
         python_dir: dir.path().join("pythons"),
         runtime_requirements: PROJECT_REQUIREMENTS.iter().map(|s| s.to_string()).collect(),
+        python_version: None,
     };
     let state = env
         .sync(&supervisor, &[], &CancellationToken::new(), |_| {})
         .await
         .unwrap();
     assert!(state.ready);
-    // The environment is `<project>/.venv`; `.mlstudio` holds only the files that define it.
+    // The environment is `<project>/.venv`; the files that define it are at the project's root.
     assert_eq!(env.python(), root.join(".venv").join("bin").join("python"));
     assert!(root.join(".venv").join("bin").join("python").is_file());
-    let mut config_files: Vec<String> = std::fs::read_dir(root.join(".mlstudio/python"))
-        .unwrap()
-        .map(|e| e.unwrap().file_name().to_string_lossy().into_owned())
-        .collect();
-    config_files.sort();
-    assert_eq!(
-        config_files,
-        ["pyproject.toml", "uv.lock", "uv.toml"],
-        "configuration only, no environment"
-    );
+    for file in ["pyproject.toml", "uv.lock", "uv.toml"] {
+        assert!(root.join(file).is_file(), "{file} is at the root");
+    }
+    assert!(!root.join(".mlstudio/python").exists());
     // The project's environment holds what the project's code needs, and not the services' libraries.
     assert!(state
         .packages
@@ -127,71 +120,7 @@ async fn services_run_on_the_apps_python_while_the_project_has_its_own_environme
     );
     drop(tables);
 
-    // Notebooks: the service that hosts kernels is the app's; the kernel itself runs the PROJECT's Python.
-    let notebook = root.join("n.ipynb");
-    std::fs::write(&notebook, "{}").unwrap();
-    let key = notebook.display().to_string();
-    let host = pool
-        .get(
-            &WorkerSpec::new(Role::Notebook, "p1", &root, &app_python, &runtime),
-            Some(&key),
-        )
-        .await
-        .expect("the notebook service starts on the app's Python");
-    assert_eq!(
-        host.worker.info().unwrap().command,
-        app_python.display().to_string()
-    );
-    let mut client =
-        NotebookServiceClient::with_interceptor(host.worker.channel(), host.worker.auth());
-    let started = client
-        .start_kernel(StartKernelRequest {
-            request_id: "e2e".into(),
-            path: key.clone(),
-            python: env.python().display().to_string(),
-            working_dir: String::new(),
-            env_json: String::new(),
-            sandbox_json: serde_json::json!({"network": false, "readable": [], "writable": [root.display().to_string()]}).to_string(),
-        })
-        .await
-        .expect("a kernel starts on the project's Python, which has ipykernel")
-        .into_inner();
-    assert_eq!(started.state, "idle", "{started:?}");
-    let mut events = client
-        .execute(ExecuteRequest {
-            request_id: "e2e".into(),
-            path: key,
-            code: "import sys; print(sys.executable)".into(),
-        })
-        .await
-        .unwrap()
-        .into_inner();
-    let mut output = String::new();
-    while let Some(event) = events.message().await.unwrap() {
-        output.push_str(&event.event_json);
-    }
-    // The kernel's interpreter is the project environment's (compared by the folder, which survives symlinks).
-    let env_dir = env
-        .python()
-        .parent()
-        .unwrap()
-        .parent()
-        .unwrap()
-        .display()
-        .to_string();
-    assert!(
-        output.contains(&env_dir),
-        "the kernel ran on {output}, not in {env_dir}"
-    );
-    assert!(!output.contains(
-        &app_python
-            .parent()
-            .unwrap()
-            .parent()
-            .unwrap()
-            .display()
-            .to_string()
-    ));
-    drop(host);
+    // Kernels are the host's own (`integrations/jupyter`), tested there and in `access.rs`; here the project's
+    // environment only has to hold `ipykernel`, which the check above on its packages covers.
     pool.shutdown().await;
 }

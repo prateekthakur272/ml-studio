@@ -139,6 +139,30 @@ class FakeModelBackend implements ModelBackend {
     return onLoad!();
   }
 
+  /// Weights made runnable: what was asked, and what each one gives back.
+  final weightsMade = <Map<String, Object?>>[];
+  Future<String> Function()? onWeights;
+
+  @override
+  Future<String> weightsToOnnx(
+    String source,
+    String outputDir, {
+    required String project,
+    String? architecture,
+    List<String>? classNames,
+    int imageSize = 224,
+    Future<void>? cancelWhen,
+  }) async {
+    weightsMade.add({
+      'source': source,
+      'outputDir': outputDir,
+      'architecture': architecture,
+      'classNames': classNames,
+      'imageSize': imageSize,
+    });
+    return onWeights!();
+  }
+
   @override
   Future<String> convertToOnnx(
     String source,

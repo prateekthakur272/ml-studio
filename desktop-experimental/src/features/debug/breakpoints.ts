@@ -12,20 +12,26 @@ type State = {
   removed: (path: string) => void;
 };
 
-/** A project's breakpoints, remembered between runs of the app. */
-export function createBreakpoints(projectId: string, storage: Storage | null) {
-  const key = `mlstudio.breakpoints.${projectId}`;
-  let initial: Record<string, number[]> = {};
+/** The breakpoints in a saved document; anything that is not a list of positive whole line numbers is dropped. */
+export function parseBreakpoints(text: string | null): Record<string, number[]> {
+  const found: Record<string, number[]> = {};
   try {
-    const parsed = JSON.parse(storage?.getItem(key) ?? "{}");
+    const parsed = JSON.parse(text ?? "{}");
     if (parsed && typeof parsed === "object") {
       for (const [path, lines] of Object.entries(parsed)) {
-        if (Array.isArray(lines)) initial[path] = lines.filter((n): n is number => Number.isInteger(n) && n > 0).sort((a, b) => a - b);
+        if (Array.isArray(lines)) found[path] = lines.filter((n): n is number => Number.isInteger(n) && n > 0).sort((a, b) => a - b);
       }
     }
   } catch {
-    initial = {};
+    return {};
   }
+  return found;
+}
+
+/** A project's breakpoints. Where they are kept is the caller's `storage` (the app keeps them in the project's folder). */
+export function createBreakpoints(projectId: string, storage: Storage | null) {
+  const key = `mlstudio.breakpoints.${projectId}`;
+  const initial = parseBreakpoints(storage?.getItem(key) ?? null);
   const store = create<State>((set, get) => {
     const save = () => {
       try {

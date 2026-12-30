@@ -24,11 +24,11 @@ Flutter UI ─ dart:ffi ─▶ crates/studio-bridge ┘        (rules, state, pe
 | `desktop-stable/` | the Flutter app (Dart packages `domain`, `graph_view`, `ipc_client`); loads the host library through `dart:ffi` | `crates/studio-bridge` (built library), `contracts/` |
 | `crates/studio-host/` | Rust library: every command a UI can ask for and its rules (projects, files, editor, notebooks, runs, workflows, registry, datasets, access and manifest approval, runtime passthrough). `api::call(app, name, json)` is the one interface | the libraries below |
 | `crates/studio-bridge/` | Rust `cdylib`: the C interface to `studio-host` for the Flutter app | `crates/studio-host` |
-| `crates/studio-core/` | Rust library: projects, settings, workspace state, SQLite, process records | `crates/supervisor` |
+| `crates/studio-core/` | Rust library: projects, settings, workspace state, records as files in the project's folder, process records | `crates/supervisor` |
 | `crates/supervisor/` | Rust library: starting, supervising and recovering processes, PTYs | nothing |
-| `crates/workers/`, `crates/files/`, `crates/monitor/`, `crates/workflows/`, `crates/registry/`, `crates/projectfile/`, `crates/sandbox/` | Rust libraries: the Python services of a project (pools, gRPC client); the editor's files; CPU, memory, disk and GPU use; saved workflows; model registry files; the project's `mlstudio.yaml`; the sandbox every service of a project runs in | `crates/supervisor` / nothing |
+| `crates/workers/`, `crates/files/`, `crates/monitor/`, `crates/workflows/`, `crates/registry/`, `crates/projectfile/`, `crates/sandbox/` | Rust libraries: the Python services of a project (pools, gRPC client); the editor's files; CPU, memory, disk and GPU use; saved workflows; model registry files; the project's `projectspec.yaml`; the sandbox every service of a project runs in | `crates/supervisor` / nothing |
 | `packages/shared-types/` | TypeScript library: types generated from the Rust structs | nothing |
-| `runtime/` | Python project: the services (inspector, inference, datasets, tables, camera, notebooks, tasks), run on the app's own Python and, for project code, the project's | `contracts/` |
+| `runtime/` | Python project: the services (inspector, inference, datasets, tables, camera, tasks), run on the app's own Python and, for project code, the project's | `contracts/` |
 | `integrations/runtime-manager`, `integrations/git`, `integrations/devtools` | Rust libraries, one per outside tool: uv, interpreters and Ruff; Git; language servers and debuggers | `crates/supervisor` |
 | `contracts/` | the interfaces between the host and the Python services (`.proto`) | |
 | `docs/`, `scripts/` | documentation; all developer scripts (`scripts/dev.py <command> [project]`) | |
@@ -60,6 +60,8 @@ python3 desktop-stable/scripts/dev.py run   # the Flutter app (builds crates/stu
 | SafeTensors `.safetensors` | weights only | yes | no |
 | GGUF `.gguf` | weights only | yes | chat |
 | NumPy `.npy` `.npz` | weights only | yes | no |
+
+A file of weights (PyTorch state dict, SafeTensors) can be made runnable: **Make runnable (ONNX)** loads it into one of the structures the app can build (ResNet, MobileNet, EfficientNet, a small CNN) and writes `artifacts/models/<name>.onnx`. Only its numbers are read; nothing in the file runs ([phase 12](docs/rewrite/phase-12.md)).
 
 Opening a model never runs code from it. PyTorch files are read without
 unpickling, and full pickled models are refused. You can choose to convert a

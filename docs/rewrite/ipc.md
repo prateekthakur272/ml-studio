@@ -36,7 +36,7 @@ The sections below describe the Tauri page's use of the same commands and the ho
 ## Rust ↔ Python workers
 
 Phase 2–5 reuse the current **gRPC** contracts (`contracts/proto/mlstudio/runtime/v1`) with `tonic`:
-inspector, inference, datasets, notebook, tasks, camera. Transport: Unix domain socket in a private
+inspector, inference, datasets, tasks, camera (kernels are the host's own, over ZeroMQ, in `integrations/jupyter`). Transport: Unix domain socket in a private
 directory (named pipe or token-guarded loopback on Windows). Auth: a random token per process,
 passed in the environment and checked in metadata, as now. Routing and per-(service, project)
 pools moved from Go to `crates/workers` (D-043; D-050 was superseded by D-058).

@@ -8,10 +8,9 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         "mlstudio/runtime/v1/inference.proto",
         "mlstudio/runtime/v1/dataset.proto",
         "mlstudio/runtime/v1/camera.proto",
-        "mlstudio/runtime/v1/notebook.proto",
         "mlstudio/runtime/v1/table.proto",
         "mlstudio/runtime/v1/tasks.proto",
-        "mlstudio/binder/v1/service_manager.proto",
+        "mlstudio/runtime/v1/manager.proto",
     ]
     .iter()
     .map(|f| proto.join(f))

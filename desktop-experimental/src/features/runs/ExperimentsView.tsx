@@ -40,7 +40,7 @@ function Detail({ run, store, now, onRegister, loadReport }: { run: Run; store: 
   const shown = useMemo(() => [run, ...all.filter((r) => compared.includes(r.id) && r.id !== run.id)], [run, all, compared]);
   const charts = chartsFor(shown);
   const summary = seriesOf(run);
-  const resumable = run.kind === "train" && (run.status === "failed" || run.status === "cancelled");
+  const resumable = run.kind === "train" && (run.status === "failed" || run.status === "cancelled" || run.status === "interrupted");
   const result = run.details && typeof run.details === "object" && !Array.isArray(run.details) ? Object.entries(run.details as Record<string, unknown>) : [];
   return (
     <div className="flex flex-col gap-3 p-3" aria-label="Run details">

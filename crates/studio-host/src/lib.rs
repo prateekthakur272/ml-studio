@@ -18,24 +18,29 @@ use supervisor::{Config, Supervisor};
 
 pub mod access;
 pub mod api;
+pub mod artifacts;
 pub mod commands;
 pub mod datasets;
 pub mod devtools;
 pub mod editor;
 pub mod evaluation;
+mod isolate;
 pub mod jobs;
-pub mod layout;
 pub mod manifest;
 pub mod model_registry;
 pub mod model_viewer;
 pub mod mounts;
 pub mod notebooks;
 pub mod playground;
+pub mod preferences;
+pub mod presets;
 pub mod python;
+mod requirements;
 pub mod resources;
 pub mod runtime_api;
 pub mod services;
 pub mod tables;
+mod task_spec;
 pub mod terminals;
 pub mod workflows;
 
@@ -53,6 +58,8 @@ pub struct AppState {
     pub supervisor: Supervisor,
     pub python: python::PythonState,
     pub workers: workers::WorkerPool,
+    /// The notebooks' kernels: the host owns them, the runtime keeps none.
+    pub jupyter: jupyter::Jupyter,
     pub editor: editor::EditorState,
     pub devtools: devtools::DevtoolsState,
     pub runs: jobs::RunsState,
@@ -73,15 +80,13 @@ pub struct App {
 }
 
 impl App {
-    /// Opens (and if needed upgrades) the database in `data_dir`, deals with what the last run left behind, and
-    /// starts the supervisor and the worker pool. A database that cannot be opened stops here with the reason.
+    /// Opens the app's folder `data_dir`, deals with what the last run left behind, and
+    /// starts the supervisor and the worker pool. A folder that cannot be opened stops here with the reason.
     pub async fn start(data_dir: &Path, platform: Arc<dyn Platform>) -> Result<App, String> {
-        let core = Core::open(&data_dir.join("studio.db"))
-            .await
-            .map_err(|error| {
-                tracing::error!(%error, "cannot open the application database");
-                error.to_string()
-            })?;
+        let core = Core::open(data_dir).await.map_err(|error| {
+            tracing::error!(%error, "cannot open the application folder");
+            error.to_string()
+        })?;
         // Every process goes through the supervisor, and its registry is kept in the database. What the last run
         // left behind is looked at first.
         access::sweep_scratch();
@@ -106,6 +111,7 @@ impl App {
             }
         });
         let workers = workers::WorkerPool::new(supervisor.clone(), workers::PoolConfig::default());
+        let jupyter = jupyter::Jupyter::new(supervisor.clone());
         tracing::info!(data_dir = %data_dir.display(), "started");
         Ok(App {
             inner: Arc::new(Inner {
@@ -116,6 +122,7 @@ impl App {
                     supervisor,
                     python: python::PythonState::default(),
                     workers,
+                    jupyter,
                     editor: editor::EditorState::default(),
                     devtools: devtools::DevtoolsState::default(),
                     runs: jobs::RunsState::default(),
@@ -149,6 +156,7 @@ impl App {
     /// Stops what the app started, newest first.
     pub async fn shutdown(&self) {
         let state = self.state();
+        state.jupyter.shutdown().await;
         state.workers.shutdown().await;
         state.supervisor.shutdown(Duration::from_secs(4)).await;
     }
@@ -192,8 +200,8 @@ impl<T> Channel<T> {
 /// The crates the commands' types come from, so an embedder's wrappers can name them without depending on each.
 pub mod deps {
     pub use {
-        async_trait, base64, devtools, files, git, monitor, projectfile, registry, runtime_manager,
-        sandbox, serde, serde_json, studio_core, supervisor, tokio, tokio_util, tonic, ts_rs,
-        workers, workflows,
+        async_trait, base64, devtools, files, git, jupyter, monitor, projectfile, registry,
+        runtime_manager, sandbox, serde, serde_json, studio_core, supervisor, tokio, tokio_util,
+        tonic, ts_rs, workers, workflows,
     };
 }

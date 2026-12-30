@@ -8,7 +8,6 @@ dependencies = [
     "duckdb>=2.0.1",
     "grpcio",
     "h5py>=3.16.0",
-    "jupyter-client>=8.10.0",
     "llama-cpp-python",
     "onnx>=1.23.2",
     "onnxruntime>=1.32.0",
@@ -28,6 +27,7 @@ dev = [
     "ruff",
     "cmake",
     "ninja",
+    # Only the host's Jupyter integration tests use it (the runtime itself has no kernel).
     "ipykernel>=7.4.0",
 ]
 

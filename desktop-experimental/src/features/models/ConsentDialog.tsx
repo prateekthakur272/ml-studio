@@ -18,10 +18,10 @@ export function ConsentDialog({ kind, path, onConfirm, onCancel, busy }: {
         <p className="mb-2 break-all text-xs"><code>{path}</code></p>
         <p className="mb-2 text-xs">
           To {what}, the file has to be <strong>loaded, which runs the Python code inside it</strong>. Loading happens in this project's
-          sandbox: no network, no access to your other files, and it can only write in this project's <code>models</code> folder and the run's own folder.
+          sandbox: no network, no access to your other files, and it can only write in this project's <code>artifacts/models</code> folder and the run's own folder.
           A file from someone you do not trust can still waste your time or fill that folder.
         </p>
-        <p className="muted mb-3 text-xs">The result is a new file in <code>models</code>; the original is never changed. The run appears in Experiments.</p>
+        <p className="muted mb-3 text-xs">The result is a new file in <code>artifacts/models</code>; the original is never changed. The run appears in Experiments.</p>
         {kind === "convert" && (
           <label className="mb-3 flex flex-col gap-1 text-xs">
             <span className="muted">Input shape for the example input (optional), such as 1, 3, 640, 640</span>

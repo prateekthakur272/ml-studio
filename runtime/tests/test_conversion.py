@@ -31,7 +31,7 @@ def stand_in(monkeypatch, script):
         conversion, "project_interpreter", lambda *a, **k: (command, [Path(sys.base_prefix)])
     )
     # The sandbox has its own tests; the stand-in needs the test environment.
-    monkeypatch.setattr(conversion, "confine", lambda command, work, readable: (command, False))
+    monkeypatch.setattr(conversion, "confine", lambda command, work, readable: (command, True))
 
 
 def test_converts_without_touching_the_source_or_existing_files(tmp_path, monkeypatch):
@@ -78,7 +78,7 @@ def test_reports_a_failed_export_and_a_missing_uv(tmp_path, monkeypatch):
         conversion.convert(source, tmp_path, threading.Event())
     monkeypatch.undo()
     # A project with no environment of its own cannot run it.
-    with pytest.raises(conversion.ConversionError, match="no Python environment yet"):
+    with pytest.raises(conversion.ConversionError, match="No Python was given"):
         conversion.convert(source, tmp_path, threading.Event(), None, tmp_path / "project")
 
 
@@ -121,7 +121,11 @@ def _environment_with(tmp_path, modules):
 def test_a_project_without_the_libraries_is_told_which(tmp_path):
     project = _environment_with(tmp_path, [])
     with pytest.raises(conversion.ConversionError) as error:
-        conversion.project_interpreter(project, ["definitely_not_a_module", "sklearn", "PIL"][:2])
+        conversion.project_interpreter(
+            project,
+            ["definitely_not_a_module", "sklearn"],
+            python=project / ".venv" / "bin" / "python",
+        )
     message = str(error.value)
     assert "definitely_not_a_module" in message and "scikit-learn" in message
     assert "Python packages" in message
@@ -129,8 +133,18 @@ def test_a_project_without_the_libraries_is_told_which(tmp_path):
 
 def test_the_scripts_run_on_the_projects_interpreter(tmp_path):
     project = _environment_with(tmp_path, [])
-    program, readable = conversion.project_interpreter(project, ["json"])
+    program, readable = conversion.project_interpreter(
+        project, ["json"], python=project / ".venv" / "bin" / "python"
+    )
     assert program[0] == str(project / ".venv/bin/python")
-    assert program[1:2] == ["-I"] and program[2].endswith("scripts/export.py")
+    assert program[1:3] == ["-I", "-B"] and program[3].endswith("scripts/export.py")
     assert conversion.scripts_dir().resolve() in readable
-    assert Path(program[2]).is_file()
+    assert Path(program[3]).is_file()
+
+
+def test_code_from_a_file_never_runs_without_a_sandbox(tmp_path, monkeypatch):
+    stand_in(monkeypatch, "raise SystemExit('must not run')")
+    monkeypatch.setattr(conversion, "confine", lambda command, work, readable: (command, False))
+    source = checkpoint(tmp_path / "net.pt")
+    with pytest.raises(conversion.ConversionError, match="no sandbox"):
+        conversion.convert(source, tmp_path, threading.Event())

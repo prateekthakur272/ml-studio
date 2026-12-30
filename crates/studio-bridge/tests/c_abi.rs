@@ -69,7 +69,7 @@ fn commands_run_by_name_and_the_host_reports_what_happens() {
         json!({"name": "Faces", "location": place.path().to_str().unwrap()}),
     );
     assert_eq!(made["ok"]["name"], "Faces", "{made}");
-    assert!(place.path().join("Faces/mlstudio.yaml").is_file());
+    assert!(place.path().join("Faces/projectspec.json").is_file());
     assert_eq!(
         call(host, 3, "list_projects", json!({}))["ok"][0]["name"],
         "Faces"

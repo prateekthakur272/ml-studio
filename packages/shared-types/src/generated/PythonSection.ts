@@ -4,4 +4,8 @@ export type PythonSection = {
 /**
  * The interpreter the project's services and runs use (relative to the project, or absolute).
  */
-interpreter?: string, };
+interpreter?: string, 
+/**
+ * The Python the project's environment is made with, like `3.12` (used when the environment is made).
+ */
+version?: string, };

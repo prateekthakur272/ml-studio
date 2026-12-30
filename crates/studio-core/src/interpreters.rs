@@ -5,7 +5,8 @@ use serde::{Deserialize, Serialize};
 use ts_rs::TS;
 
 use crate::error::{AppError, Result};
-use crate::storage::{now, Db};
+use crate::files::now;
+use crate::project_files::{ProjectFiles, Sealed};
 
 #[derive(Debug, Clone, Serialize, Deserialize, TS, PartialEq, Eq)]
 #[serde(rename_all = "camelCase")]
@@ -17,51 +18,45 @@ pub struct InterpreterChoice {
 
 #[derive(Clone)]
 pub struct Interpreters {
-    db: Db,
+    files: ProjectFiles,
 }
 
 impl Interpreters {
-    pub fn new(db: Db) -> Self {
-        Self { db }
+    pub fn new(files: ProjectFiles) -> Self {
+        Self { files }
     }
 
     pub async fn get(&self, project_id: &str) -> Result<Option<InterpreterChoice>> {
-        let row: Option<(String, String)> =
-            sqlx::query_as("SELECT path, kind FROM project_interpreters WHERE project_id = ?")
-                .bind(project_id)
-                .fetch_optional(&self.db.pool)
-                .await?;
-        Ok(row.map(|(path, kind)| InterpreterChoice { path, kind }))
+        let approvals = self.files.approvals(project_id).await?;
+        // A choice that came with the folder (not made here) is not used: it would run a program the person never picked.
+        Ok(approvals.interpreter.and_then(|c| {
+            self.files
+                .seal()
+                .verify(&["interpreter", project_id, &c.key, &c.value], &c.mac)
+                .then_some(InterpreterChoice {
+                    path: c.key,
+                    kind: c.value,
+                })
+        }))
     }
 
     pub async fn set(&self, project_id: &str, choice: &InterpreterChoice) -> Result<()> {
         if choice.path.is_empty() || choice.path.contains('\0') {
             return Err(AppError::invalid("An interpreter is given by its path."));
         }
-        let saved = sqlx::query(
-            "INSERT INTO project_interpreters (project_id, path, kind, selected_at) VALUES (?, ?, ?, ?) \
-             ON CONFLICT(project_id) DO UPDATE SET path = excluded.path, kind = excluded.kind, selected_at = excluded.selected_at",
-        )
-        .bind(project_id)
-        .bind(&choice.path)
-        .bind(&choice.kind)
-        .bind(now())
-        .execute(&self.db.pool)
-        .await;
-        match saved {
-            Ok(_) => Ok(()),
-            Err(sqlx::Error::Database(e)) if e.is_foreign_key_violation() => {
-                Err(AppError::not_found("That project is not in the list."))
-            }
-            Err(e) => Err(e.into()),
-        }
-    }
-
-    pub async fn clear(&self, project_id: &str) -> Result<()> {
-        sqlx::query("DELETE FROM project_interpreters WHERE project_id = ?")
-            .bind(project_id)
-            .execute(&self.db.pool)
-            .await?;
-        Ok(())
+        let mac = self
+            .files
+            .seal()
+            .mac(&["interpreter", project_id, &choice.path, &choice.kind]);
+        self.files
+            .edit_approvals(project_id, |a| {
+                a.interpreter = Some(Sealed {
+                    key: choice.path.clone(),
+                    value: choice.kind.clone(),
+                    at: now(),
+                    mac,
+                })
+            })
+            .await
     }
 }

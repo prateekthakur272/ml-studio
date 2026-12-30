@@ -13,7 +13,7 @@ language server (Pyright and Ruff are used).
 supervisor, Python runtime manager, job scheduler, resource monitor, configuration, event bus,
 plugin manager, storage, permissions. The UI never starts or signals a process itself.
 
-**Execution plane (separate processes):** Python workers (inspect, inference, datasets, notebook
+**Execution plane (separate processes):** Python workers (inspect, inference, datasets
 kernels, training, evaluation), PTY shells, external CLIs (git, uv, conda, docker), later SSH/Docker
 workers. A crash in one never takes down the host.
 
@@ -82,8 +82,8 @@ layout (`dockview`), Web Workers for chart downsampling and diffing.
 Rust: Tauri 2, Tokio, Serde, SQLx + SQLite, portable-pty, notify, Tantivy (project search),
 tracing, sysinfo, tonic/prost (worker protocol), `keyring` (OS credential store), `ts-rs`/`specta`
 (types). Windows Job Objects via `windows` crate, Unix process groups via `nix`.
-Python (per project, installed by the app): grpcio, protobuf, onnx, onnxruntime, jupyter-client,
-ipykernel; ML frameworks only when the project adds them.
+Python (per project, installed by the app): grpcio, protobuf, onnx, onnxruntime;
+ipykernel (the kernel itself, driven by the host's `integrations/jupyter`); ML frameworks only when the project adds them.
 Tools: uv (envs), Pyright + Ruff (LSP, run as supervised processes on the project env), MLflow
 (tracking server per project, started on demand), DuckDB/Polars/Arrow in the dataset worker.
 
@@ -95,7 +95,7 @@ Tools: uv (envs), Pyright + Ruff (LSP, run as supervised processes on the projec
 | Editor + LSP | `lsp` (spawns Pyright/Ruff on the project env), `indexing` | – | `features/editor` |
 | Terminal | `terminal` (PTY), supervisor | – | `features/terminal` |
 | Debugging | `debug` (DAP bridge to debugpy) | debugpy in project env | editor + debug panel |
-| Notebooks | supervisor, `notebook` bridge | notebook service | `features/notebooks` |
+| Notebooks | supervisor, `integrations/jupyter` | the project's `ipykernel` | `features/notebooks` |
 | Datasets | `datasets` bridge | datasets worker (DuckDB/Polars/Arrow) | `features/datasets` |
 | Training / evaluation | `scheduler` | training/eval scripts | `features/training`, `evaluation` |
 | Experiments, registry | `experiments` (+MLflow) | – | `features/experiments`, `models` |

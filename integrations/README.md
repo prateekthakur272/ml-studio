@@ -8,9 +8,10 @@ UI never depend on a tool's details. Each is its own Rust library: its own manif
 |---|---|---|
 | `runtime-manager` | uv, Conda, Python interpreters, Ruff | probe and discover interpreters; make, change and list a project's own uv environment; lint and format with Ruff |
 | `git` | the user's `git` | branch, changed files, a file at HEAD; stage, unstage, commit |
+| `jupyter` | Jupyter kernels (`ipykernel`) | start, run a cell and stream its outputs, interrupt, restart, stop; one confined kernel per notebook, over ZeroMQ |
 | `devtools` | language servers (basedpyright) and debug adapters (debugpy) | `Content-Length` framing and stdio/TCP links to them |
 
-**Planned, not built:** `jupyter` (kernels, today inside `runtime/services/notebook.py`), `mlflow` (experiments and
+**Planned, not built:** `mlflow` (experiments and
 registry), `docker` and `ssh` (remote execution), Conda package management.
 
 Rules

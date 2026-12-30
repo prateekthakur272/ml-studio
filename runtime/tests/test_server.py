@@ -6,6 +6,7 @@ from pathlib import Path
 
 import grpc
 import pytest
+from mlstudio.runtime.v1 import tasks_pb2
 from rpc import pb, pb_grpc
 
 from adapters import llm
@@ -29,9 +30,7 @@ def stub():
 
 def start(stub, task_id="a", **config):
     request = pb.StartTaskRequest(
-        task_id=task_id,
-        task_type="diagnostics.self_test",
-        configuration_json=json.dumps(config).encode(),
+        task_id=task_id, spec=pb.TaskSpec(self_test=pb.SelfTest(**config))
     )
     return stub.StartTask(request, metadata=AUTH, timeout=5)
 
@@ -39,7 +38,11 @@ def start(stub, task_id="a", **config):
 def statuses(stub, task_id="a"):
     request = pb.StreamTaskEventsRequest(task_id=task_id)
     events = stub.StreamTaskEvents(request, metadata=AUTH, timeout=10)
-    return [json.loads(e.payload_json)["status"] for e in events if e.event_type == "status"]
+    return [
+        tasks_pb2.TaskState.Name(e.state.state).removeprefix("TASK_STATE_").lower()
+        for e in events
+        if e.WhichOneof("event") == "state"
+    ]
 
 
 def test_health_and_capabilities(stub):
@@ -83,6 +86,21 @@ def test_task_completes(stub):
     assert statuses(stub) == ["running", "completed"]
 
 
+def test_progress_arrives_as_typed_events(stub):
+    start(stub, steps=4, step_seconds=0)
+    request = pb.StreamTaskEventsRequest(task_id="a")
+    events = list(stub.StreamTaskEvents(request, metadata=AUTH, timeout=10))
+    progress = [e.progress.value for e in events if e.WhichOneof("event") == "progress"]
+    assert progress == [0.25, 0.5, 0.75, 1.0]
+    assert all(e.timestamp_unix_ms > 0 and e.task_id == "a" for e in events)
+
+
+def test_a_request_that_names_no_task_is_refused(stub):
+    with pytest.raises(grpc.RpcError) as error:
+        stub.StartTask(pb.StartTaskRequest(task_id="b"), metadata=AUTH, timeout=5)
+    assert error.value.code() == grpc.StatusCode.INVALID_ARGUMENT
+
+
 def test_cancel_is_idempotent(stub):
     start(stub, steps=100, step_seconds=1)
     cancel = pb.CancelTaskRequest(task_id="a")
@@ -97,7 +115,7 @@ def test_unknown_task_cancel_is_not_accepted(stub):
     assert not stub.CancelTask(request, metadata=AUTH, timeout=5).accepted
 
 
-@pytest.mark.parametrize("config", [{"steps": 0}, {"steps": "3"}, {"step_seconds": 60}])
+@pytest.mark.parametrize("config", [{"steps": 0}, {"steps": 5000}, {"step_seconds": 60}])
 def test_rejects_invalid_configuration(stub, config):
     with pytest.raises(grpc.RpcError) as error:
         start(stub, **config)

@@ -48,7 +48,7 @@ Stream<TaskUpdate> followRun(HostClient host, String runId) async* {
             details: (run['details'] as Map?)?.cast<String, Object?>(),
           );
           return;
-        case 'failed':
+        case 'failed' || 'interrupted':
           yield TaskUpdate(
             status: TaskStatus.failed,
             error: '${run['error'] ?? 'The run failed.'}',

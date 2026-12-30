@@ -10,7 +10,7 @@ import '../notebooks/notebooks_controller.dart';
 import '../playground/playground_widgets.dart';
 
 /// What this project lets its own code do, in the project's settings. The
-/// policy is the project's (`.mlstudio/sandbox.json`), not the app's.
+/// policy is the project's, kept by the app per project (`sandbox.json` in its folder).
 class SandboxSettings extends StatelessWidget {
   const SandboxSettings({
     super.key,

@@ -26,7 +26,9 @@ if _version_not_supported:
 
 
 class TaskServiceStub:
-    """Long-running work with progress and cancellation.
+    """Long-running work with progress and cancellation. Every kind of task has a message of its own, so what a task takes
+    and what it reports are in this file, not in either side's code. Fields marked `optional` have a default the
+    runtime applies when they are left out; the others are plain values, where an empty string means "not given".
     """
 
     def __init__(self, channel):
@@ -50,10 +52,17 @@ class TaskServiceStub:
                 request_serializer=mlstudio_dot_runtime_dot_v1_dot_tasks__pb2.StreamTaskEventsRequest.SerializeToString,
                 response_deserializer=mlstudio_dot_runtime_dot_v1_dot_tasks__pb2.TaskEvent.FromString,
                 _registered_method=True)
+        self.GetTaskRequirements = channel.unary_unary(
+                '/mlstudio.runtime.v1.TaskService/GetTaskRequirements',
+                request_serializer=mlstudio_dot_runtime_dot_v1_dot_tasks__pb2.TaskRequirementsRequest.SerializeToString,
+                response_deserializer=mlstudio_dot_runtime_dot_v1_dot_tasks__pb2.TaskRequirementsResponse.FromString,
+                _registered_method=True)
 
 
 class TaskServiceServicer:
-    """Long-running work with progress and cancellation.
+    """Long-running work with progress and cancellation. Every kind of task has a message of its own, so what a task takes
+    and what it reports are in this file, not in either side's code. Fields marked `optional` have a default the
+    runtime applies when they are left out; the others are plain values, where an empty string means "not given".
     """
 
     def StartTask(self, request, context):
@@ -70,6 +79,14 @@ class TaskServiceServicer:
 
     def StreamTaskEvents(self, request, context):
         """Missing associated documentation comment in .proto file."""
+        context.set_code(grpc.StatusCode.UNIMPLEMENTED)
+        context.set_details('Method not implemented!')
+        raise NotImplementedError('Method not implemented!')
+
+    def GetTaskRequirements(self, request, context):
+        """What a task would import on the project's own Python, so the caller can make sure it is installed before starting
+        it. The runtime is the one that knows; callers keep no list of their own.
+        """
         context.set_code(grpc.StatusCode.UNIMPLEMENTED)
         context.set_details('Method not implemented!')
         raise NotImplementedError('Method not implemented!')
@@ -92,6 +109,11 @@ def add_TaskServiceServicer_to_server(servicer, server):
                     request_deserializer=mlstudio_dot_runtime_dot_v1_dot_tasks__pb2.StreamTaskEventsRequest.FromString,
                     response_serializer=mlstudio_dot_runtime_dot_v1_dot_tasks__pb2.TaskEvent.SerializeToString,
             ),
+            'GetTaskRequirements': grpc.unary_unary_rpc_method_handler(
+                    servicer.GetTaskRequirements,
+                    request_deserializer=mlstudio_dot_runtime_dot_v1_dot_tasks__pb2.TaskRequirementsRequest.FromString,
+                    response_serializer=mlstudio_dot_runtime_dot_v1_dot_tasks__pb2.TaskRequirementsResponse.SerializeToString,
+            ),
     }
     generic_handler = grpc.method_handlers_generic_handler(
             'mlstudio.runtime.v1.TaskService', rpc_method_handlers)
@@ -101,7 +123,9 @@ def add_TaskServiceServicer_to_server(servicer, server):
 
  # This class is part of an EXPERIMENTAL API.
 class TaskService:
-    """Long-running work with progress and cancellation.
+    """Long-running work with progress and cancellation. Every kind of task has a message of its own, so what a task takes
+    and what it reports are in this file, not in either side's code. Fields marked `optional` have a default the
+    runtime applies when they are left out; the others are plain values, where an empty string means "not given".
     """
 
     @staticmethod
@@ -175,6 +199,33 @@ class TaskService:
             '/mlstudio.runtime.v1.TaskService/StreamTaskEvents',
             mlstudio_dot_runtime_dot_v1_dot_tasks__pb2.StreamTaskEventsRequest.SerializeToString,
             mlstudio_dot_runtime_dot_v1_dot_tasks__pb2.TaskEvent.FromString,
+            options,
+            channel_credentials,
+            insecure,
+            call_credentials,
+            compression,
+            wait_for_ready,
+            timeout,
+            metadata,
+            _registered_method=True)
+
+    @staticmethod
+    def GetTaskRequirements(request,
+            target,
+            options=(),
+            channel_credentials=None,
+            call_credentials=None,
+            insecure=False,
+            compression=None,
+            wait_for_ready=None,
+            timeout=None,
+            metadata=None):
+        return grpc.experimental.unary_unary(
+            request,
+            target,
+            '/mlstudio.runtime.v1.TaskService/GetTaskRequirements',
+            mlstudio_dot_runtime_dot_v1_dot_tasks__pb2.TaskRequirementsRequest.SerializeToString,
+            mlstudio_dot_runtime_dot_v1_dot_tasks__pb2.TaskRequirementsResponse.FromString,
             options,
             channel_credentials,
             insecure,

@@ -41,13 +41,7 @@ fn folder(project_root: &str) -> PathBuf {
     Path::new(project_root).join("workflows")
 }
 
-/// Where an earlier version kept them (as JSON, hidden in `.mlstudio`).
-fn legacy_folder(project_root: &str) -> PathBuf {
-    Path::new(project_root).join(".mlstudio").join("workflows")
-}
-
 fn listing(project_root: &str) -> workflows::store::Listing {
-    workflows::store::migrate_json(&legacy_folder(project_root), &folder(project_root));
     workflows::store::list(&folder(project_root))
 }
 
@@ -380,8 +374,8 @@ mod tests {
             .unwrap();
         let root = &PathBuf::from(&project.root_path);
         std::fs::write(
-            root.join("mlstudio.yaml"),
-            "version: 1\nname: x\ndatasets:\n  faces: data/faces\n",
+            root.join("projectspec.json"),
+            "{\"version\": 1, \"name\": \"p\", \"mounts\": {\"datasets\": [{\"name\": \"faces\", \"path\": \"data/faces\"}]}}",
         )
         .unwrap();
         let mut w = flow(json!({"from": "train"}));
@@ -400,12 +394,16 @@ mod tests {
         // The result passes the same checks a run makes, so a relative workflow can start.
         assert!(preflight(&done, root).is_ok());
         // A manifest that cannot be read stops it with the reason, not with guessed paths.
-        std::fs::write(root.join("mlstudio.yaml"), "version: 1\nname: x\noops: 1\n").unwrap();
+        std::fs::write(
+            root.join("projectspec.json"),
+            "{\"version\": 1, \"name\": \"x\", \"oops\": 1}",
+        )
+        .unwrap();
         let e = resolve_paths(&core, &project.id, flow(json!({"from": "train"})), root)
             .await
             .unwrap_err();
         assert!(
-            e.message.contains("mlstudio.yaml") && e.message.contains("oops"),
+            e.message.contains("projectspec.json") && e.message.contains("oops"),
             "{}",
             e.message
         );
@@ -478,7 +476,6 @@ mod tests {
                     kind: &step.kind,
                     name: &step.id,
                     config: &config,
-                    run_dir: run_dir.to_str().unwrap(),
                     resumed_from: None,
                 })
                 .await
@@ -544,8 +541,8 @@ mod tests {
         // The project is only files: a manifest naming the dataset where the AUTHOR keeps it, and the workflow as
         // YAML that uses the name. This computer keeps it elsewhere and mounts it there.
         std::fs::write(
-            dir.path().join("mlstudio.yaml"),
-            "version: 1\nname: Faces\ndatasets:\n  faces: /authors/machine/faces\n",
+            dir.path().join("projectspec.json"),
+            "{\"version\": 1, \"name\": \"Faces\", \"datasets\": {\"faces\": \"/authors/machine/faces\"}}",
         )
         .unwrap();
         let root = PathBuf::from(&project.root_path);
@@ -586,8 +583,11 @@ mod tests {
         );
         std::fs::create_dir_all(dir.path().join("workflows")).unwrap();
         std::fs::write(
-            dir.path().join("workflows/pipeline.yaml"),
-            "# train, then look at what it made\nsteps:\n  train:\n    kind: train\n    with: {dataset: faces, model: simple_cnn, epochs: 1, batch_size: 8, image_size: 32, device: cpu}\n  check:\n    kind: evaluate\n    needs: [train]\n    with:\n      model: {from: train}\n      dataset: faces\n",
+            dir.path().join("workflows/pipeline.json"),
+            r#"{"steps": {
+  "train": {"kind": "train", "with": {"dataset": "faces", "model": "simple_cnn", "epochs": 1, "batch_size": 8, "image_size": 32, "device": "cpu"}},
+  "check": {"kind": "evaluate", "needs": ["train"], "with": {"model": {"from": "train"}, "dataset": "faces"}}
+}}"#,
         )
         .unwrap();
         let listing = workflows::store::list(&dir.path().join("workflows"));

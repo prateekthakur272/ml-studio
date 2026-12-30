@@ -15,7 +15,7 @@ pub async fn list_projects(app: &App) -> Reply<Vec<Project>> {
     state.core.projects.list().await
 }
 
-/// Makes the project folder `<location>/<name>`, starts it (`mlstudio.yaml`, `workflows/`, `.gitignore`) and lists
+/// Makes the project folder `<location>/<name>`, starts it (`projectspec.json`, `workflows/`, `.gitignore`) and lists
 /// it. Nothing is left behind if the folder is taken by something else or listing fails.
 pub(crate) async fn create_in(core: &Core, name: &str, location: &str) -> Reply<Project> {
     let location = std::path::PathBuf::from(location);
@@ -65,12 +65,6 @@ pub async fn project_folder_preview(name: String, location: String) -> Reply<Str
 pub async fn open_project(app: &App, root_path: String) -> Reply<Project> {
     let state = app.state();
     let project = state.core.projects.open(&root_path).await?;
-    crate::layout::migrate_project(
-        &state.core,
-        &project.id,
-        std::path::Path::new(&project.root_path),
-    )
-    .await;
     let _ = app.emit(PROJECTS_CHANGED, ());
     Ok(project)
 }
@@ -101,6 +95,32 @@ pub async fn update_settings(app: &App, settings: AppSettings) -> Reply<AppSetti
     Ok(saved)
 }
 
+/// A piece of UI state the project remembers by name (breakpoints, ...), kept in the project's folder.
+pub async fn project_state_get(
+    app: &App,
+    project_id: String,
+    key: String,
+) -> Reply<Option<String>> {
+    app.state()
+        .core
+        .workspaces
+        .get_state(&project_id, &key)
+        .await
+}
+
+pub async fn project_state_set(
+    app: &App,
+    project_id: String,
+    key: String,
+    value_json: String,
+) -> Reply<()> {
+    app.state()
+        .core
+        .workspaces
+        .set_state(&project_id, &key, &value_json)
+        .await
+}
+
 pub async fn load_workspace(app: &App, project_id: String) -> Reply<Option<String>> {
     let state = app.state();
     state.core.workspaces.load(&project_id).await
@@ -125,11 +145,14 @@ mod tests {
         let root = std::path::Path::new(&project.root_path);
         assert!(root.ends_with("Face Finder"));
         assert!(
-            root.join("mlstudio.yaml").is_file()
+            root.join("projectspec.json").is_file()
                 && root.join("workflows").is_dir()
                 && root.join(".gitignore").is_file()
         );
-        assert!(root.join(".mlstudio").is_dir(), "the app's own folder too");
+        assert!(
+            !root.join(".mlstudio").exists(),
+            "nothing but the project's own files"
+        );
         assert_eq!(
             projectfile::load(root).unwrap().unwrap().name,
             "Face Finder"
@@ -176,7 +199,7 @@ mod tests {
         assert!(empty.is_dir() && std::fs::read_dir(&empty).unwrap().count() == 0);
         let ok = create_in(&core, "Fresh", loc).await.unwrap();
         assert!(std::path::Path::new(&ok.root_path)
-            .join("mlstudio.yaml")
+            .join("projectspec.json")
             .is_file());
     }
 

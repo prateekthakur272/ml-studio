@@ -13,6 +13,12 @@ export type DatasetsApi = {
   mounts: () => Promise<MountInfo[]>;
   mount: (path: string, name?: string) => Promise<MountInfo>;
   unmount: (name: string) => Promise<void>;
+  /** Folders of sample data for testing (`mounts.dir` in projectspec.json): mounted by path like datasets, reached by name from notebooks. */
+  folders?: {
+    list: () => Promise<MountInfo[]>;
+    mount: (path: string, name?: string) => Promise<MountInfo>;
+    unmount: (name: string) => Promise<void>;
+  };
 };
 
 export const PAGE = 48;
@@ -73,6 +79,7 @@ export function DatasetsView({ api, onMountsChanged }: { api: DatasetsApi; onMou
   const [selected, setSelected] = useState<number | null>(null);
   const [detail, setDetail] = useState<SampleDetail | null>(null);
   const [mounts, setMounts] = useState<MountInfo[]>([]);
+  const [folders, setFolders] = useState<MountInfo[]>([]);
 
   const refreshMounts = async () => {
     try {
@@ -82,8 +89,17 @@ export function DatasetsView({ api, onMountsChanged }: { api: DatasetsApi; onMou
     }
     onMountsChanged?.();
   };
+  const refreshFolders = async () => {
+    if (!api.folders) return;
+    try {
+      setFolders(await api.folders.list());
+    } catch (e) {
+      setError(toAppError(e).message);
+    }
+  };
   useEffect(() => {
     void refreshMounts();
+    void refreshFolders();
   }, [api]); // eslint-disable-line react-hooks/exhaustive-deps
   /** Mounts a place as a dataset (a new name from its folder, or `name` when the project file already names it), then opens it. */
   const mountAndOpen = async (chosen: string, name?: string) => {
@@ -171,7 +187,7 @@ export function DatasetsView({ api, onMountsChanged }: { api: DatasetsApi; onMou
             {!m.exists && <div style={{ color: "var(--danger)" }}>Not found on this computer.</div>}
             {m.source === "declared" && (
               <div>
-                <span className="muted">Named in mlstudio.yaml, not mounted here.</span>{" "}
+                <span className="muted">Named in projectspec.json, not mounted here.</span>{" "}
                 <button className="btn" onClick={async () => {
                   const chosen = await open({ multiple: false, directory: true, title: `Where is “${m.name}” on this computer?` });
                   if (typeof chosen === "string") await mountAndOpen(chosen, m.name);
@@ -182,6 +198,38 @@ export function DatasetsView({ api, onMountsChanged }: { api: DatasetsApi; onMou
           </li>
         ))}
       </ul>
+      {api.folders && (
+        <section aria-label="Sample folders" className="mt-4">
+          <div className="mb-1 flex items-center gap-1">
+            <strong className="flex-1">Sample folders</strong>
+            <button className="btn" onClick={async () => {
+              const chosen = await open({ multiple: false, directory: true, title: "Mount a folder of sample data" });
+              if (typeof chosen !== "string") return;
+              try {
+                await api.folders!.mount(chosen);
+              } catch (e) {
+                setError(toAppError(e).message);
+              }
+              await refreshFolders();
+            }}>Mount folder…</button>
+          </div>
+          <p className="muted mb-2">Small folders of data for trying things out. Notebooks find them by name in <code>MLSTUDIO_DIRECTORIES</code>; the project only reads them.</p>
+          {folders.length === 0 && <div className="muted">None mounted yet.</div>}
+          <ul>
+            {folders.map((m) => (
+              <li key={m.name} className="mb-2" aria-label={`Sample folder ${m.name}`}>
+                <div className="flex items-center gap-1">
+                  <span className="flex-1 truncate font-semibold">{m.name}</span>
+                  {m.source === "mounted" && <button className="btn" onClick={async () => { await api.folders!.unmount(m.name); await refreshFolders(); }}>Unmount</button>}
+                </div>
+                <div className="muted break-all">{m.path}</div>
+                {!m.exists && <div style={{ color: "var(--danger)" }}>Not found on this computer.</div>}
+                {m.source === "declared" && <div className="muted">Named in mounts.dir in projectspec.json, not mounted here.</div>}
+              </li>
+            ))}
+          </ul>
+        </section>
+      )}
     </aside>
     <div className="flex min-w-0 flex-1 flex-col gap-2 overflow-auto">
       <div className="flex gap-2">

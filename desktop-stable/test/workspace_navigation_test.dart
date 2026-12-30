@@ -144,9 +144,9 @@ void main() {
       await tester.pumpAndSettle();
 
       // Everything the project holds is in the tree, with a hint to add it.
-      expect(find.text('models'), findsOneWidget);
-      expect(find.text('datasets'), findsOneWidget);
-      expect(find.text('evaluations'), findsOneWidget);
+      expect(find.text('models/'), findsOneWidget);
+      expect(find.text('datasets/'), findsOneWidget);
+      expect(find.text('evaluations/'), findsOneWidget);
       expect(find.text('No datasets — Add…'), findsOneWidget);
       expect(find.text('No runs — Evaluate…'), findsOneWidget);
 

@@ -3,8 +3,8 @@
 import platform
 import sys
 
-from mlstudio.binder.v1 import service_manager_pb2 as pb
-from mlstudio.binder.v1 import service_manager_pb2_grpc as pb_grpc
+from mlstudio.runtime.v1 import manager_pb2 as pb
+from mlstudio.runtime.v1 import manager_pb2_grpc as pb_grpc
 
 from services import PROTOCOL_VERSION, __version__, capabilities
 

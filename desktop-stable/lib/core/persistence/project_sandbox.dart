@@ -3,9 +3,10 @@ import 'dart:io';
 
 import 'package:path/path.dart' as p;
 
-/// What a project lets its own code do. It is the project's, kept in
-/// `<project>/.mlstudio/sandbox.json`, so it goes with the project and no
-/// setting of the app changes it. Code of the project (a notebook's kernel,
+import 'project_app_files.dart';
+
+/// What a project lets its own code do, as chosen in this app. It is kept in the app's own folder by the project's
+/// path (`sandbox.json`), not in the project, which holds nothing of the app's. Code of the project (a notebook's kernel,
 /// a model file it loads) runs confined by it.
 ///
 /// The project's folder is always the one place such code may change. This
@@ -50,7 +51,7 @@ class ProjectSandbox {
   }
 
   static String fileOf(String projectRoot) =>
-      p.join(projectRoot, '.mlstudio', 'sandbox.json');
+      ProjectAppFiles.file(projectRoot, 'sandbox.json').path;
 
   /// A missing or broken file is the closed policy: the safe one.
   static ProjectSandbox read(String projectRoot) {
