@@ -2,11 +2,10 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<title>ML Studio – modern desktop component catalogue</title>
+<title>ML Studio – desktop component catalogue</title>
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <style>
-  /* Material 3 roles on the app's own accent (#0EA5E9 light, #38BDF8 dark), tuned for a desktop: dense controls,
-     8 px control corners, 12 px surfaces, hover and focus states, keyboard hints. */
+  /* Material 3 roles on the app's own accent (#0EA5E9 light, #38BDF8 dark), tuned for a desktop. */
   :root {
     --primary:#0EA5E9; --on-primary:#ffffff; --primary-container:#d6f0ff; --on-primary-container:#033a55;
     --secondary-container:#e3eef6; --on-secondary-container:#0b2a3b;
@@ -30,30 +29,76 @@
     --shadow2:0 10px 28px rgba(0,0,0,.55),0 2px 6px rgba(0,0,0,.4);
   }
   * { box-sizing:border-box; }
-  body { margin:0; font:13px/1.4 -apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,sans-serif; background:var(--window); color:var(--on-surface); }
-  header { position:sticky; top:0; z-index:9; display:flex; align-items:center; gap:14px; padding:8px 28px; background:color-mix(in srgb,var(--window) 90%,transparent); backdrop-filter:blur(10px); border-bottom:1px solid var(--outline-variant); }
-  header h1 { font-size:15px; font-weight:600; margin:0; }
-  header nav { display:flex; gap:2px; margin-left:auto; flex-wrap:wrap; }
-  header nav a { color:var(--on-surface-variant); text-decoration:none; font-size:12.5px; padding:4px 10px; border-radius:6px; }
-  header nav a:hover { background:var(--hover); color:var(--on-surface); }
-  main { max-width:1180px; margin:0 auto; padding:20px 28px 80px; }
-  p.lead { color:var(--on-surface-variant); max-width:780px; margin:0; }
-  section { margin-top:34px; }
-  section > h2 { font-size:17px; font-weight:600; margin:0 0 2px; }
-  section > p { color:var(--on-surface-variant); margin:0 0 14px; max-width:780px; }
+  html { scroll-behavior:smooth; scroll-padding-top:70px; }
+  body { margin:0; font:13px/1.45 -apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,sans-serif; background:var(--window); color:var(--on-surface); }
+
+  /* ---- Page layout ---- */
+  .top { position:sticky; top:0; z-index:20; display:flex; align-items:center; gap:12px; height:52px; padding:0 24px; background:color-mix(in srgb,var(--window) 92%,transparent); backdrop-filter:blur(10px); border-bottom:1px solid var(--outline-variant); }
+  .top h1 { font-size:14px; font-weight:600; margin:0; }
+  .top .sub { color:var(--on-surface-variant); }
+  .top .sp { flex:1; }
+  .layout { display:grid; grid-template-columns:230px 1fr; max-width:1380px; margin:0 auto; }
+  .toc { position:sticky; top:52px; align-self:start; height:calc(100vh - 52px); overflow:auto; padding:18px 12px 30px 20px; border-right:1px solid var(--outline-variant); }
+  .toc .g { font-size:10.5px; font-weight:600; letter-spacing:.06em; text-transform:uppercase; color:var(--outline); padding:14px 10px 4px; }
+  .toc a { display:flex; align-items:center; gap:8px; padding:5px 10px; border-radius:7px; color:var(--on-surface-variant); text-decoration:none; font-size:12.5px; }
+  .toc a:hover { background:var(--hover); color:var(--on-surface); }
+  .toc a.on { background:var(--primary-container); color:var(--on-primary-container); font-weight:500; }
+  .toc a .c { margin-left:auto; font-size:11px; opacity:.6; }
+  main { padding:26px 36px 120px; min-width:0; }
+  .intro { max-width:760px; }
+  .intro h2 { font-size:26px; font-weight:600; letter-spacing:-.4px; margin:0 0 8px; }
+  .intro p { color:var(--on-surface-variant); font-size:14px; margin:0 0 6px; }
+  .legend { display:flex; gap:8px; flex-wrap:wrap; margin-top:14px; }
+
+  section.s { margin-top:56px; }
+  .sh { display:flex; align-items:baseline; gap:12px; padding-bottom:10px; border-bottom:1px solid var(--outline-variant); margin-bottom:6px; }
+  .sh .no { font:600 12px ui-monospace,Menlo,monospace; color:var(--primary); }
+  .sh h2 { font-size:20px; font-weight:600; letter-spacing:-.2px; margin:0; }
+  .sh .n { margin-left:auto; color:var(--outline); font-size:12px; }
+  .sd { color:var(--on-surface-variant); max-width:780px; margin:8px 0 18px; }
+  .specs { display:grid; grid-template-columns:repeat(auto-fill,minmax(400px,1fr)); gap:18px; align-items:start; }
+  .span2 { grid-column:1/-1; }
+
+  /* A specimen: name and status above, the part on a stage, where it goes below */
+  .spec { border:1px solid var(--outline-variant); border-radius:12px; background:var(--surface-low); overflow:hidden; display:flex; flex-direction:column; }
+  .spec > .hd { display:flex; align-items:center; gap:8px; padding:10px 14px; border-bottom:1px solid var(--outline-variant); }
+  .spec > .hd b { font-size:13px; font-weight:600; }
+  .spec > .hd .tag { margin-left:auto; }
+  .tag { font-size:10.5px; font-weight:600; letter-spacing:.03em; padding:2px 8px; border-radius:6px; background:var(--surface-highest); color:var(--on-surface-variant); text-transform:uppercase; }
+  .tag.dec { background:var(--primary-container); color:var(--on-primary-container); }
+  .tag.new { background:var(--warn-container); color:var(--warn); }
+  .stage { background:var(--window); padding:20px 18px; display:flex; flex-direction:column; gap:14px; align-items:flex-start; flex:1; }
+  .stage.row { flex-direction:row; flex-wrap:wrap; align-items:center; }
+  .stage.full > * { width:100%; }
+  .stage.dots { background-image:radial-gradient(var(--outline-variant) 1px,transparent 1px); background-size:14px 14px; }
+  .ft { display:grid; grid-template-columns:auto 1fr; gap:3px 12px; padding:10px 14px; border-top:1px solid var(--outline-variant); font-size:12px; color:var(--on-surface-variant); }
+  .ft dt { color:var(--outline); font-weight:600; font-size:10.5px; text-transform:uppercase; letter-spacing:.05em; padding-top:1px; }
+  .ft dd { margin:0; }
+  .lbl2 { font-size:11px; color:var(--outline); margin-bottom:-6px; }
+
+  /* Foundations */
+  .swatches { display:grid; grid-template-columns:repeat(auto-fill,minmax(150px,1fr)); gap:10px; width:100%; }
+  .sw { border-radius:10px; overflow:hidden; border:1px solid var(--outline-variant); }
+  .sw i { display:block; height:52px; }
+  .sw div { padding:6px 9px; font-size:11.5px; background:var(--window); }
+  .sw div b { display:block; font-weight:600; }
+  .sw div span { color:var(--outline); font-family:ui-monospace,Menlo,monospace; font-size:10.5px; }
+  .type div { display:flex; align-items:baseline; gap:16px; border-bottom:1px solid var(--outline-variant); padding:8px 0; width:100%; }
+  .type div span:first-child { width:110px; font-size:11px; color:var(--outline); font-family:ui-monospace,Menlo,monospace; flex:none; }
+  .shapes { display:flex; gap:16px; align-items:flex-end; flex-wrap:wrap; }
+  .shapes div { text-align:center; font-size:11px; color:var(--on-surface-variant); }
+  .shapes i { display:block; width:72px; height:48px; background:var(--primary-container); border:1.5px solid var(--primary); margin-bottom:6px; }
+  .heights { display:flex; gap:18px; align-items:flex-end; }
+  .heights div { text-align:center; font-size:11px; color:var(--on-surface-variant); }
+  .heights i { display:block; width:60px; background:var(--secondary-container); border-radius:8px; margin-bottom:6px; }
+  .elev { display:flex; gap:22px; }
+  .elev div { width:110px; height:64px; border-radius:12px; background:var(--surface-container); display:grid; place-items:center; font-size:11.5px; color:var(--on-surface-variant); }
+
   .row { display:flex; flex-wrap:wrap; gap:10px; align-items:center; }
   .col { display:flex; flex-direction:column; gap:14px; }
-  .item { display:flex; flex-direction:column; gap:6px; align-items:flex-start; }
-  .cap { font-size:11px; color:var(--outline); }
-  .use { font-size:11.5px; color:var(--on-surface-variant); max-width:340px; }
-  .use b { color:var(--primary); font-weight:600; }
-  .grid { display:grid; grid-template-columns:repeat(auto-fill,minmax(340px,1fr)); gap:16px; }
-  .box { background:var(--surface-low); border:1px solid var(--outline-variant); border-radius:12px; padding:16px; }
-  .box.flush { padding:0; overflow:hidden; }
-  .wide { grid-column:1/-1; }
   svg.i { width:16px; height:16px; fill:none; stroke:currentColor; stroke-width:1.9; stroke-linecap:round; stroke-linejoin:round; flex:none; }
   kbd { font:500 11px ui-monospace,Menlo,monospace; padding:1px 6px; border-radius:4px; background:var(--surface-high); border:1px solid var(--outline-variant); border-bottom-width:2px; color:var(--on-surface-variant); }
-
+  .tabs .t .x { }
   /* Buttons: 32 px, 8 px corners, hover and press tint, visible focus ring */
   .btn { font:500 13px inherit; font-family:inherit; height:32px; padding:0 14px; border:0; border-radius:8px; display:inline-flex; align-items:center; gap:7px; cursor:pointer; position:relative; transition:background .12s, box-shadow .12s; }
   .btn.sm { height:28px; padding:0 10px; font-size:12.5px; border-radius:7px; }
@@ -138,6 +183,31 @@
   .doc .t.on { background:var(--window); color:var(--on-surface); box-shadow:0 -1px 0 var(--primary) inset, 0 0 0 1px var(--outline-variant); }
   .doc .t .x { width:16px; height:16px; display:grid; place-items:center; border-radius:4px; font-size:11px; }
   .doc .t .x:hover { background:var(--press); }
+
+  /* Open tabs (editors): floating pills on a tray. */
+  .ot { display:flex; align-items:center; gap:4px; width:100%; }
+  .ot .t { height:30px; padding:0 6px 0 11px; display:flex; align-items:center; gap:7px; color:var(--on-surface-variant); font-weight:500; cursor:pointer; position:relative; white-space:nowrap; }
+  .ot .t .x { width:18px; height:18px; display:grid; place-items:center; border-radius:5px; font-size:10.5px; opacity:0; margin-left:2px; }
+  .ot .t:hover .x,.ot .t.on .x { opacity:.8; }
+  .ot .t .x:hover { background:var(--press); opacity:1; }
+  .ot .t .st { width:7px; height:7px; border-radius:50%; flex:none; }
+  .ot .t .st.run { background:var(--primary); animation:pulse 1.2s ease-in-out infinite; }
+  .ot .t .st.warn { background:var(--warn); }
+  .ot .t .st.ok { background:var(--ok); }
+  .ot .t .st.dirty { background:var(--on-surface-variant); }
+  .ot .t:hover .st.dirty + .lbl + .x,.ot .t .st.dirty ~ .x { }
+  @keyframes pulse { 50% { opacity:.35; } }
+  .ot .kind { font-size:10.5px; font-weight:600; color:var(--outline); text-transform:uppercase; letter-spacing:.04em; }
+  .ot .pin { width:30px; padding:0; justify-content:center; }
+  .ot .newt,.ot .more { width:28px; height:28px; border-radius:8px; display:grid; place-items:center; color:var(--on-surface-variant); cursor:pointer; flex:none; }
+  .ot .newt:hover,.ot .more:hover { background:var(--hover); color:var(--on-surface); }
+  .ot .fade { flex:1; min-width:0; display:flex; gap:4px; overflow:hidden; mask-image:linear-gradient(90deg,#000 92%,transparent); -webkit-mask-image:linear-gradient(90deg,#000 92%,transparent); }
+  .otA { padding:6px 8px; background:var(--surface-container); border-radius:12px; }
+  .otA .t { border-radius:8px; }
+  .otA .t:hover { background:var(--hover); color:var(--on-surface); }
+  .otA .t.on { background:var(--window); color:var(--on-surface); box-shadow:var(--shadow), inset 0 0 0 1px var(--outline-variant); }
+  .otA .t.on svg.i:first-child { color:var(--primary); }
+  .tabmenu { width:270px; background:var(--surface-container); border-radius:10px; padding:5px; box-shadow:var(--shadow2); border:1px solid var(--outline-variant); }
 
   /* Fields: 32 px */
   .field { position:relative; width:240px; height:32px; }
@@ -264,17 +334,53 @@
   .status .r { margin-left:auto; }
   .crumbs { display:flex; align-items:center; gap:2px; padding:4px 12px; font-size:12px; color:var(--on-surface-variant); background:var(--surface); }
   .crumbs span { padding:2px 6px; border-radius:5px; } .crumbs span:hover { background:var(--hover); } .crumbs .cur { color:var(--on-surface); font-weight:500; }
+
+  /* Sample windows */
+  .shell.tall { height:560px; }
+  .pane { padding:14px; overflow:hidden; min-width:0; }
+  .pane + .pane { border-left:1px solid var(--outline-variant); }
+  .grow { flex:1; min-width:0; display:flex; flex-direction:column; }
+  .ph { display:flex; align-items:center; gap:8px; margin-bottom:10px; }
+  .ph h4 { margin:0; font-size:13px; font-weight:600; }
+  .ph .sp { flex:1; }
+  .drop { border:1.5px dashed var(--outline); border-radius:12px; height:120px; display:grid; place-items:center; text-align:center; color:var(--on-surface-variant); background:var(--surface-low); }
+  .canvas { flex:1; background:#16171a; position:relative; overflow:hidden; display:grid; place-items:center; min-height:200px; }
+  [data-theme="light"] .canvas { background:#e6e8ec; }
+  .canvas .pic { width:62%; aspect-ratio:4/3; border-radius:4px; position:relative; box-shadow:0 6px 24px rgba(0,0,0,.35); }
+  .canvas .bx { position:absolute; border:2px solid; border-radius:2px; }
+  .canvas .bx b { position:absolute; left:-2px; top:-18px; font-size:10.5px; padding:1px 5px; color:#fff; border-radius:3px 3px 3px 0; font-weight:600; }
+  .floatbar { position:absolute; left:50%; bottom:14px; transform:translateX(-50%); }
+  .tb2 { display:inline-flex; align-items:center; gap:2px; padding:3px 6px; border-radius:10px; background:var(--surface-container); box-shadow:var(--shadow2); border:1px solid var(--outline-variant); }
+  .tb2 .sep { width:1px; height:20px; background:var(--outline-variant); margin:0 4px; }
+  .hist { height:70px; display:flex; align-items:flex-end; gap:1px; background:var(--surface-container); border-radius:8px; padding:6px; }
+  .hist i { flex:1; border-radius:1px 1px 0 0; }
+  .chart { height:130px; border-radius:8px; background:var(--surface-container); position:relative; overflow:hidden; }
+  .chart svg { position:absolute; inset:0; width:100%; height:100%; }
+  .kpis { display:flex; gap:10px; margin-bottom:12px; }
+  .kpis .card { flex:1; padding:10px 12px; }
+  .grid3 { display:grid; grid-template-columns:repeat(3,1fr); gap:12px; }
+  .masonry { columns:3; column-gap:12px; }
+  .masonry > * { break-inside:avoid; margin-bottom:12px; }
+  .proj { display:grid; grid-template-columns:repeat(3,1fr); gap:12px; }
+  .sets { display:flex; flex-direction:column; gap:2px; width:200px; flex:none; padding:10px; border-right:1px solid var(--outline-variant); }
+  .sets .li { height:34px; }
+  .formrow { display:grid; grid-template-columns:230px 1fr; gap:12px; padding:12px 0; border-bottom:1px solid var(--outline-variant); align-items:center; }
+  .formrow .d { font-size:12px; color:var(--on-surface-variant); }
+  .result { display:flex; align-items:center; gap:10px; height:30px; }
+  .result .nm { width:110px; } .result .bar { flex:1; } .result .v { width:44px; text-align:right; font-family:ui-monospace,Menlo,monospace; font-size:12px; }
 </style>
 </head>
 <body data-theme="light">
-<header>
-  <h1>ML Studio · desktop component catalogue</h1>
-  <nav><a href="#actions">Actions</a><a href="#select">Selection</a><a href="#contain">Surfaces</a><a href="#data">Lists &amp; tables</a><a href="#nav">Navigation</a><a href="#input">Inputs</a><a href="#overlay">Menus &amp; dialogs</a><a href="#feedback">Feedback</a><a href="#window">Whole window</a></nav>
-  <button class="btn tonal sm" onclick="document.body.dataset.theme = document.body.dataset.theme==='dark'?'light':'dark'">Light / dark</button>
-</header>
-<main>
-<p class="lead">Material 3 shapes and tone, sized for a mouse and keyboard: 28 to 36 px controls, 8 px control corners and 12 px surfaces, hover and pressed states, focus rings, shortcut hints, a command palette and a real data table. Hover things on this page; they react. Each item names where it would go in ML Studio. The primary is your accent exactly (#0EA5E9 light, #38BDF8 dark). Nothing in the app has changed yet.</p>
-
+<div class="top"><h1>ML Studio</h1><span class="sub">Desktop component catalogue</span><span class="sp"></span><button class="btn tonal sm" onclick="document.body.dataset.theme = document.body.dataset.theme==='dark'?'light':'dark'">Light / dark</button></div>
+<div class="layout">
+<nav class="toc" id="toc"></nav>
+<main id="content">
+<div class="intro"><h2>Material 3, made for a desktop</h2>
+<p>The components the Flutter app could use in place of the flat IDE-style ones: Material shapes and tone, sized for a mouse and keyboard (28 to 38 px controls, hover and focus states, shortcut hints).</p>
+<p>The primary colour is your accent exactly. Nothing in the app has changed because of this page, except where a part is marked <b>Decided</b>.</p>
+<div class="legend"><span class="tag dec">Decided</span><span class="sub">chosen, to build or built</span><span class="tag new">New</span><span class="sub">does not exist in the app yet</span></div></div>
+</main>
+</div>
 <script>
 const I = {
  plus:'<path d="M12 5v14M5 12h14"/>', play:'<path d="M7 5v14l12-7z"/>', down:'<path d="m6 9 6 6 6-6"/>', right:'<path d="m9 6 6 6-6 6"/>', check:'<path d="m5 12 5 5 9-10"/>',
@@ -291,170 +397,184 @@ const I = {
  zoom:'<circle cx="11" cy="11" r="6"/><path d="m20 20-4.5-4.5M8.5 11h5M11 8.5v5"/>', side:'<rect x="3" y="4" width="18" height="16" rx="2"/><path d="M9 4v16"/>', panel:'<rect x="3" y="4" width="18" height="16" rx="2"/><path d="M15 4v16"/>',
  fit:'<path d="M4 9V5h4M20 9V5h-4M4 15v4h4M20 15v4h-4"/>', cmd:'<path d="M9 9h6v6H9zM9 9V6.5A2.5 2.5 0 1 0 6.5 9H9zM15 9V6.5A2.5 2.5 0 1 1 17.5 9H15zM9 15v2.5A2.5 2.5 0 1 1 6.5 15H9zM15 15v2.5a2.5 2.5 0 1 0 2.5-2.5H15z"/>'
 };
+const otab=(variant,items,extra='')=>`<div class="ot ot${variant}"><div class="fade">${items.map(t=>`<div class="t ${t.on?'on':''} ${t.pin?'pin':''}" title="${t.l}">${i(t.i)}${t.pin?'':`${t.st?`<span class="st ${t.st}"></span>`:''}<span class="lbl">${t.l}</span><span class="x">✕</span>`}</div>`).join('')}</div><span class="newt">${i('plus')}</span><span class="more">${i('down')}</span></div>`;
+const T1=[{i:'folder',l:'Overview',pin:true},{i:'db',l:'pets-detection',on:true},{i:'cube',l:'resnet50',st:'run'},{i:'img',l:'dog-0028.jpg'},{i:'flask',l:'Run 12-30',st:'ok'},{i:'warn',l:'Benchmark',st:'warn'}];
+
 const i=(n)=>`<svg class="i" viewBox="0 0 24 24">${I[n]}</svg>`;
-const sec=(id,t,d,html)=>document.querySelector('main').insertAdjacentHTML('beforeend',`<section id="${id}"><h2>${t}</h2><p>${d}</p>${html}</section>`);
-const it=(cap,use,inner)=>`<div class="item">${inner}<div class="cap">${cap}</div>${use?`<div class="use"><b>Use:</b> ${use}</div>`:''}</div>`;
 const g=(n)=>`linear-gradient(${110+n*35}deg,#7cc8f0,#a28be6 60%,#f19ac0)`;
+const sections=[]; const out=[];
+/* spec(name, stage html, {tag, use, replaces, cls}) */
+const spec=(name,stage,o={})=>`<div class="spec ${o.wide?'span2':''}"><div class="hd"><b>${name}</b>${o.tag?`<span class="tag ${o.tag==='Decided'?'dec':o.tag==='New'?'new':''}">${o.tag}</span>`:''}</div><div class="stage ${o.cls||''}">${stage}</div>${(o.use||o.replaces)?`<dl class="ft">${o.use?`<dt>Use</dt><dd>${o.use}</dd>`:''}${o.replaces?`<dt>Replaces</dt><dd>${o.replaces}</dd>`:''}</dl>`:''}</div>`;
+const sect=(id,group,title,desc,items)=>{ sections.push({id,group,title,n:items.length}); out.push(`<section class="s" id="${id}"><div class="sh"><span class="no">${String(sections.length).padStart(2,'0')}</span><h2>${title}</h2><span class="n">${items.length} part${items.length==1?'':'s'}</span></div><p class="sd">${desc}</p><div class="specs">${items.join('')}</div></section>`); };
+const sw=(name,v,fg)=>`<div class="sw"><i style="background:var(${v})"></i><div><b>${name}</b><span>${v}</span></div></div>`;
 
-sec('actions','Actions','32 px buttons with a tint on hover and press and a focus ring; a primary action carries its shortcut. Icon buttons are 30 px and toggle to a tonal fill.',`
-<div class="grid">
- <div class="box col">
-  <div class="row">
-   ${it('Filled','Run, Import, Add dataset',`<button class="btn filled">${i('play')}Run<span class="k">⌘↵</span></button>`)}
-   ${it('Tonal','Read again, Cancel run',`<button class="btn tonal">${i('rot')}Read again</button>`)}
-  </div>
-  <div class="row">
-   ${it('Outlined','Reset, Browse…',`<button class="btn outl">Browse…</button>`)}
-   ${it('Text','Dialog actions, links',`<button class="btn text">Learn more</button>`)}
-   ${it('Danger','Remove, Delete',`<button class="btn danger">${i('trash')}Remove</button>`)}
-  </div>
-  <div class="row">
-   ${it('Disabled','Run while blocked',`<button class="btn filled dis">Run</button>`)}
-   ${it('Small (28)','In cards and rows',`<button class="btn tonal sm">Open</button>`)}
-   ${it('Large (38)','First-run, empty states',`<button class="btn filled lg">${i('plus')}New project</button>`)}
-  </div>
- </div>
- <div class="box col">
-  <div class="row">
-   ${it('Icon buttons, toggled','Zoom, turn, mirror, Annotated, info',`<span class="row" style="gap:2px"><button class="ibtn">${i('rot')}</button><button class="ibtn">${i('zoom')}</button><button class="ibtn on">${i('info')}</button><button class="ibtn f">${i('plus')}</button></span>`)}
-  </div>
-  <div class="row">
-   ${it('Split button','Run ▾ (choose the provider), Add ▾',`<span class="split"><button class="btn filled">${i('play')}Run</button><button class="btn filled">${i('down')}</button></span>`)}
-   ${it('Connected group','Small / Medium / Large',`<span class="group"><button class="btn sm">S</button><button class="btn sm on">M</button><button class="btn sm">L</button></span>`)}
-  </div>
-  <div class="row">
-   ${it('Tooltip with its shortcut','Every icon button',`<span class="tip">Turn clockwise <kbd>R</kbd></span>`)}
-  </div>
- </div>
-</div>`);
+/* 01 FOUNDATIONS */
+sect('colour','Foundations','Colour','Roles, not hex codes: a part says "primary" or "surface container" and the theme decides. The primary is the app\'s accent exactly; the containers are tints of it. Flip light and dark with the button at the top.',[
+ spec('Accent and its tints',`<div class="swatches">${sw('Primary','--primary')}${sw('Primary container','--primary-container')}${sw('Secondary container','--secondary-container')}</div>`,{use:'Primary: the one main action, the chosen item, links. Containers: selected rows, tonal buttons, chosen chips.'}),
+ spec('Surfaces',`<div class="swatches">${sw('Window','--window')}${sw('Surface','--surface')}${sw('Low','--surface-low')}${sw('Container','--surface-container')}${sw('High','--surface-high')}${sw('Highest','--surface-highest')}</div>`,{use:'Window is the editor page. Panes use surface; trays and menus use container; fields use container and turn window on focus.'}),
+ spec('Status',`<div class="swatches">${sw('Error','--error')}${sw('Error container','--error-container')}${sw('Warning','--warn')}${sw('Warning container','--warn-container')}${sw('OK','--ok')}</div>`,{use:'Problems, failed runs, unbalanced notes, finished runs.'})
+]);
+sect('type','Foundations','Type, shape and depth','One system font at 13 px as the base. Control corners are 8 px, surfaces 12 px; depth is a hairline by default and a shadow only for things that float.',[
+ spec('Type scale',`<div class="type"><div><span>Title 20/600</span><span style="font-size:20px;font-weight:600">pets-detection</span></div><div><span>Section 15/600</span><span style="font-size:15px;font-weight:600">Boxes per class</span></div><div><span>Body 13/400</span><span>The largest class has 6.9× as many as the smallest.</span></div><div><span>Label 12/500</span><span style="font-size:12px;font-weight:500">Annotated</span></div><div><span>Caption 11/400</span><span style="font-size:11px;color:var(--on-surface-variant)">640 × 480 · cat · train</span></div><div><span>Mono 12</span><span style="font:12px ui-monospace,Menlo,monospace">run-20261230-134109</span></div></div>`,{cls:'full'}),
+ spec('Shape',`<div class="shapes"><div><i style="border-radius:4px"></i>4 · small marks</div><div><i style="border-radius:8px"></i>8 · controls</div><div><i style="border-radius:12px"></i>12 · surfaces</div><div><i style="border-radius:16px"></i>16 · dialogs</div></div>`),
+ spec('Control height',`<div class="heights"><div><i style="height:28px"></i>28 small</div><div><i style="height:32px"></i>32 standard</div><div><i style="height:38px"></i>38 large</div></div>`,{use:'Standard everywhere; small inside cards and rows; large only for first-run and empty states.'}),
+ spec('Elevation',`<div class="elev"><div style="box-shadow:inset 0 0 0 1px var(--outline-variant)">Hairline</div><div style="box-shadow:var(--shadow)">Raised</div><div style="box-shadow:var(--shadow2)">Floating</div></div>`,{use:'Hairline: cards. Raised: chosen tab, picture on hover. Floating: menus, popovers, dialogs, palette.'})
+]);
 
-sec('select','Selection','Segmented controls are one tray with a raised active item (no ticks that move the text). Chips for filters; checkboxes only, no switches.',`
-<div class="grid">
- <div class="box col">
-  ${it('Segmented control','Split choices with counts; S M L; Playground / Benchmark / Compare',`<div class="seg"><button class="on">All <span class="n">3,680</span></button><button>train <span class="n">2,944</span></button><button>val <span class="n">368</span></button><button>test <span class="n">368</span></button></div>`)}
-  ${it('Segmented, tinted','Dataset views (Samples / Statistics…)',`<div class="seg tint"><button class="on">${i('grid')}Samples</button><button>${i('bars')}Statistics</button><button>${i('warn')}Problems <span class="badge">3</span></button><button>${i('split')}Split</button></div>`)}
-  ${it('Filter chips','Problems only, classes, providers',`<div class="row"><span class="chip on">${i('check')}Problems only</span><span class="chip"><span class="dot" style="color:#d19a2a"></span>val <span class="n">368</span></span><span class="chip">${i('down')}All classes</span></div>`)}
-  ${it('Input chips','Selected classes, tags',`<div class="row"><span class="chip on">cat <span class="x">✕</span></span><span class="chip on">dog <span class="x">✕</span></span></div>`)}
- </div>
- <div class="box col">
-  ${it('Checkbox','Annotated, Invert, every setting',`<div><div class="opt"><span class="chk on">✓</span>Annotated</div><div class="opt"><span class="chk"></span>Invert the colours</div></div>`)}
-  ${it('Radio','One of a few kinds',`<div><div class="opt"><span class="rad on"></span>Vision</div><div class="opt"><span class="rad"></span>Text</div></div>`)}
-  ${it('Slider','Brightness, contrast, split',`<div class="slider"><div class="tr"><i></i></div><div class="th"></div></div>`)}
-  ${it('Number stepper','Epochs, batch size, threshold',`<div class="stepper"><b>−</b><span>0.45</span><b>+</b></div>`)}
- </div>
-</div>`);
+/* 02 ACTIONS */
+sect('buttons','Actions','Buttons','32 px with a tint on hover and press and an accent focus ring. The primary action says its shortcut.',[
+ spec('Button styles',`<div class="row"><button class="btn filled">${i('play')}Run<span class="k">⌘↵</span></button><button class="btn tonal">${i('rot')}Read again</button><button class="btn outl">Browse…</button><button class="btn text">Learn more</button><button class="btn danger">${i('trash')}Remove</button></div><div class="row"><button class="btn filled dis">Run (blocked)</button><button class="btn tonal sm">Small</button><button class="btn filled lg">${i('plus')}New project</button></div>`,{use:'Filled: one per screen (Run, Import, Add). Tonal: secondary. Outlined: neutral. Text: dialogs and links. Danger: remove.',replaces:'The flat boxed buttons (Btn)'}),
+ spec('Icon buttons',`<div class="row" style="gap:2px"><button class="ibtn">${i('rot')}</button><button class="ibtn">${i('zoom')}</button><button class="ibtn on">${i('info')}</button><button class="ibtn f">${i('plus')}</button></div><span class="tip">Turn clockwise <kbd>R</kbd></span>`,{use:'Zoom, turn, mirror, info, "+" in a group. Toggled ones fill tonal. Every one has a tooltip with its key.',replaces:'IconBtn'}),
+ spec('Split button and group',`<div class="row"><span class="split"><button class="btn filled">${i('play')}Run</button><button class="btn filled">${i('down')}</button></span><span class="group"><button class="btn sm">S</button><button class="btn sm on">M</button><button class="btn sm">L</button></span></div>`,{use:'Run with a provider menu; Add with its kinds; small groups of exclusive choices.'})
+]);
 
-sec('contain','Surfaces','Cards are tone first with a hairline; hover shows the accent outline and quick actions (checkbox, open, more). Dense stat tiles for numbers.',`
-<div class="grid">
- <div class="box"><div class="row" style="align-items:stretch">
-  ${it('Stat cards','Dataset summary',`<div class="row"><div class="card f stat" style="width:130px"><div class="lab">Samples</div><div class="num">3,680</div><div class="sub">860 boxes</div></div><div class="card f stat" style="width:110px"><div class="lab">Classes</div><div class="num">3</div></div><div class="card f stat" style="width:110px"><div class="lab">Problems</div><div class="num" style="color:var(--warn)">3</div></div></div>`)}
- </div></div>
- <div class="box">
-  ${it('Picture card (hover me)','Dataset grid tile',`<div class="row">${[1,2,3].map(n=>`<div class="card o hov" style="width:150px;padding:8px"><div class="media" style="background:${g(n)}"><span class="chk" style="background:var(--window)"></span><span class="acts"><button class="ibtn">${i('zoom')}</button><button class="ibtn">${i('more')}</button></span><span class="tag">${n+3} boxes</span></div><div style="padding:8px 2px 2px"><h3>cat-000${n}.jpg</h3><div class="sub">cat · train</div></div></div>`).join('')}</div>`)}
- </div>
- <div class="box">
-  ${it('Outlined card with action','Statistics cards, Runtime card',`<div class="card o" style="width:100%"><div class="row" style="justify-content:space-between"><h3>Boxes per image</h3><button class="ibtn">${i('more')}</button></div><div class="sub" style="margin:2px 0 10px">Middle value 7.13 boxes</div><div class="row" style="align-items:flex-end;gap:4px;height:60px">${[20,52,52,26,48,34,28,12,18,8,3,4].map(h=>`<i style="flex:1;height:${h}px;background:var(--primary);border-radius:3px 3px 0 0;opacity:.85"></i>`).join('')}</div></div>`)}
- </div>
-</div>`);
+/* 03 SELECTION */
+sect('selection','Selection','Selection','Segmented controls are one tray with a raised active item (no tick that moves the text). Chips are filters. Checkboxes only; switches are not used in the app.',[
+ spec('Segmented control',`<div class="seg"><button class="on">All <span class="n">3,680</span></button><button>train <span class="n">2,944</span></button><button>val <span class="n">368</span></button><button>test <span class="n">368</span></button></div><div class="seg tint"><button class="on">${i('grid')}Samples</button><button>${i('bars')}Statistics</button><button>${i('warn')}Problems <span class="badge">3</span></button><button>${i('split')}Split</button></div>`,{use:'Split choices, picture size, Playground / Benchmark / Compare, inspector Details / Help / History, the four dataset views (tinted).',replaces:'_Segments, the dataset tab control'}),
+ spec('Chips',`<div class="row"><span class="chip on">${i('check')}Problems only</span><span class="chip"><span class="dot" style="color:#d19a2a"></span>val <span class="n">368</span></span><span class="chip">${i('down')}All classes</span></div><div class="row"><span class="chip on">cat <span class="x">✕</span></span><span class="chip on">dog <span class="x">✕</span></span></div>`,{use:'Filters, picked classes, execution providers.'}),
+ spec('Checkbox, radio, slider, stepper',`<div><div class="opt"><span class="chk on">✓</span>Annotated</div><div class="opt"><span class="chk"></span>Invert the colours</div><div class="opt"><span class="rad on"></span>Vision</div><div class="opt"><span class="rad"></span>Text</div></div><div class="slider"><div class="tr"><i></i></div><div class="th"></div></div><div class="stepper"><b>−</b><span>0.45</span><b>+</b></div>`,{use:'Annotated, Invert, every setting; brightness, contrast, split; epochs, thresholds.',replaces:'CheckRow (kept as the checkbox), Slider, number fields'})
+]);
 
-sec('data','Lists, trees and tables','Rows are 28 to 44 px with a rounded selection. The table is the new part: sticky header, sortable columns, hover and selected rows, inline bars.',`
-<div class="grid">
- <div class="box">
-  ${it('Grouped list','Side pane: Data / Models / Experiments',`<div class="list"><div class="grp">Data <span class="n">1</span><button class="ibtn">${i('plus')}</button></div>
-   <div class="li sel"><div class="av">${i('db')}</div><div class="tx"><b>pets-detection</b><span>Object detection · 3,680</span></div></div>
-   <div class="grp">Models <span class="n">2</span><button class="ibtn">${i('plus')}</button></div>
-   <div class="li"><div class="av">${i('cube')}</div><div class="tx"><b>resnet50</b><span>ONNX · 98 MB</span></div><div class="tr">⌘2</div></div>
-   <div class="li"><div class="av">${i('cube')}</div><div class="tx"><b>yolov8n</b><span>ONNX · 12 MB</span></div></div></div>`)}
- </div>
- <div class="box">
-  ${it('Tree','Folders in a dataset, model graph, notebooks',`<div class="tree" style="width:100%"><div class="tn"><span class="c">▾</span>${i('folder')}train</div><div class="tn" style="padding-left:20px"><span class="c">▾</span>${i('folder')}images</div><div class="tn sel" style="padding-left:40px"><span class="c"></span>${i('file')}cat-0000.jpg</div><div class="tn" style="padding-left:40px"><span class="c"></span>${i('file')}dog-0007.jpg</div><div class="tn"><span class="c">▸</span>${i('folder')}val</div></div>`)}
- </div>
- <div class="box flush wide">
-  <div style="padding:12px 16px 0"><div class="item"><div class="cap">Data table</div><div class="use"><b>Use:</b> classes, problems, runs, benchmark results, tensor lists; replaces the hand-made rows</div></div></div>
-  <table style="margin-top:10px"><thead><tr><th>Class</th><th class="num s">Boxes</th><th style="width:30%">Share</th><th>Splits</th><th></th></tr></thead><tbody>
-   <tr class="r sl"><td>network port</td><td class="num">378</td><td><div class="bar"><i style="width:100%"></i></div></td><td>train 300 · val 50 · test 28</td><td><button class="ibtn">${i('more')}</button></td></tr>
-   <tr class="r"><td>cable</td><td class="num">312</td><td><div class="bar"><i style="width:82%"></i></div></td><td>train 250 · val 40 · test 22</td><td><button class="ibtn">${i('more')}</button></td></tr>
-   <tr class="r"><td>compute tray</td><td class="num">255</td><td><div class="bar"><i style="width:67%"></i></div></td><td>train 200 · val 35 · test 20</td><td><button class="ibtn">${i('more')}</button></td></tr>
-   <tr class="r"><td>management port</td><td class="num">0</td><td><div class="bar"><i style="width:0%"></i></div></td><td style="color:var(--outline)">none</td><td><button class="ibtn">${i('more')}</button></td></tr></tbody></table>
- </div>
-</div>`);
+/* 04 INPUTS */
+sect('inputs','Inputs','Inputs','32 px tonal fields that turn the page colour with an accent ring on focus; search shows its shortcut.',[
+ spec('Text fields',`<div class="field"><input value="Demo"></div><div class="field out"><input value="30"></div><div class="field lab"><label>Epochs</label><div class="box2"><div class="field" style="width:100%"><input value="30"></div></div><div class="help">How many passes over the training set.</div></div>`,{use:'Names, paths; dialog forms with a label and one line of help.',replaces:'LineField'}),
+ spec('Search and select',`<div class="search">${i('search')}Filter the project<kbd>⌘F</kbd></div><div class="field"><div class="sel">All classes ${i('down')}</div></div>`,{use:'Filter in the pane, Find, class filter, providers.',replaces:'DropdownField'})
+]);
 
-sec('nav','Navigation','Tabs have a hover wash and an accent bar; document tabs look like editor tabs with a close button; a compact rail and breadcrumbs replace the current strip.',`
-<div class="grid">
- <div class="box col">
-  ${it('Tabs','Dataset: Samples / Statistics / Problems / Split',`<div class="tabs"><div class="t on">${i('grid')}Samples <span class="badge n">3,680</span></div><div class="t">${i('bars')}Statistics</div><div class="t">${i('warn')}Problems <span class="badge warn">3</span></div><div class="t">${i('split')}Split</div></div>`)}
-  ${it('Document tabs','Open editors: models, datasets, viewers',`<div class="doc"><div class="t on">${i('db')}pets-detection<span class="x">✕</span></div><div class="t">${i('cube')}resnet50<span class="x">✕</span></div><div class="t">${i('img')}dog-0028.jpg<span class="x">✕</span></div></div>`)}
-  ${it('Breadcrumbs','Jump bar (path, siblings, back and forward)',`<div class="crumbs"><button class="ibtn" style="width:24px;height:24px">${i('back')}</button><button class="ibtn" style="width:24px;height:24px">${i('fwd')}</button><span>Demo</span>›<span>Data</span>›<span class="cur">pets-detection</span></div>`)}
- </div>
- <div class="box">
-  ${it('Navigation rail','Navigator: Project, Find, Issues, Runs',`<div class="rail" style="width:56px;border-radius:12px;border:1px solid var(--outline-variant)"><div class="d on">${i('folder')}</div><div class="d">${i('search')}</div><div class="d">${i('warn')}<span class="badge dot"></span></div><div class="d">${i('flask')}</div><div style="flex:1;min-height:30px"></div><div class="d">${i('gear')}</div></div>`)}
- </div>
-</div>`);
+/* 05 SURFACES */
+sect('surfaces','Surfaces','Cards and tiles','Tone first with a hairline. Hover shows the accent outline and quick actions.',[
+ spec('Stat cards',`<div class="row"><div class="card f stat" style="width:130px"><div class="lab">Samples</div><div class="num">3,680</div><div class="sub">860 boxes</div></div><div class="card f stat" style="width:110px"><div class="lab">Classes</div><div class="num">3</div></div><div class="card f stat" style="width:110px"><div class="lab">Problems</div><div class="num" style="color:var(--warn)">3</div></div></div>`,{use:'Dataset summary, run results.',replaces:'PanelCard tiles'}),
+ spec('Picture card (hover it)',`<div class="row">${[1,2,3].map(n=>`<div class="card o hov" style="width:130px;padding:8px"><div class="media" style="background:${g(n)}"><span class="chk" style="background:var(--window)"></span><span class="acts"><button class="ibtn">${i('zoom')}</button><button class="ibtn">${i('more')}</button></span><span class="tag">${n+3} boxes</span></div><div style="padding:8px 2px 2px"><h3>cat-000${n}.jpg</h3><div class="sub">cat · train</div></div></div>`).join('')}</div>`,{use:'Dataset grid tiles; models and runs as cards on the Overview.'}),
+ spec('Chart card',`<div class="card o" style="width:100%"><div class="row" style="justify-content:space-between"><h3>Boxes per image</h3><button class="ibtn">${i('more')}</button></div><div class="sub" style="margin:2px 0 10px">Middle value 7.13 boxes</div><div class="row" style="align-items:flex-end;gap:4px;height:60px;flex-wrap:nowrap">${[20,52,52,26,48,34,28,12,18,8,3,4].map(h=>`<i style="flex:1;height:${h}px;background:var(--primary);border-radius:3px 3px 0 0;opacity:.85"></i>`).join('')}</div></div>`,{use:'Statistics view (staggered grid).',cls:'full'})
+]);
 
-sec('input','Inputs','32 px tonal fields that turn white with an accent ring on focus; the search bar shows its shortcut.',`
-<div class="grid">
- <div class="box col">
-  ${it('Field','Names, paths',`<div class="field"><input value="Demo"></div>`)}
-  ${it('Outlined field','Dialog forms',`<div class="field out"><input value="30"></div>`)}
-  ${it('Labelled field with help','Training and evaluation dialogs',`<div class="field lab"><label>Epochs</label><div class="box2"><div class="field" style="width:100%"><input value="30"></div></div><div class="help">How many passes over the training set.</div></div>`)}
- </div>
- <div class="box col">
-  ${it('Search','Filter the pane; Find',`<div class="search">${i('search')}Filter the project<kbd>⌘F</kbd></div>`)}
-  ${it('Select','Class filter, providers',`<div class="field"><div class="sel">All classes ${i('down')}</div></div>`)}
- </div>
-</div>`);
+/* 06 LISTS AND DATA */
+sect('data','Lists and data','Lists, trees and tables','Rows are 28 to 44 px with a rounded selection. The table is new: sticky header, sortable columns, hover and selected rows, inline bars.',[
+ spec('Grouped list',`<div class="list"><div class="grp">Data <span class="n">1</span><button class="ibtn">${i('plus')}</button></div><div class="li sel"><div class="av">${i('db')}</div><div class="tx"><b>pets-detection</b><span>Object detection · 3,680</span></div></div><div class="grp">Models <span class="n">2</span><button class="ibtn">${i('plus')}</button></div><div class="li"><div class="av">${i('cube')}</div><div class="tx"><b>resnet50</b><span>ONNX · 98 MB</span></div><div class="tr">⌘2</div></div><div class="li"><div class="av">${i('cube')}</div><div class="tx"><b>yolov8n</b><span>ONNX · 12 MB</span></div></div></div>`,{use:'The project side pane.',replaces:'ProjectPane rows',cls:'full'}),
+ spec('Tree',`<div class="tree" style="width:100%"><div class="tn"><span class="c">▾</span>${i('folder')}train</div><div class="tn" style="padding-left:20px"><span class="c">▾</span>${i('folder')}images</div><div class="tn sel" style="padding-left:40px"><span class="c"></span>${i('file')}cat-0000.jpg</div><div class="tn" style="padding-left:40px"><span class="c"></span>${i('file')}dog-0007.jpg</div><div class="tn"><span class="c">▸</span>${i('folder')}val</div></div>`,{use:'Model graph outline, notebook cells, dataset folders.'}),
+ spec('Data table',`<table><thead><tr><th>Class</th><th class="num s">Boxes</th><th style="width:30%">Share</th><th>Splits</th><th></th></tr></thead><tbody><tr class="r sl"><td>network port</td><td class="num">378</td><td><div class="bar"><i style="width:100%"></i></div></td><td>train 300 · val 50 · test 28</td><td><button class="ibtn">${i('more')}</button></td></tr><tr class="r"><td>cable</td><td class="num">312</td><td><div class="bar"><i style="width:82%"></i></div></td><td>train 250 · val 40 · test 22</td><td><button class="ibtn">${i('more')}</button></td></tr><tr class="r"><td>compute tray</td><td class="num">255</td><td><div class="bar"><i style="width:67%"></i></div></td><td>train 200 · val 35 · test 20</td><td><button class="ibtn">${i('more')}</button></td></tr><tr class="r"><td>management port</td><td class="num">0</td><td><div class="bar"><i style="width:0%"></i></div></td><td style="color:var(--outline)">none</td><td><button class="ibtn">${i('more')}</button></td></tr></tbody></table>`,{wide:true,tag:'New',use:'Classes, problems, runs, benchmark results, tensor lists.',replaces:'BarList and hand-made rows',cls:'full'})
+]);
 
-sec('overlay','Menus, popovers and dialogs','Context menus with shortcuts and an accent hover; a menu bar; a popover for settings next to a control; a command palette; smaller dialogs.',`
-<div class="grid">
- <div class="box col">
-  ${it('Context menu','Right-click on a model, dataset or tab',`<div class="menu"><div class="mi act">${i('play')}Open<span class="k">↵</span></div><div class="mi">${i('copy')}Copy path<span class="k">⌘C</span></div><div class="mi">${i('folder')}Reveal in Finder</div><div class="mi dis">${i('bolt')}Benchmark</div><hr><div class="mi dng">${i('trash')}Remove<span class="k">⌫</span></div></div>`)}
-  ${it('Menu bar','Window menu on Windows and Linux',`<div class="menubar"><span>File</span><span class="on">View</span><span>Run</span><span>Help</span></div>`)}
- </div>
- <div class="box col">
-  ${it('Popover','Detection settings next to the Run bar',`<div class="pop"><h4>Detection</h4><div class="opt"><span class="chk on">✓</span>Show labels</div><div style="margin:8px 0 2px;font-size:11.5px;color:var(--on-surface-variant)">Score threshold</div><div class="slider" style="width:100%"><div class="tr"><i style="width:45%"></i></div><div class="th" style="left:calc(45% - 7px)"></div></div></div>`)}
-  ${it('Dialog','Confirm remove, new run',`<div class="dlg"><h3>Remove dataset?</h3><p>The files stay where they are; only its place in this project is removed.</p><div class="act"><button class="btn text">Cancel</button><button class="btn danger">Remove</button></div></div>`)}
- </div>
- <div class="box wide">
-  ${it('Command palette (⌘K)','Open anything: model, dataset, run, setting; run any command',`<div class="palette"><div class="in">${i('search')}<span>open pets</span><kbd style="margin-left:auto">esc</kbd></div><div class="res"><div class="grp">Data</div><div class="mi act">${i('db')}pets-detection<span class="k">Dataset</span></div><div class="mi">${i('db')}pets-classification<span class="k">Dataset</span></div><div class="grp">Commands</div><div class="mi">${i('play')}Run the model<span class="k">⌘↵</span></div><div class="mi">${i('gear')}Open Settings<span class="k">⌘,</span></div></div></div>`)}
- </div>
-</div>`);
+/* 07 NAVIGATION */
+sect('navigation','Navigation','Open tabs and view switcher','Two levels, two designs. <b>Open tabs</b> (floating pills on a tray) hold the panels and documents that are open: datasets, models, pictures, runs. The <b>view switcher</b> (a segmented control) is inside one editor and chooses which view of that one thing to show. The strip of open editors, as floating pills on a tray. The chosen tab is a raised card; its icon takes the accent. Overview is pinned and icon only; the close button shows on the chosen tab and on hover; a ▾ lists every open tab. Hover and click them.',[
+ spec('Open tabs: panels and documents',otab('A',[{i:'folder',l:'Overview',pin:true},{i:'db',l:'pets-detection',on:true},{i:'cube',l:'resnet50',st:'run'},{i:'img',l:'dog-0028.jpg'},{i:'flask',l:'Run 12-30',st:'ok'},{i:'warn',l:'Benchmark',st:'warn'}]),{wide:true,tag:'Decided',use:'The editor strip at the top of the window. Status dots (running, finished, needs attention) are in the mock only and are not built.',replaces:'_TabPill',cls:'full'}),
+ spec('View switcher: inside an editor',`<div class="lbl2">Dataset</div><div class="seg tint"><button class="on">${i('grid')}Samples</button><button>${i('bars')}Statistics</button><button>${i('warn')}Problems <span class="badge">3</span></button><button>${i('split')}Split</button></div><div class="lbl2">Model tools</div><div class="seg tint"><button class="on">Playground</button><button>Benchmark</button><button>Compare</button></div><div class="lbl2">Inspector</div><div class="seg tint"><button class="on">Details</button><button>Help</button><button>History</button></div>`,{tag:'Decided',use:'Switches the view of the editor that is open, without opening another tab: the four dataset views, the inspector. Same control as the filters, so a page has one kind of switch.',replaces:'The dataset tab bar, the inspector tabs'}),
+ spec('Tab list (▾)',`<div class="tabmenu"><div class="grp">Open (6)</div><div class="mi act">${i('db')}pets-detection<span class="k">Dataset</span></div><div class="mi">${i('cube')}resnet50<span class="k">Model</span></div><div class="mi">${i('img')}dog-0028.jpg<span class="k">Picture</span></div><div class="mi">${i('flask')}Run 12-30<span class="k">Run</span></div></div>`,{tag:'Decided',use:'Jump to any open editor.'}),
+ spec('Tab context menu',`<div class="menu"><div class="mi act">${i('trash')}Close<span class="k">⌘W</span></div><div class="mi">${i('trash')}Close others</div><div class="mi">${i('trash')}Close to the right</div></div>`,{tag:'Decided',use:'Right-click a tab. The Overview stays open.'})
+]);
+sect('wayfinding','Navigation','Wayfinding','Where you are and how to move: breadcrumbs, the navigator rail, and the view switcher inside an editor.',[
+ spec('Breadcrumbs',`<div class="crumbs"><button class="ibtn" style="width:24px;height:24px">${i('back')}</button><button class="ibtn" style="width:24px;height:24px">${i('fwd')}</button><span>Demo</span>›<span>Data</span>›<span class="cur">pets-detection</span></div>`,{use:'The jump bar above the tabs: path, siblings, back and forward.'}),
+ spec('Navigation rail',`<div class="rail" style="width:56px;border-radius:12px;border:1px solid var(--outline-variant)"><div class="d on">${i('folder')}</div><div class="d">${i('search')}</div><div class="d">${i('warn')}<span class="badge dot"></span></div><div class="d">${i('flask')}</div><div style="flex:1;min-height:30px"></div><div class="d">${i('gear')}</div></div>`,{use:'Navigator: Project, Find, Issues, Runs; Settings at the bottom.',replaces:'NavigatorStrip'})
+]);
 
-sec('feedback','Feedback','Toasts at the corner with Undo; inline banners; tooltips with keys; thin progress; skeletons while a dataset is read.',`
-<div class="grid">
- <div class="box col">
-  ${it('Toast','"Copied", "Saved"',`<div class="toast">Copied the path<span style="flex:1"></span><button class="btn text sm">Undo</button><button class="ibtn" style="color:var(--window)">✕</button></div>`)}
-  ${it('Banner','Unbalanced classes, runtime warnings',`<div class="banner">${i('warn')}<span>Unbalanced: the largest class has 6.9× as many as the smallest.</span><button class="btn text sm">Show</button></div>`)}
-  ${it('Badges','Problems, Issues, counts',`<div class="row"><span class="badge">3</span><span class="badge n">3,680</span><span class="badge warn">3</span><span class="badge dot"></span></div>`)}
- </div>
- <div class="box col">
-  ${it('Linear progress','Training, imports (determinate and not)',`<div class="col" style="gap:10px"><div class="lin"><i></i></div><div class="lin ind"><i></i></div></div>`)}
-  ${it('Spinner','Reading a picture',`<div class="circ"></div>`)}
-  ${it('Skeleton','Samples before they are read',`<div class="col" style="gap:8px;width:240px"><div class="skel" style="width:70%"></div><div class="skel"></div><div class="skel" style="width:50%"></div></div>`)}
- </div>
-</div>`);
+/* 08 OVERLAYS */
+sect('overlays','Overlays','Menus and dialogs','Context menus with shortcuts and an accent hover; a popover for settings beside a control; a command palette; smaller dialogs.',[
+ spec('Context menu',`<div class="menu"><div class="mi act">${i('play')}Open<span class="k">↵</span></div><div class="mi">${i('copy')}Copy path<span class="k">⌘C</span></div><div class="mi">${i('folder')}Reveal in Finder</div><div class="mi dis">${i('bolt')}Benchmark</div><hr><div class="mi dng">${i('trash')}Remove<span class="k">⌫</span></div></div>`,{use:'Right-click on a model, dataset, run or tab.',replaces:'showContextMenu rows'}),
+ spec('Popover',`<div class="pop"><h4>Detection</h4><div class="opt"><span class="chk on">✓</span>Show labels</div><div style="margin:8px 0 2px;font-size:11.5px;color:var(--on-surface-variant)">Score threshold</div><div class="slider" style="width:100%"><div class="tr"><i style="width:45%"></i></div><div class="th" style="left:calc(45% - 7px)"></div></div></div>`,{use:'Detection settings beside the Run bar; picture size.'}),
+ spec('Dialog',`<div class="dlg"><h3>Remove dataset?</h3><p>The files stay where they are; only its place in this project is removed.</p><div class="act"><button class="btn text">Cancel</button><button class="btn danger">Remove</button></div></div>`,{use:'Confirm remove; new training and evaluation runs.'}),
+ spec('Command palette  ⌘K',`<div class="palette"><div class="in">${i('search')}<span>open pets</span><kbd style="margin-left:auto">esc</kbd></div><div class="res"><div class="grp">Data</div><div class="mi act">${i('db')}pets-detection<span class="k">Dataset</span></div><div class="mi">${i('db')}pets-classification<span class="k">Dataset</span></div><div class="grp">Commands</div><div class="mi">${i('play')}Run the model<span class="k">⌘↵</span></div><div class="mi">${i('gear')}Open Settings<span class="k">⌘,</span></div></div></div>`,{wide:true,tag:'New',use:'Open anything, run any command.',cls:'full'}),
+ spec('Menu bar',`<div class="menubar"><span>File</span><span class="on">View</span><span>Run</span><span>Help</span></div>`,{use:'Windows and Linux window menu.'})
+]);
 
-sec('window','The whole window','How they fit together: title bar, toolbar, a compact rail with the project pane, document tabs, a split view with a draggable splitter, an inspector and a status bar.',`
-<div class="win">
- <div class="titlebar"><div class="lights"><i></i><i></i><i></i></div><div class="ttl">${i('cube')}Demo — ML Studio</div><button class="btn tonal sm">${i('cmd')}Search <kbd>⌘K</kbd></button></div>
- <div class="toolbar"><button class="ibtn">${i('side')}</button><button class="ibtn">${i('back')}</button><button class="ibtn">${i('fwd')}</button><span class="sep"></span><div class="seg"><button class="on">Playground</button><button>Benchmark</button><button>Compare</button></div><span class="sp"></span><span class="split"><button class="btn filled sm">${i('play')}Run</button><button class="btn filled sm">${i('down')}</button></span><button class="ibtn">${i('panel')}</button></div>
- <div class="shell">
-  <div class="rail"><div class="d on">${i('folder')}</div><div class="d">${i('search')}</div><div class="d">${i('warn')}<span class="badge dot"></span></div><div class="d">${i('flask')}</div><div style="flex:1"></div><div class="d">${i('gear')}</div></div>
-  <div class="side"><div class="search" style="width:100%;margin-bottom:6px">${i('search')}Filter<kbd>⌘F</kbd></div>
-   <div class="grp">Data <span class="n">1</span><button class="ibtn">${i('plus')}</button></div><div class="li sel" style="height:40px"><div class="av">${i('db')}</div><div class="tx"><b>pets-detection</b><span>Detection · 3,680</span></div></div>
-   <div class="grp">Models <span class="n">2</span><button class="ibtn">${i('plus')}</button></div><div class="li" style="height:40px"><div class="av">${i('cube')}</div><div class="tx"><b>resnet50</b><span>ONNX · 98 MB</span></div></div><div class="li" style="height:40px"><div class="av">${i('cube')}</div><div class="tx"><b>yolov8n</b><span>ONNX · 12 MB</span></div></div>
-   <div class="grp">Experiments <span class="n">1</span><button class="ibtn">${i('plus')}</button></div><div class="li" style="height:40px"><div class="av">${i('flask')}</div><div class="tx"><b>Run 12-30</b><span>Finished · 94.1%</span></div></div></div>
-  <div class="splitter"></div>
-  <div class="center">
-   <div class="doc"><div class="t on">${i('db')}pets-detection<span class="x">✕</span></div><div class="t">${i('img')}dog-0028.jpg<span class="x">✕</span></div></div>
-   <div class="crumbs"><span>Demo</span>›<span>Data</span>›<span class="cur">pets-detection</span></div>
-   <div style="padding:10px 14px"><div class="row" style="margin-bottom:10px"><div class="seg tint"><button class="on">${i('grid')}Samples</button><button>${i('bars')}Statistics</button><button>${i('warn')}Problems <span class="badge">3</span></button></div><span class="chip on">Annotated</span><span class="chip">${i('down')}All classes</span><span style="margin-left:auto" class="seg"><button>S</button><button class="on">M</button><button>L</button></span></div>
-    <div class="row" style="gap:10px;align-items:flex-start">${[1,2,3,4].map(n=>`<div class="card o hov" style="width:128px;padding:6px"><div class="media" style="background:${g(n)}"><span class="tag">${n+3} boxes</span></div><div style="padding:6px 2px 0"><h3 style="font-size:12px">cat-000${n}.jpg</h3><div class="sub" style="font-size:11px">cat · train</div></div></div>`).join('')}</div></div>
-  </div>
-  <div class="insp"><div class="grp" style="padding-left:0">Details</div><div class="kv"><span>Format</span><span>YOLO</span></div><div class="kv"><span>Samples</span><span>3,680</span></div><div class="kv"><span>Classes</span><span>3</span></div><div class="kv"><span>Typical size</span><span>1020 × 608</span></div></div>
- </div>
- <div class="status"><span class="ok">Runtime ready</span><span>pets-detection · 1–50 of 3,680</span><span class="r">Python 3.12 · CPU</span></div>
-</div>`);
+/* 09 FEEDBACK */
+sect('feedback','Feedback','Feedback and progress','Toasts at the corner with Undo; inline banners; thin progress; skeletons while a dataset is read.',[
+ spec('Toast and banner',`<div class="toast">Copied the path<span style="flex:1"></span><button class="btn text sm">Undo</button><button class="ibtn" style="color:var(--window)">✕</button></div><div class="banner">${i('warn')}<span>Unbalanced: the largest class has 6.9× as many as the smallest.</span><button class="btn text sm">Show</button></div>`,{use:'"Copied", "Saved"; notes on a dataset or run.',replaces:'NoteBox, snackbars'}),
+ spec('Progress',`<div class="lin"><i></i></div><div class="lin ind"><i></i></div><div class="row"><div class="circ"></div><span class="badge">3</span><span class="badge n">3,680</span><span class="badge warn">3</span><span class="badge dot"></span></div>`,{use:'Training and imports; reading a picture; counts on tabs and the rail.'}),
+ spec('Skeleton',`<div class="col" style="gap:8px;width:260px"><div class="skel" style="width:70%"></div><div class="skel"></div><div class="skel" style="width:50%"></div></div>`,{use:'Samples and statistics before they are read.'})
+]);
+
+/* 10 SAMPLE WINDOWS */
+const bars=(n,f)=>Array.from({length:n},(_,k)=>f(k));
+const NAV=(on)=>`<div class="rail"><div class="d ${on==0?'on':''}">${i('folder')}</div><div class="d">${i('search')}</div><div class="d">${i('warn')}<span class="badge dot"></span></div><div class="d">${i('flask')}</div><div style="flex:1"></div><div class="d">${i('gear')}</div></div>`;
+const SIDE=(sel)=>`<div class="side"><div class="search" style="width:100%;margin-bottom:6px">${i('search')}Filter<kbd>⌘F</kbd></div>
+ <div class="grp">Data <span class="n">1</span><button class="ibtn">${i('plus')}</button></div><div class="li ${sel==='d'?'sel':''}" style="height:40px"><div class="av">${i('db')}</div><div class="tx"><b>pets-detection</b><span>Detection · 3,680</span></div></div>
+ <div class="grp">Models <span class="n">2</span><button class="ibtn">${i('plus')}</button></div><div class="li ${sel==='m'?'sel':''}" style="height:40px"><div class="av">${i('cube')}</div><div class="tx"><b>resnet50</b><span>ONNX · 98 MB</span></div></div><div class="li" style="height:40px"><div class="av">${i('cube')}</div><div class="tx"><b>yolov8n</b><span>ONNX · 12 MB</span></div></div>
+ <div class="grp">Experiments <span class="n">1</span><button class="ibtn">${i('plus')}</button></div><div class="li ${sel==='r'?'sel':''}" style="height:40px"><div class="av">${i('flask')}</div><div class="tx"><b>Run 12-30</b><span>Finished · 94.1%</span></div></div></div>`;
+const TABS=(active,list)=>otab('A',[{i:'folder',l:'Overview',pin:true,on:active<0},...list.map((t,k)=>({...t,on:k===active}))]);
+/* a window: title, toolbar, rail + pane + page (+ inspector), status */
+const WIN=(o)=>`<div class="win"><div class="titlebar"><div class="lights"><i></i><i></i><i></i></div><div class="ttl">${i('cube')}${o.title||'Demo — ML Studio'}</div><button class="btn tonal sm">${i('cmd')}Search <kbd>⌘K</kbd></button></div>
+<div class="toolbar">${o.toolbar||`<button class="ibtn">${i('side')}</button><button class="ibtn">${i('back')}</button><button class="ibtn">${i('fwd')}</button>`}</div>
+<div class="shell tall">${NAV(o.nav??0)}${o.noside?'':SIDE(o.sel)}${o.noside?'':'<div class="splitter"></div>'}<div class="center">${o.crumbs?`<div class="crumbs">${o.crumbs}</div>`:''}<div style="padding:6px 10px">${TABS(o.active,o.tabs)}</div>${o.page}</div>${o.insp?`<div class="insp">${o.insp}</div>`:''}</div>
+<div class="status"><span class="ok">Runtime ready</span><span>${o.status||''}</span><span class="r">Python 3.12 · CPU</span></div></div>`;
+const kv=(a,b)=>`<div class="kv"><span>${a}</span><span>${b}</span></div>`;
+const pic=(n,t)=>`<div class="card o hov" style="width:128px;padding:6px"><div class="media" style="background:${g(n)}"><span class="tag">${n+3} boxes</span></div><div style="padding:6px 2px 0"><h3 style="font-size:12px">${t||'cat-000'+n+'.jpg'}</h3><div class="sub" style="font-size:11px">cat · train</div></div></div>`;
+const TB_DS=[{i:'db',l:'pets-detection'},{i:'cube',l:'resnet50',st:'run'},{i:'img',l:'dog-0028.jpg'}];
+const crumbsDS=`<span>Demo</span>›<span>Data</span>›<span class="cur">pets-detection</span>`;
+
+const W1=WIN({sel:'d',active:0,tabs:TB_DS,crumbs:crumbsDS,status:'pets-detection · 1–50 of 3,680',
+ toolbar:`<button class="ibtn">${i('side')}</button><button class="ibtn">${i('back')}</button><button class="ibtn">${i('fwd')}</button><span class="sp"></span><button class="btn tonal sm">${i('rot')}Read again</button>`,
+ page:`<div style="padding:4px 14px 10px"><div class="row" style="margin-bottom:10px"><div class="seg tint"><button class="on">${i('grid')}Samples</button><button>${i('bars')}Statistics</button><button>${i('warn')}Problems <span class="badge">3</span></button><button>${i('split')}Split</button></div></div><div class="row" style="margin-bottom:10px"><div class="seg"><button class="on">All <span class="n">3,680</span></button><button>train</button><button>val</button><button>test</button></div><span class="chip">${i('down')}All classes</span><span class="chip on">Annotated</span><span style="margin-left:auto" class="seg"><button>S</button><button class="on">M</button><button>L</button></span></div><div class="row" style="gap:10px;align-items:flex-start">${[1,2,3,4,5].map(n=>pic(n)).join('')}</div></div>`,
+ insp:`<div class="grp" style="padding-left:0">Details</div>${kv('Format','YOLO')}${kv('Samples','3,680')}${kv('Classes','3')}${kv('Typical size','1020 × 608')}`});
+
+const W2=WIN({sel:'d',active:0,tabs:TB_DS,crumbs:crumbsDS,status:'pets-detection · Statistics',
+ page:`<div style="padding:4px 14px 10px;overflow:hidden"><div class="row" style="margin-bottom:12px"><div class="seg tint"><button>${i('grid')}Samples</button><button class="on">${i('bars')}Statistics</button><button>${i('warn')}Problems <span class="badge">3</span></button><button>${i('split')}Split</button></div></div>
+ <div class="masonry">
+  <div class="card o"><h3>Samples per split</h3><div class="sub" style="margin-bottom:8px">3,680 in all</div>${[['train',80,'2,944'],['val',10,'368'],['test',10,'368']].map(r=>`<div class="result"><span class="nm">${r[0]}</span><div class="bar"><i style="width:${r[1]}%"></i></div><span class="v">${r[2]}</span></div>`).join('')}</div>
+  <div class="card o"><h3>Boxes per image</h3><div class="sub" style="margin-bottom:8px">Middle value 7.13</div><div class="row" style="align-items:flex-end;gap:4px;height:70px;flex-wrap:nowrap">${[20,52,52,26,48,34,28,12,18,8,3,4].map(h=>`<i style="flex:1;height:${h*1.2}px;background:var(--primary);border-radius:3px 3px 0 0;opacity:.85"></i>`).join('')}</div></div>
+  <div class="banner" style="max-width:none;margin-bottom:12px">${i('warn')}<span>Unbalanced: the largest class has 6.9× as many as the smallest.</span></div>
+  <div class="card o"><h3>Boxes per class</h3>${[['network port',100,378],['cable',82,312],['compute tray',67,255],['server rack',36,136],['network switch',29,108],['fan',1,3]].map(r=>`<div class="result"><span class="nm" style="width:100px">${r[0]}</span><div class="bar"><i style="width:${r[1]}%"></i></div><span class="v">${r[2]}</span></div>`).join('')}</div>
+  <div class="card o"><h3>Image width</h3><div class="sub" style="margin-bottom:8px">Middle value 922 px</div><div class="row" style="align-items:flex-end;gap:4px;height:60px;flex-wrap:nowrap">${[8,14,40,60,34,16,8,4].map(h=>`<i style="flex:1;height:${h}px;background:var(--primary);border-radius:3px 3px 0 0;opacity:.85"></i>`).join('')}</div></div>
+  <div class="card o"><h3>Totals</h3><div class="sub">1,737 boxes · 0 images without boxes</div></div>
+ </div></div>`});
+
+const W3=WIN({sel:'m',active:1,tabs:[{i:'db',l:'pets-detection'},{i:'cube',l:'resnet50 · Playground'},{i:'img',l:'dog-0028.jpg'}],crumbs:`<span>Demo</span>›<span>Models</span>›<span class="cur">resnet50</span>`,status:'resnet50 · ran in 14.2 ms',
+ toolbar:`<button class="ibtn">${i('side')}</button><button class="ibtn">${i('back')}</button><button class="ibtn">${i('fwd')}</button><span class="sep"></span><div class="seg"><button class="on">Playground</button><button>Benchmark</button><button>Compare</button></div><span class="sp"></span><div class="seg"><button class="on">Vision</button><button>Text</button><button>Tensors</button></div>`,
+ page:`<div style="display:flex;flex:1;min-height:0"><div class="pane" style="width:46%"><div class="ph"><h4>Input</h4><span class="sp"></span><span class="split"><button class="btn filled sm">${i('play')}Run <span class="k">⌘↵</span></button><button class="btn filled sm">${i('down')}</button></span></div>
+  <div class="drop"><div>${i('img')}<div style="margin-top:6px"><b style="color:var(--on-surface)">dog-0028.jpg</b></div><div class="sub" style="font-size:11.5px">640 × 480 · drop a picture to replace</div></div></div>
+  <div class="row" style="margin-top:12px"><span class="chip on">${i('check')}CoreML</span><span class="chip">CPU</span></div>
+  <div style="margin-top:14px"><div class="opt"><span class="chk on">✓</span>Show labels</div><div class="opt"><span class="chk"></span>Resize to the model</div></div></div>
+  <div class="pane grow"><div class="ph"><h4>Results</h4><span class="sp"></span><button class="btn tonal sm">${i('img')}Open in viewer</button><button class="ibtn">${i('copy')}</button></div>
+  ${[['dog',91.2],['wolf',4.1],['fox',2.3],['cat',0.8],['bear',0.4]].map(r=>`<div class="result"><span class="nm">${r[0]}</span><div class="bar"><i style="width:${r[1]}%"></i></div><span class="v">${r[1]}%</span></div>`).join('')}
+  <div class="row" style="margin-top:14px"><div class="card f stat" style="flex:1"><div class="lab">Time</div><div class="num" style="font-size:20px">14.2 ms</div></div><div class="card f stat" style="flex:1"><div class="lab">Provider</div><div class="num" style="font-size:20px">CoreML</div></div></div></div></div>`});
+
+const W4=WIN({noside:true,active:2,tabs:TB_DS,title:'dog-0028.jpg — ML Studio',status:'168% · 640 × 480',
+ toolbar:`<button class="ibtn">${i('back')}</button><button class="ibtn">${i('fwd')}</button><span class="sep"></span><span style="font-weight:500">dog-0028.jpg</span><span class="sp"></span><div class="chip on" style="height:26px">Annotated</div>`,
+ page:`<div style="display:flex;flex:1;min-height:0"><div class="canvas"><div class="pic" style="background:${g(2)}"><div class="bx" style="left:14%;top:26%;width:34%;height:52%;border-color:#3fb950"><b style="background:#3fb950">dog 100%</b></div><div class="bx" style="left:58%;top:18%;width:30%;height:40%;border-color:#a371f7"><b style="background:#a371f7">bird 94%</b></div></div>
+   <div class="floatbar"><div class="tb2"><button class="ibtn">${i('zoom')}</button><button class="ibtn">${i('fit')}</button><span class="sep"></span><button class="ibtn">${i('rot')}</button><button class="ibtn">${i('copy')}</button><span class="sep"></span><div class="seg" style="background:transparent"><button class="on">RGB</button><button>R</button><button>G</button><button>B</button></div></div></div></div>
+  <div class="insp" style="width:250px"><div class="grp" style="padding-left:0">Histogram</div><div class="hist">${bars(48,k=>`<i style="height:${10+Math.abs(Math.sin(k/6))*80}%;background:var(--primary);opacity:.8"></i>`).join('')}</div>
+   <div class="grp" style="padding-left:0;margin-top:8px">Adjust</div><div class="slider" style="width:100%"><div class="tr"><i style="width:50%"></i></div><div class="th" style="left:calc(50% - 7px)"></div></div><div class="slider" style="width:100%"><div class="tr"><i style="width:34%"></i></div><div class="th" style="left:calc(34% - 7px)"></div></div><div class="opt"><span class="chk"></span>Invert the colours</div>
+   <div class="grp" style="padding-left:0;margin-top:4px">About</div>${kv('Size','640 × 480 px')}${kv('Label','dog')}${kv('Split','train')}${kv('Boxes','2')}<button class="btn outl sm" style="margin-top:10px">${i('split')}Compare…</button></div></div>`});
+
+const W5=WIN({sel:'r',active:0,tabs:[{i:'flask',l:'Run 12-30',st:'ok'},{i:'db',l:'pets-detection'},{i:'cube',l:'resnet50'}],crumbs:`<span>Demo</span>›<span>Experiments</span>›<span class="cur">Run 12-30</span>`,status:'Run 12-30 · finished in 18 min',
+ toolbar:`<button class="ibtn">${i('side')}</button><button class="ibtn">${i('back')}</button><button class="ibtn">${i('fwd')}</button><span class="sp"></span><button class="btn tonal sm">${i('copy')}Copy settings</button><button class="btn filled sm">${i('play')}Train again</button>`,
+ page:`<div style="padding:4px 14px 10px;overflow:hidden"><div class="kpis"><div class="card f stat"><div class="lab">Accuracy</div><div class="num">94.1%</div><div class="sub">best, epoch 27</div></div><div class="card f stat"><div class="lab">Loss</div><div class="num">0.182</div></div><div class="card f stat"><div class="lab">Epochs</div><div class="num">30</div></div><div class="card f stat"><div class="lab">Time</div><div class="num">18 min</div></div></div>
+  <div class="grid3" style="grid-template-columns:1fr 1fr;margin-bottom:12px"><div class="card o"><h3>Loss</h3><div class="chart" style="margin-top:8px"><svg viewBox="0 0 200 100" preserveAspectRatio="none"><polyline fill="none" stroke="var(--primary)" stroke-width="2" points="0,10 20,30 40,44 60,56 80,64 100,70 120,76 140,80 160,83 180,85 200,86"/><polyline fill="none" stroke="var(--warn)" stroke-width="2" stroke-dasharray="4 3" points="0,14 20,34 40,48 60,60 80,66 100,72 120,74 140,77 160,79 180,80 200,80"/></svg></div></div><div class="card o"><h3>Accuracy</h3><div class="chart" style="margin-top:8px"><svg viewBox="0 0 200 100" preserveAspectRatio="none"><polyline fill="none" stroke="var(--primary)" stroke-width="2" points="0,80 20,60 40,46 60,38 80,30 100,24 120,20 140,16 160,12 180,10 200,8"/></svg></div></div></div>
+  <table><thead><tr><th>Epoch</th><th class="num">Loss</th><th class="num s">Accuracy</th><th>Note</th></tr></thead><tbody><tr class="r sl"><td>27</td><td class="num">0.182</td><td class="num">94.1%</td><td>Best</td></tr><tr class="r"><td>28</td><td class="num">0.180</td><td class="num">93.9%</td><td></td></tr><tr class="r"><td>29</td><td class="num">0.179</td><td class="num">94.0%</td><td></td></tr></tbody></table></div>`});
+
+const proj=(ic,t,sub,tag)=>`<div class="card o hov"><div class="row" style="gap:10px;margin-bottom:8px"><div class="li" style="padding:0;height:auto;pointer-events:none"><div class="av">${i(ic)}</div></div><span class="tag" style="margin-left:auto">${tag}</span></div><h3>${t}</h3><div class="sub">${sub}</div></div>`;
+const W6=WIN({sel:null,active:-1,tabs:[],status:'Demo · 2 models',
+ page:`<div style="padding:10px 18px 14px;overflow:hidden"><div class="row" style="margin-bottom:14px"><div><div style="font-size:20px;font-weight:600;letter-spacing:-.3px">Demo</div><div class="sub" style="color:var(--on-surface-variant)">/Users/you/projects/demo · Python 3.12 · ready</div></div><span style="margin-left:auto" class="row"><button class="btn tonal">${i('gear')}Project settings</button><button class="btn filled">${i('plus')}Import a model</button></span></div>
+  <div class="ph"><h4>Models</h4><span class="sp"></span><button class="btn text sm">See all</button></div><div class="proj" style="margin-bottom:16px">${proj('cube','resnet50','ONNX · 98 MB · image classifier','Model')}${proj('cube','yolov8n','ONNX · 12 MB · detector','Model')}<div class="drop" style="height:auto">${i('plus')}<div style="margin-top:4px">Import a model</div></div></div>
+  <div class="ph"><h4>Data</h4><span class="sp"></span></div><div class="proj" style="margin-bottom:16px">${proj('db','pets-detection','3,680 samples · 3 classes','Dataset')}</div>
+  <div class="ph"><h4>Recent runs</h4></div><div class="list"><div class="li"><div class="av">${i('flask')}</div><div class="tx"><b>Run 12-30</b><span>Finished · accuracy 94.1%</span></div><div class="tr">today</div></div><div class="li"><div class="av">${i('flask')}</div><div class="tx"><b>Run 12-29</b><span>Stopped at epoch 12</span></div><div class="tr">yesterday</div></div></div></div>`});
+
+const W7=WIN({nav:99,noside:true,active:0,tabs:[{i:'gear',l:'Settings'}],crumbs:`<span>Settings</span>›<span class="cur">General</span>`,status:'Settings',
+ page:`<div style="display:flex;flex:1;min-height:0"><div class="sets"><div class="li sel"><div class="tx"><b>General</b></div></div><div class="li"><div class="tx"><b>Appearance</b></div></div><div class="li"><div class="tx"><b>Runtime</b></div></div><div class="li"><div class="tx"><b>Python</b></div></div><div class="li"><div class="tx"><b>Updates</b></div></div></div>
+  <div style="flex:1;padding:14px 24px;overflow:hidden"><div style="font-size:18px;font-weight:600;margin-bottom:4px">General</div><div class="sub" style="color:var(--on-surface-variant);margin-bottom:6px">How the app starts and behaves.</div>
+  <div class="formrow"><div><b>Reopen the last project</b><div class="d">Opens it again when the app starts.</div></div><div><div class="opt"><span class="chk on">✓</span>Reopen</div></div></div>
+  <div class="formrow"><div><b>Check for updates at launch</b><div class="d">Contacts github.com once. Only the app name and version are sent.</div></div><div><div class="opt"><span class="chk on">✓</span>Check</div></div></div>
+  <div class="formrow"><div><b>Theme</b><div class="d">Follow the system or choose.</div></div><div><div class="seg"><button class="on">System</button><button>Light</button><button>Dark</button></div></div></div>
+  <div class="formrow"><div><b>Default folder</b><div class="d">Where new projects are made.</div></div><div class="row"><div class="field" style="width:220px"><input value="/Users/you/projects"></div><button class="btn outl">Browse…</button></div></div></div></div>`});
+
+const WIND=(name,desc,html)=>spec(name,html,{wide:true,use:desc,cls:'full'});
+sect('window','Sample windows','Sample windows','The same parts in seven real screens, so they can be judged together: a dataset, its statistics, a model\'s Playground, the picture viewer, a training run, the Overview and Settings. Open tabs (floating pills) hold the panels; the segmented control switches a view inside one. Flip light and dark to compare.',[
+ WIND('1 · Dataset: samples','Samples view: switcher, filters, picture cards, inspector.',W1),
+ WIND('2 · Dataset: statistics','Staggered cards: bars, histograms, banner.',W2),
+ WIND('3 · Model: Playground','Run bar with split button, input and results panes.',W3),
+ WIND('4 · Picture viewer','Canvas with floating toolbar; histogram, adjust and about on the right.',W4),
+ WIND('5 · Training run','Metric cards, charts, table.',W5),
+ WIND('6 · Overview','Project start page with cards and recent runs.',W6),
+ WIND('7 · Settings','List of sections and form rows with checkboxes.',W7)
+]);
+
+/* page */
+const groups=[...new Set(sections.map(s=>s.group))];
+document.getElementById('toc').innerHTML=groups.map(gr=>`<div class="g">${gr}</div>`+sections.filter(s=>s.group===gr).map(s=>`<a href="#${s.id}" data-id="${s.id}">${s.title}<span class="c">${s.n}</span></a>`).join('')).join('');
+document.getElementById('content').insertAdjacentHTML('beforeend',out.join(''));
+const links=[...document.querySelectorAll('.toc a')];
+const io=new IntersectionObserver(es=>{es.forEach(e=>{ if(e.isIntersecting){ links.forEach(l=>l.classList.toggle('on',l.dataset.id===e.target.id)); } });},{rootMargin:'-20% 0px -70% 0px'});
+document.querySelectorAll('section.s').forEach(s=>io.observe(s));
+
 </script>
-</main>
 </body>
 </html>
