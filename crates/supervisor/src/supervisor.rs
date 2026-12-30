@@ -587,7 +587,7 @@ struct Started {
 }
 
 enum Waiter {
-    Pipes(tokio::process::Child),
+    Pipes(Box<tokio::process::Child>),
     Pty(Box<dyn portable_pty::Child + Send + Sync>),
 }
 
@@ -633,7 +633,7 @@ fn start_pipes(request: &SpawnRequest) -> Result<Started> {
             (Source::Async(Box::new(stdout)), StreamKind::Stdout),
             (Source::Async(Box::new(stderr)), StreamKind::Stderr),
         ],
-        wait: Waiter::Pipes(child),
+        wait: Waiter::Pipes(Box::new(child)),
     })
 }
 

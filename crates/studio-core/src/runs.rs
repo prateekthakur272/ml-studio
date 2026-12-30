@@ -112,7 +112,7 @@ pub(crate) async fn check(files: &ProjectFiles, project_id: &str) -> Vec<Problem
         if path.is_file() {
             if let Err(error) = files::read_json::<Record>(&path) {
                 out.push(Problem {
-                    path: path.to_string_lossy().to_string(),
+                    path: crate::files::shown(&path),
                     message: error.details.unwrap_or(error.message),
                 });
             }

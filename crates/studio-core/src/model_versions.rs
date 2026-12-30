@@ -197,7 +197,7 @@ pub(crate) fn check(root: &Path) -> Vec<Problem> {
     let mut out = vec![];
     let mut problem = |path: &Path, message: String| {
         out.push(Problem {
-            path: path.to_string_lossy().to_string(),
+            path: crate::files::shown(path),
             message,
         })
     };

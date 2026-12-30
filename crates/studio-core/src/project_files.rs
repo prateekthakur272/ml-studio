@@ -457,7 +457,7 @@ impl ProjectFiles {
         let path = self.approvals_path(project_id);
         match files::read_json::<Approvals>(&path) {
             Err(error) => vec![files::Problem {
-                path: path.to_string_lossy().to_string(),
+                path: crate::files::shown(&path),
                 message: format!(
                     "{} Nothing is approved until it is fixed or removed.",
                     error.details.unwrap_or(error.message)

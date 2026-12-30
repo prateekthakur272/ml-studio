@@ -1,6 +1,4 @@
-use std::os::unix::net::UnixListener;
-use std::path::{Path, PathBuf};
-use std::process::{Command, Output};
+use std::path::Path;
 
 use crate::*;
 
@@ -11,27 +9,6 @@ fn policy(work: &Path) -> Policy {
         local_sockets: true,
         ..Policy::default()
     }
-}
-
-fn run(policy: &Policy, script: &str) -> Output {
-    let wrapped = wrap("/bin/sh", &["-c".into(), script.into()], policy);
-    Command::new(&wrapped.program)
-        .args(&wrapped.args)
-        .output()
-        .unwrap()
-}
-
-fn ok(out: &Output) -> bool {
-    out.status.success()
-}
-
-/// A folder inside the home folder, which the sandbox hides unless it is listed.
-fn in_home() -> tempfile::TempDir {
-    let home = PathBuf::from(std::env::var("HOME").unwrap());
-    tempfile::Builder::new()
-        .prefix(".mlstudio-sandbox-test-")
-        .tempdir_in(home)
-        .unwrap()
 }
 
 #[test]
@@ -89,7 +66,32 @@ fn without_a_work_folder_nothing_is_confined_and_it_says_why() {
 
 #[cfg(target_os = "macos")]
 mod macos {
+    use std::os::unix::net::UnixListener;
+    use std::path::{Path, PathBuf};
+    use std::process::{Command, Output};
+
     use super::*;
+
+    fn run(policy: &Policy, script: &str) -> Output {
+        let wrapped = wrap("/bin/sh", &["-c".into(), script.into()], policy);
+        Command::new(&wrapped.program)
+            .args(&wrapped.args)
+            .output()
+            .unwrap()
+    }
+
+    fn ok(out: &Output) -> bool {
+        out.status.success()
+    }
+
+    /// A folder inside the home folder, which the sandbox hides unless it is listed.
+    fn in_home() -> tempfile::TempDir {
+        let home = PathBuf::from(std::env::var("HOME").unwrap());
+        tempfile::Builder::new()
+            .prefix(".mlstudio-sandbox-test-")
+            .tempdir_in(home)
+            .unwrap()
+    }
 
     #[test]
     fn it_writes_only_where_it_may() {

@@ -145,6 +145,11 @@ fn paths_are_relative_to_the_project_and_folded() {
     assert_eq!(resolve(root, "/abs/x"), Path::new("/abs/x"));
 }
 
+/// Windows writes full paths with `\\`; the tests compare them with `/`.
+fn slashes(path: &str) -> String {
+    path.replace('\\', "/")
+}
+
 #[test]
 fn a_steps_dataset_name_and_paths_become_full_paths_and_other_keys_are_untouched() {
     let root = Path::new("/p");
@@ -156,7 +161,7 @@ fn a_steps_dataset_name_and_paths_become_full_paths_and_other_keys_are_untouched
         &datasets,
     );
     assert_eq!(train["dataset"], "/mnt/data/faces");
-    assert_eq!(train["weights"], "/p/w/init.pth");
+    assert_eq!(slashes(train["weights"].as_str().unwrap()), "/p/w/init.pth");
     assert_eq!(
         train["model"], "resnet18",
         "for a training, model is an architecture"
@@ -169,8 +174,11 @@ fn a_steps_dataset_name_and_paths_become_full_paths_and_other_keys_are_untouched
         &datasets,
     );
     assert_eq!(
-        (eval["model"].as_str(), eval["dataset"].as_str()),
-        (Some("/p/models/m.onnx"), Some("/p/data/other"))
+        (
+            slashes(eval["model"].as_str().unwrap()).as_str(),
+            slashes(eval["dataset"].as_str().unwrap()).as_str()
+        ),
+        ("/p/models/m.onnx", "/p/data/other")
     );
     let chained = resolve_config(
         "evaluate",

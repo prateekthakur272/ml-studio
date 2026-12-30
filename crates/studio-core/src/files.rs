@@ -138,17 +138,31 @@ pub fn tail_lines(path: &Path, bytes: usize) -> Vec<String> {
 pub fn store_path(root: &Path, path: &str) -> String {
     Path::new(path)
         .strip_prefix(root)
-        .map(|p| p.to_string_lossy().to_string())
+        .map(slashed)
         .unwrap_or_else(|_| path.to_string())
 }
 
 pub fn load_path(root: &Path, stored: &str) -> String {
     let path = Path::new(stored);
-    if path.is_absolute() {
+    // `/x/y` is a full path as written even on Windows, where it has no drive.
+    if path.is_absolute() || stored.starts_with('/') {
         stored.to_string()
     } else {
         root.join(path).to_string_lossy().to_string()
     }
+}
+
+/// A path written with `/` on every system: what records and messages show, so they read the same everywhere.
+pub fn slashed(path: &Path) -> String {
+    path.to_string_lossy().replace('\\', "/")
+}
+
+/// A full path as shown in a problem list: with `/`, and without the `\\?\` Windows puts on canonical paths.
+pub fn shown(path: &Path) -> String {
+    let text = path.to_string_lossy();
+    text.strip_prefix(r"\\?\")
+        .unwrap_or(&text)
+        .replace('\\', "/")
 }
 
 /// Removes a folder when the last clone of it is dropped (the temporary app folder of tests).

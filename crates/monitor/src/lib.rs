@@ -1,7 +1,7 @@
 //! Resource usage of the machine and of chosen process trees.
 
 use std::collections::{HashMap, HashSet};
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 use std::time::Duration;
 
@@ -109,6 +109,12 @@ impl Monitor {
 
     fn disk_of(&self, path: &Path) -> Option<DiskUse> {
         let path = path.canonicalize().unwrap_or_else(|_| path.to_path_buf());
+        // Windows spells a canonical path `\\?\D:\x`, which no mount point is a prefix of.
+        let plain = path
+            .to_string_lossy()
+            .trim_start_matches(r"\\?\")
+            .to_string();
+        let path = PathBuf::from(plain);
         // The disk whose mount point is the longest prefix of the path.
         self.disks
             .list()

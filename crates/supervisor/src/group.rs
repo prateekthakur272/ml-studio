@@ -89,9 +89,10 @@ mod imp {
             }
         }
         pub fn signal(&self, sig: Sig) {
-            // Windows has no gentle signal for a console-less process: both end it.
-            let _ = sig;
-            self.kill()
+            // Windows has no gentle signal for a console-less process: all end it.
+            match sig {
+                Sig::Interrupt | Sig::Hangup | Sig::Term | Sig::Kill => self.kill(),
+            }
         }
         pub fn kill(&self) {
             if !self.0.is_null() {

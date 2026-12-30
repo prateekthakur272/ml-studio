@@ -338,9 +338,15 @@ impl Manifest {
     }
 }
 
+/// A full path as written: a drive path, or one from a root (`/mnt/x`), which on Windows
+/// `Path::is_absolute` would not call full because it has no drive.
+fn is_full(path: &str) -> bool {
+    Path::new(path).is_absolute() || path.starts_with('/') || path.starts_with('\\')
+}
+
 /// Whether a path as written points outside the project: a full path, or one that climbs out with `..`.
 pub fn leaves_the_project(path: &str) -> bool {
-    Path::new(path).is_absolute()
+    is_full(path)
         || Path::new(path)
             .components()
             .any(|c| matches!(c, Component::ParentDir))
@@ -439,7 +445,7 @@ pub fn create(root: &Path, manifest: &Manifest) -> std::io::Result<bool> {
 
 /// A path as a full path: full ones stay, others are relative to the project. `.` and `a/..` are folded away.
 pub fn resolve(root: &Path, value: &str) -> PathBuf {
-    let joined = if Path::new(value).is_absolute() {
+    let joined = if is_full(value) {
         PathBuf::from(value)
     } else {
         root.join(value)
