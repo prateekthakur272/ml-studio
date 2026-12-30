@@ -1,5 +1,9 @@
 # ML Studio --- Implementation Specification
 
+> **Note.** This is the original requirements document and is partly superseded: for example, the core is Rust, not
+> C++, and there is no database. For how ML Studio works today see [ARCHITECTURE.md](ARCHITECTURE.md), and for what
+> changed and why see [DECISIONS.md](../DECISIONS.md).
+
 > **Purpose:** This document is the implementation source of truth for
 > an AI coding agent (including Claude Code) and the engineering team.
 >

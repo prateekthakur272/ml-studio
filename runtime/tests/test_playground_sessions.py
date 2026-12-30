@@ -1,5 +1,6 @@
 import os
 import threading
+from pathlib import Path
 
 import onnx
 import pytest
@@ -60,7 +61,7 @@ def test_lru_keeps_two_sessions(tmp_path):
     cache.get(b)
     cache.get(a)  # a is now the most recently used
     cache.get(c)  # evicts b
-    assert [k[0].rsplit("/", 1)[1] for k in cache.keys()] == ["m0.onnx", "m2.onnx"]
+    assert [Path(k[0]).name for k in cache.keys()] == ["m0.onnx", "m2.onnx"]
     cache.get(a)
     assert len(factory.calls) == 3
     cache.get(b)

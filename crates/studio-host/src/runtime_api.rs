@@ -1,7 +1,7 @@
 //! The runtime's services passed through, for UIs that read the service's own answers themselves (the Flutter app has
 //! its own models of a signature, an inference result, a tensor and statistics). Each command checks what the project
 //! may read, starts the project's sandboxed service and hands the answer on as the service wrote it, as text, so no
-//! name or value is rewritten on the way. The Tauri app's own screens use the typed commands of the other modules.
+//! name or value is rewritten on the way. The other modules have typed commands.
 
 use std::path::{Path, PathBuf};
 

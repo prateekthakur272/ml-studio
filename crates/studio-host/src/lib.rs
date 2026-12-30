@@ -2,8 +2,8 @@
 //!
 //! Everything a UI can ask for lives here as plain async functions of the form `fn(app: &App, ...) -> Result<T,
 //! AppError>`: projects, files, editor tools, notebooks, runs, workflows, the model registry, datasets, the
-//! sandbox's access rules. The Tauri app wraps each one in a `#[tauri::command]` (`desktop-experimental/src-tauri`); the Flutter
-//! app reaches them through the C interface in `crates/studio-bridge`. Neither wrapper holds a rule of its own.
+//! sandbox's access rules. The app reaches them through the C interface in `crates/studio-bridge`, which holds no
+//! rule of its own.
 //!
 //! What a window would give (events, the folder the app was installed in) comes from a [`Platform`] that the
 //! embedder supplies.

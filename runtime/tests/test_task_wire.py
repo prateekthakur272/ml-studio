@@ -1,6 +1,7 @@
 """The task contract's messages to the dicts the tasks work with, and the events back."""
 
 import json
+from pathlib import Path
 
 import pytest
 from mlstudio.runtime.v1 import tasks_pb2
@@ -20,14 +21,17 @@ def test_every_kind_of_task_in_the_contract_runs_a_task():
 
 
 def test_a_training_keeps_only_what_was_given_so_the_runtimes_defaults_still_apply():
+    # Absolute on every system ("/p" is not one on Windows).
+    p, d, r, o = (str(Path(x).resolve()) for x in ("/p", "/d", "/r", "/o"))
+    python = str(Path(p) / ".venv" / "bin" / "python")
     task, config = task_wire.task_of(
         spec(
             train=pb.TrainClassifier(
-                project="/p",
-                dataset="/d",
-                run_dir="/r",
-                output_dir="/o",
-                python="/p/.venv/bin/python",
+                project=p,
+                dataset=d,
+                run_dir=r,
+                output_dir=o,
+                python=python,
                 epochs=3,
                 weight_decay=0.0,
                 augment=pb.Augmentation(flip=True, shift=4),
@@ -36,19 +40,17 @@ def test_a_training_keeps_only_what_was_given_so_the_runtimes_defaults_still_app
     )
     assert task == training.TASK_TYPE
     assert config == {
-        "project": "/p",
-        "dataset": "/d",
-        "run_dir": "/r",
-        "output_dir": "/o",
-        "python": "/p/.venv/bin/python",
+        "project": p,
+        "dataset": d,
+        "run_dir": r,
+        "output_dir": o,
+        "python": python,
         "epochs": 3,
         # Given as zero on purpose: that is a value, not "left out".
         "weight_decay": 0.0,
         "augment": {"flip": True, "shift": 4},
     }
-    training.request(
-        {**config, "dataset": "/d", "run_dir": "/r", "output_dir": "/o", "project": "/p"}
-    )
+    training.request({**config, "dataset": d, "run_dir": r, "output_dir": o, "project": p})
 
 
 def test_an_evaluations_missing_classes_are_null_and_a_conversion_keeps_its_consent():

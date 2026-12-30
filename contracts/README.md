@@ -1,13 +1,13 @@
-# contracts: the interface between the desktop apps and the runtime
+# contracts: the interface between the desktop app and the runtime
 
-The Python runtime (`runtime/`) and the desktop apps (`desktop-experimental/`, `desktop-stable/`, with the Rust host
-`crates/studio-host` they share) are separate components. They share **nothing but this folder**:
-`scripts/check_boundaries.py` fails the build if either names a path in the other, and the runtime may depend on nothing
-but `contracts/`. The host talks to the runtime over gRPC; the apps talk to the host. No UI code speaks to the runtime,
-and the runtime never reads an app's files, settings or layout.
+The Python runtime (`runtime/`) and the desktop app (`desktop-stable/`, with the Rust host `crates/studio-host`) are
+separate components. They share **nothing but this folder**:
+`scripts/check_boundaries.py` fails the build if either side names a path in the other, and the runtime may depend on nothing
+but `contracts/`. The host talks to the runtime over gRPC; the app talks to the host. No UI code speaks to the runtime,
+and the runtime never reads the app's files, settings or layout.
 
 ```
- UI (Flutter / React)  ──host commands──▶  studio-host (Rust)  ──gRPC, this folder──▶  runtime (Python)
+     UI (Flutter)     ──host commands──▶  studio-host (Rust)  ──gRPC, this folder──▶  runtime (Python)
 ```
 
 ## What the runtime offers (`proto/mlstudio/runtime/v1`, additive changes only)

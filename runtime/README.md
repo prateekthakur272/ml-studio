@@ -10,4 +10,4 @@ kernels run on **the project's own Python** (D-074); the scripts for that are pl
 - `adapters/` model formats and inference engines, `services/` the gRPC services, `scripts/` the work that
   runs inside a project (training, conversion, sandboxed loading), `tests/`, `fixtures/`.
 - Depends only on `contracts/`. Builds and tests alone: `python3 scripts/dev.py setup | test | lint runtime`.
-- Knows nothing about the UI, Tauri or the Rust crates.
+- Knows nothing about the UI or the Rust crates.

@@ -1,5 +1,5 @@
 //! A project's files for the editor: safe paths, listing, reading, writing, searching, watching
-//! (docs/rewrite/architecture.md). Nothing here runs a program.
+//! (docs/ARCHITECTURE.md). Nothing here runs a program.
 
 mod error;
 mod search;

@@ -44,6 +44,43 @@ def test_coco(tmp_path):
     assert first_box(tmp_path)["box"] == [0.1, 0.1, 0.3, 0.3]
 
 
+def test_coco_one_file_in_each_split_folder(tmp_path):
+    """Roboflow's layout: a COCO file and its pictures in each of `train/`, `valid/`, `test/`."""
+    for split, name, category in [
+        ("train", "a.jpg", 5),
+        ("valid", "b.jpg", 9),
+        ("test", "c.jpg", 5),
+    ]:
+        image(tmp_path / split / name)
+        document = {
+            "images": [{"id": 1, "file_name": name, "width": 100, "height": 50}],
+            "categories": [{"id": 5, "name": "rack"}, {"id": 9, "name": "switch"}],
+            "annotations": [
+                {"id": 1, "image_id": 1, "category_id": category, "bbox": [10, 5, 20, 10]}
+            ],
+        }  # fmt: skip
+        write(tmp_path / split / "_annotations.coco.json", json.dumps(document))
+    found = datasets.describe(str(tmp_path))
+    assert (found["format"], found["task"]) == ("coco", "detection")
+    assert found["splits"] == {"train": 1, "val": 1, "test": 1}
+    assert [c["name"] for c in found["classes"]] == ["rack", "switch"]
+    assert (found["sample_count"], found["box_count"], found["problem_count"]) == (3, 3, 0)
+    # The pictures were found beside their file.
+    assert first_box(tmp_path)["label"] == "rack"
+
+
+def test_a_csv_at_the_top_does_not_hide_split_coco_files(tmp_path):
+    image(tmp_path / "train" / "a.jpg")
+    document = {
+        "images": [{"id": 1, "file_name": "a.jpg", "width": 100, "height": 50}],
+        "categories": [{"id": 1, "name": "rack"}],
+        "annotations": [{"id": 1, "image_id": 1, "category_id": 1, "bbox": [1, 1, 5, 5]}],
+    }  # fmt: skip
+    write(tmp_path / "train" / "_annotations.coco.json", json.dumps(document))
+    write(tmp_path / "sources.csv", "image,from\na.jpg,web\n")
+    assert datasets.describe(str(tmp_path))["format"] == "coco"
+
+
 def test_yolo(tmp_path):
     image(tmp_path / "images" / "train" / "a.png")
     image(tmp_path / "images" / "val" / "b.png")

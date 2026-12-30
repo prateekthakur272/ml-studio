@@ -17,6 +17,6 @@ registry), `docker` and `ssh` (remote execution), Conda package management.
 Rules
 - An integration starts external programs only through `crates/supervisor` (so each is a supervised, cancellable,
   listed process), and may depend on `crates/` and `packages/shared-types` (for the types it exports).
-- `crates/` never depends on an integration; the desktop host is what puts them together.
+- `crates/` never depends on an integration; `crates/studio-host` is what puts them together.
 - A new integration is a new folder here with its own `README.md`; it is added to `scripts/dev.py`,
   `scripts/check_boundaries.py` (its allowed dependencies) and the CI list.

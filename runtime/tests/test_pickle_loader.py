@@ -166,7 +166,10 @@ def test_a_file_that_tries_to_change_the_users_files_is_stopped(tmp_path, torch_
     task, last = run(tmp_path, path, torch_project)
     try:
         assert task.status == "failed", last
-        assert "sandbox does not allow" in last["error"]
+        if sys.platform == "darwin":
+            assert "sandbox does not allow" in last["error"]
+        # Whatever the system says about it (macOS refuses; Linux gives the file a home that
+        # is thrown away), the user's own folder is untouched.
         assert not probe.exists()
     finally:
         probe.unlink(missing_ok=True)
@@ -184,7 +187,9 @@ def test_a_file_that_tries_to_use_the_network_is_stopped(tmp_path, torch_project
     path.write_bytes(pickle.dumps(Phones()))
     task, last = run(tmp_path, path, torch_project)
     assert task.status == "failed", last
-    assert "sandbox does not allow" in last["error"]
+    # macOS refuses the connection; Linux gives the file no network at all.
+    refusal = "sandbox does not allow" if sys.platform == "darwin" else "unreachable"
+    assert refusal in last["error"]
 
 
 @confining

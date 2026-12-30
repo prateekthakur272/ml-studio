@@ -16,9 +16,9 @@ process on its own Tokio runtime; there is no server and no proxy.
 
 One callback receives everything as JSON: `{"t":"reply","id","ok"|"error"}`, `{"t":"channel","id","item"}` (terminal
 output, kernel output, language-server messages), `{"t":"event","name","payload"}`. Arguments are a JSON object with
-camelCase keys, as the TypeScript UI sends them; errors are the host's `AppError`.
+camelCase keys; errors are the host's `AppError`.
 
-The commands are `studio_host::api`'s, the same ones the Tauri page calls; this crate adds nothing to them. A new
+The commands are `studio_host::api`'s; this crate adds nothing to them. A new
 command is added once, in `studio-host`.
 
 ## Tasks

@@ -1,5 +1,5 @@
 //! Python runtime management: which interpreter a project uses and the project's own environment.
-//! (docs/rewrite/python-runtime.md). Every process it starts goes through the supervisor.
+//! (docs/ARCHITECTURE.md). Every process it starts goes through the supervisor.
 
 mod discover;
 mod error;

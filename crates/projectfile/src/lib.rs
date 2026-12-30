@@ -1,5 +1,5 @@
 //! The project specification `projectspec.json`: the project's meta, preferences, mounts and artifacts, and what it asks
-//! for. See `docs/project-structure.md`.
+//! for. See `docs/project-file.md`.
 
 pub mod mounts;
 

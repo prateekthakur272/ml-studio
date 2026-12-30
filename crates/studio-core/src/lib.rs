@@ -1,7 +1,7 @@
 //! The application core: everything that does not need a window. It is a
 //! library so it can be tested without the web view.
 //!
-//! Nothing here is a database. A project keeps its records as files in its own folder (see `docs/rewrite/storage.md`)
+//! Nothing here is a database. A project keeps its records as files in its own folder (see `docs/ARCHITECTURE.md`)
 //! and nothing else is added to it: its identity is its path. The app keeps a few JSON and YAML files in its own folder.
 
 pub mod access_grants;

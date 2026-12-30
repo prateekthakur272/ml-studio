@@ -1,4 +1,4 @@
-//! The process supervisor (docs/rewrite/process-supervisor.md).
+//! The process supervisor (docs/ARCHITECTURE.md).
 
 mod buffer;
 mod error;

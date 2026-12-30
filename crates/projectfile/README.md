@@ -1,7 +1,7 @@
 # projectfile
 
 A project is a folder, and its definition is one JSON file in it. This crate reads, checks and writes `projectspec.json`, the
-file at the project's root (the whole layout is in `docs/project-structure.md`):
+file at the project's root (the whole layout is in `docs/project-file.md`):
 
 ```json
 {

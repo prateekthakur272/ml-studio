@@ -35,7 +35,7 @@ pub(crate) fn pick_runtime(
 
 /// Where the runtime's code is: given by the environment (`scripts/dev.py run` sets it), or shipped with the app in
 /// `resources/runtime`, or, in a debug build only, the `runtime/` folder of the source tree it was built from
-/// (so `tauri dev` works without setup). Never searched for anywhere else.
+/// (so a development build works without setup). Never searched for anywhere else.
 pub(crate) fn runtime_dir(app: &App) -> Reply<PathBuf> {
     let explicit = std::env::var_os("ML_STUDIO_RUNTIME").map(PathBuf::from);
     let bundled = app.resource_dir().map(|d| d.join("runtime"));

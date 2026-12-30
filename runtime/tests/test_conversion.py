@@ -108,6 +108,11 @@ def test_the_task_needs_consent_and_reports_the_new_file(tmp_path, monkeypatch):
     assert last == {"status": "completed", "output": str(tmp_path / "y.onnx")}
 
 
+posix_interpreter = pytest.mark.skipif(
+    sys.platform == "win32", reason="the stand-in project interpreter is a shell script"
+)
+
+
 def _environment_with(tmp_path, modules):
     """A project whose interpreter is this test's, with only these modules importable."""
     folder = tmp_path / "project" / ".venv" / "bin"
@@ -118,6 +123,7 @@ def _environment_with(tmp_path, modules):
     return tmp_path / "project"
 
 
+@posix_interpreter
 def test_a_project_without_the_libraries_is_told_which(tmp_path):
     project = _environment_with(tmp_path, [])
     with pytest.raises(conversion.ConversionError) as error:
@@ -131,6 +137,7 @@ def test_a_project_without_the_libraries_is_told_which(tmp_path):
     assert "Python packages" in message
 
 
+@posix_interpreter
 def test_the_scripts_run_on_the_projects_interpreter(tmp_path):
     project = _environment_with(tmp_path, [])
     program, readable = conversion.project_interpreter(

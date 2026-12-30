@@ -1,7 +1,5 @@
-//! The interface every UI uses: every command by name, JSON in and JSON out. Generated from the Tauri wrappers' signatures (like them, edit by
-//! Generated from the Tauri wrappers' signatures when they were folded in here; maintained by hand now: a new host
-//! command is a function in its module and an arm below. Arguments have camelCase keys, as the TypeScript UI sends them.
-//! hand now). A command's arguments are a JSON object with camelCase keys, as the TypeScript UI sends them; a command
+//! The interface every UI uses: every command by name, JSON in and JSON out. A new host command is a function in
+//! its module and an arm below. A command's arguments are a JSON object with camelCase keys; a command
 //! that streams (terminal output, kernel output, language-server messages) is given a channel by the caller, and its
 //! result is the command's own JSON.
 #![allow(

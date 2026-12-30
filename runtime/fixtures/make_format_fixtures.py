@@ -94,6 +94,8 @@ def zip_bytes(members, compression=zipfile.ZIP_STORED) -> bytes:
         for name, data in members:
             info = zipfile.ZipInfo(name, ZIP_DATE)
             info.compress_type = compression
+            # The same bytes on every system: the archive's "made on" mark otherwise follows the OS.
+            info.create_system = 3
             archive.writestr(info, data)
     return buffer.getvalue()
 

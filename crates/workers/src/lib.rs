@@ -1,5 +1,5 @@
 //! Python workers on a project's own interpreter: starting them, keeping them (pools), and
-//! talking to them over the interfaces in contracts/ (docs/rewrite/python-runtime.md).
+//! talking to them over the interfaces in contracts/ (docs/ARCHITECTURE.md).
 
 mod error;
 mod launch;

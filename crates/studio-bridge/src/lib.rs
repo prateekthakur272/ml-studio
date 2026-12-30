@@ -1,4 +1,4 @@
-//! The C interface to `studio-host`: what the Flutter app (through `dart:ffi`) calls instead of Tauri's IPC.
+//! The C interface to `studio-host`: what the Flutter app calls through `dart:ffi`.
 //!
 //! One callback receives everything the host says, as JSON text:
 //!

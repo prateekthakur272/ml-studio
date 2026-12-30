@@ -36,7 +36,15 @@ def _split_of(path: Path, root: Path) -> str:
 def coco_files(path: Path) -> list[Path]:
     if path.is_file():
         return [path] if path.suffix.lower() == ".json" else []
-    return sorted([*path.glob("*.json"), *path.glob("annotations/*.json")])
+    # One file for each split inside its own folder, as Roboflow and others export it:
+    # `train/_annotations.coco.json`.
+    in_splits = [
+        file
+        for folder in path.iterdir()
+        if folder.is_dir() and folder.name.lower() in SPLIT_NAMES
+        for file in folder.glob("*.json")
+    ]
+    return sorted({*path.glob("*.json"), *path.glob("annotations/*.json"), *in_splits})
 
 
 def _coco_document(path: Path) -> dict | None:
@@ -61,7 +69,10 @@ def load_coco(path: Path) -> Dataset | None:
     class_of: dict[str, int] = {}
     for source, document in documents:
         stem = source.stem.lower()
-        split = next((v for k, v in SPLIT_NAMES.items() if k in stem), "")
+        # A split folder names the split; else the file name does (`instances_val`).
+        split = SPLIT_NAMES.get(source.parent.name.lower()) or next(
+            (v for k, v in SPLIT_NAMES.items() if k in stem), ""
+        )
         try:
             ids = {}
             for category in document["categories"]:

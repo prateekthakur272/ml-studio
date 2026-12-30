@@ -1,5 +1,5 @@
 //! The process supervisor: the only code that starts, signals or reaps
-//! processes (docs/rewrite/process-supervisor.md).
+//! processes (docs/ARCHITECTURE.md).
 
 use std::collections::HashMap;
 use std::io::{Read, Write};
