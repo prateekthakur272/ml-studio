@@ -7,6 +7,8 @@ import 'package:path/path.dart' as p;
 
 import '../../core/log.dart';
 import '../../core/persistence/file_repositories.dart' show newId;
+import '../../core/persistence/workspace_state.dart' show DatasetSaved;
+import '../media/media_models.dart';
 import 'dataset_backend.dart';
 
 const datasetTabPrefix = 'dataset:';
@@ -97,8 +99,10 @@ class DatasetsController extends ChangeNotifier {
 
   DatasetViewController? view(String id) => _views[id];
 
-  DatasetViewController open(Dataset dataset) =>
+  /// The view of [dataset]; a new one starts as it was [saved] when it was last left.
+  DatasetViewController open(Dataset dataset, {DatasetSaved? saved}) =>
       _views[dataset.id] ??= DatasetViewController(backend, dataset, _saveSplit)
+        ..restore(saved)
         ..load();
 
   Future<void> _saveSplit(Dataset changed) => _run(() async {
@@ -155,7 +159,7 @@ enum DatasetSection {
 class DatasetViewController extends ChangeNotifier {
   DatasetViewController(this._backend, this.dataset, this._save);
 
-  static const pageSize = 60;
+  static const pageSize = 50;
 
   final DatasetBackend _backend;
   final Future<void> Function(Dataset) _save;
@@ -166,9 +170,43 @@ class DatasetViewController extends ChangeNotifier {
   SamplePage? page;
   AppError? error;
   String split = '';
+
+  /// Pictures are shown with their annotations (boxes) drawn on them.
+  bool annotated = false;
   int? classIndex;
   bool problemsOnly = false;
   int offset = 0;
+
+  /// How big the pictures are: `small`, `medium` or `large`.
+  String thumb = 'medium';
+
+  /// Takes up where the view was left. Before the first [load]; what no longer exists is dropped then.
+  void restore(DatasetSaved? saved) {
+    if (saved == null) return;
+    section = DatasetSection.values.firstWhere(
+      (s) => s.name == saved.section,
+      orElse: () => DatasetSection.samples,
+    );
+    split = saved.split;
+    classIndex = saved.classIndex;
+    problemsOnly = saved.problemsOnly;
+    annotated = saved.annotated;
+    thumb = saved.thumb;
+  }
+
+  DatasetSaved snapshot() => DatasetSaved(
+    section: section.name,
+    split: split,
+    classIndex: classIndex,
+    problemsOnly: problemsOnly,
+    annotated: annotated,
+    thumb: thumb,
+  );
+
+  void setThumb(String value) {
+    thumb = value;
+    _notify();
+  }
 
   /// The files differ from what was recorded when the dataset was added.
   bool get changed =>
@@ -193,6 +231,13 @@ class DatasetViewController extends ChangeNotifier {
       );
       if (_disposed || generation != _generation) return;
       description = found;
+      // A split or class that is gone (the files changed) is not a filter any more.
+      if (split.isNotEmpty && !found.splits.containsKey(split)) split = '';
+      if (classIndex != null &&
+          !found.classes.any((k) => k.index == classIndex)) {
+        classIndex = null;
+      }
+      if (problemsOnly && found.problemCount == 0) problemsOnly = false;
       await _loadPage(generation);
     } on Object catch (failure) {
       if (_disposed || generation != _generation) return;
@@ -246,12 +291,46 @@ class DatasetViewController extends ChangeNotifier {
     options: optionsOf(dataset),
   );
 
-  Future<SampleDetail> full(int id) => _backend.sample(
+  Future<SampleDetail> _large(int id) => _backend.sample(
     dataset.path,
     id,
     options: optionsOf(dataset),
-    maxSide: 1280,
+    maxSide: 2048,
   );
+
+  static MediaImage _media(SampleDetail d) => MediaImage(
+    bytes: d.image,
+    boxes: d.boxes,
+    label: d.entry.label ?? (d.entry.value == null ? null : '${d.entry.value}'),
+    info: {
+      if (d.entry.split.isNotEmpty) 'Split': d.entry.split,
+      for (final MapEntry(:key, :value) in d.row.entries) key: value,
+    },
+  );
+
+  /// The picture of sample [id], for a viewer of its own. A sample on the page is named after itself and its split;
+  /// one that is not (a problem names it) after its number.
+  MediaPicture mediaPicture(int id) {
+    SampleEntry? entry;
+    for (final e in page?.samples ?? const <SampleEntry>[]) {
+      if (e.id == id) entry = e;
+    }
+    return MediaPicture(
+      key: 'dataset:${dataset.id}#$id',
+      title: entry?.name ?? 'Sample $id',
+      subtitle: [
+        dataset.name,
+        if (entry != null && entry.split.isNotEmpty) entry.split,
+      ].join(' · '),
+      load: () async => _media(await _large(id)),
+      annotated: annotated,
+    );
+  }
+
+  void setAnnotated(bool value) {
+    annotated = value;
+    _notify();
+  }
 
   void show(DatasetSection value) {
     section = value;

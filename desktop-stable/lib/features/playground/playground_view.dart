@@ -10,6 +10,7 @@ import '../../theme/theme.dart';
 import 'benchmark_view.dart';
 import 'compare_view.dart';
 import 'history_strip.dart';
+import '../media/media_models.dart';
 import 'input_kind_picker.dart';
 import 'input_panels.dart';
 import 'model_tool.dart';
@@ -28,6 +29,7 @@ class PlaygroundView extends StatefulWidget {
     this.tool = ModelTool.playground,
     this.pickers = const PlaygroundPickers(),
     this.onOpenSettings,
+    this.onOpenMedia,
   });
 
   final PlaygroundController controller;
@@ -38,6 +40,9 @@ class PlaygroundView extends StatefulWidget {
 
   /// Opens Settings, where the worker is started and checked.
   final VoidCallback? onOpenSettings;
+
+  /// Opens a picture in the viewer (the Playground's input, with what the model found on it).
+  final void Function(MediaPicture picture)? onOpenMedia;
 
   @override
   State<PlaygroundView> createState() => _PlaygroundViewState();
@@ -218,6 +223,7 @@ class _PlaygroundViewState extends State<PlaygroundView> {
                         : ResultsPanel(
                             controller: c,
                             onOpenSettings: widget.onOpenSettings,
+                            onOpenMedia: widget.onOpenMedia,
                           ),
                   ),
                 ],

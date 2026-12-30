@@ -1477,3 +1477,78 @@ async fn a_project_is_identified_by_its_path_and_its_files_by_a_hash_of_it() {
     // The id finds the folder again.
     assert_eq!(core.files.root_of(&pid).await.unwrap(), root);
 }
+
+/// What an earlier build wrote. A project's id used to be `p-` and a hash of its path, and every approval was signed with
+/// it; the id is the path now, but what was approved before must stay approved, so the signature is made over the same
+/// string as ever. This pins that: an approval made the old way is trusted, and one made over the path is not.
+#[tokio::test]
+async fn what_an_earlier_build_approved_is_still_approved() {
+    use sha2::Digest;
+    let app = tempfile::tempdir().unwrap();
+    let dir = tempfile::tempdir().unwrap();
+    // A fixed key, so the signature is the same as what an earlier build made with it.
+    let key_file = app.path().join("trust.json");
+    std::fs::write(
+        &key_file,
+        format!(r#"{{"version": 1, "key": "{}"}}"#, "ab".repeat(32)),
+    )
+    .unwrap();
+    let seal = crate::project_files::Seal::load_or_create(&key_file).unwrap();
+    let core = Core::over(crate::project_files::ProjectFiles::new(
+        app.path().to_path_buf(),
+        seal.clone(),
+        None,
+    ));
+    let project = core
+        .projects
+        .create("p", dir.path().to_str().unwrap())
+        .await
+        .unwrap();
+    let root = std::fs::canonicalize(dir.path()).unwrap();
+    assert_eq!(project.id, root.to_string_lossy());
+
+    // The id an earlier build gave this folder, made the way it was.
+    let digest = sha2::Sha256::digest(root.to_string_lossy().as_bytes());
+    let old_id = format!("p-{}", hex::encode(&digest[..8]));
+    assert_eq!(crate::project_files::file_key(&project.id), old_id);
+
+    // Its approvals file, as that build wrote it (named by the old id, signed over the old id).
+    let fingerprint = "fp-1";
+    let mac = seal.mac(&["manifest", &old_id, fingerprint]);
+    let approvals = app.path().join("approvals");
+    std::fs::create_dir_all(&approvals).unwrap();
+    std::fs::write(
+        approvals.join(format!("{old_id}.json")),
+        format!(
+            r#"{{"version": 1, "manifest": {{"key": "{fingerprint}", "at": 1, "mac": "{mac}"}}}}"#
+        ),
+    )
+    .unwrap();
+    assert!(
+        core.manifest_trust
+            .is_trusted(&project.id, fingerprint)
+            .await
+            .unwrap(),
+        "an approval made before ids were paths still counts"
+    );
+    assert!(!core
+        .manifest_trust
+        .is_trusted(&project.id, "fp-2")
+        .await
+        .unwrap());
+
+    // An entry signed over the path (what the first version of this change did) is not what any earlier build wrote.
+    let wrong = seal.mac(&["manifest", &project.id, fingerprint]);
+    std::fs::write(
+        approvals.join(format!("{old_id}.json")),
+        format!(
+            r#"{{"version": 1, "manifest": {{"key": "{fingerprint}", "at": 1, "mac": "{wrong}"}}}}"#
+        ),
+    )
+    .unwrap();
+    assert!(!core
+        .manifest_trust
+        .is_trusted(&project.id, fingerprint)
+        .await
+        .unwrap());
+}

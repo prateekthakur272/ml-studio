@@ -61,5 +61,6 @@ slower ones that build a project environment with uv).
 ## Release build
 
 Not done end to end. The Flutter bundling steps (macOS Xcode phase, Linux and Windows CMake) expect `bundle/` with
-`libmlstudio_bridge` and the runtime; the app's own Python for release (`resources/python`) is not produced yet, and no
-release was built after the move to the shared host.
+`libmlstudio_bridge`, `service/` (the runtime as a native executable), `runtime/` and `uv/`, which
+`scripts/mlstudio_pack.py build` makes (see `docs/rewrite/packaging.md`). A full release build has not been made since the move to
+the shared host and the native runtime (D-093).

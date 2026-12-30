@@ -8,6 +8,7 @@ import '../../components/text.dart';
 import '../../theme/theme.dart';
 import '../../utils/app_config.dart';
 import '../../utils/app_metadata.dart';
+import '../playground/playground_widgets.dart' show CheckRow;
 import '../dialogs/app_dialogs.dart';
 import '../updates/update_controller.dart';
 
@@ -218,36 +219,12 @@ class _ToggleRow extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final p = context.pal;
-    return Row(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        Expanded(
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              T(title, size: 12.5, weight: FontWeight.w500),
-              const SizedBox(height: 2),
-              T(
-                subtitle,
-                size: 11.5,
-                color: p.muted,
-                maxLines: 4,
-                overflow: TextOverflow.visible,
-              ),
-            ],
-          ),
-        ),
-        const SizedBox(width: 12),
-        Semantics(
-          label: title,
-          child: Switch(
-            value: value,
-            onChanged: onChanged,
-            activeThumbColor: p.accent,
-          ),
-        ),
-      ],
+    return CheckRow(
+      label: title,
+      subtitle: subtitle,
+      value: value,
+      onChanged: onChanged,
+      bottom: 0,
     );
   }
 }

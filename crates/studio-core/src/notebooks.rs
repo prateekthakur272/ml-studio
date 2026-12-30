@@ -5,7 +5,7 @@ use sha2::{Digest, Sha256};
 
 use crate::error::Result;
 use crate::files::now;
-use crate::project_files::{ProjectFiles, Sealed};
+use crate::project_files::{file_key, ProjectFiles, Sealed};
 
 #[derive(Clone)]
 pub struct NotebookTrust {
@@ -34,7 +34,7 @@ impl NotebookTrust {
             .and_then(|n| {
                 self.files
                     .seal()
-                    .verify(&["notebook", project_id, path, &n.value], &n.mac)
+                    .verify(&["notebook", &file_key(project_id), path, &n.value], &n.mac)
                     .then_some(n.value)
             }))
     }
@@ -42,7 +42,10 @@ impl NotebookTrust {
     /// Trusts the notebook with this content (replacing what was trusted before for this path).
     pub async fn trust(&self, project_id: &str, path: &str, content: &[u8]) -> Result<()> {
         let sha = hash(content);
-        let mac = self.files.seal().mac(&["notebook", project_id, path, &sha]);
+        let mac = self
+            .files
+            .seal()
+            .mac(&["notebook", &file_key(project_id), path, &sha]);
         self.files
             .edit_approvals(project_id, |a| {
                 a.notebooks.retain(|n| n.key != path);

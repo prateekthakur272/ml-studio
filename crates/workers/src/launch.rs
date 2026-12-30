@@ -1,7 +1,7 @@
 //! Starting one worker process on a project's interpreter, and connecting to it.
 //!
-//! The worker is `run_service.py --role X` run by the project's own Python, with a private socket and a
-//! random token (checked on every call). It prints a JSON "ready" line when it listens; a worker that
+//! The worker is the runtime's native executable (`mlstudio-service --role X`), or, without one, `run_service.py
+//! --role X` run by the app's Python, with a private socket and a random token (checked on every call). It prints a JSON "ready" line when it listens; a worker that
 //! ends first is reported with its own last words.
 
 use std::path::{Path, PathBuf};
@@ -69,6 +69,9 @@ pub struct WorkerSpec {
     pub python: PathBuf,
     /// The folder with `run_service.py` and the runtime's code (given by the app; never searched for).
     pub runtime_dir: PathBuf,
+    /// The runtime built as a native executable. When set, it is what runs (`python` is not used); the runtime's
+    /// folder is still given to it, because a project's own Python runs some of its scripts.
+    pub executable: Option<PathBuf>,
     /// Shown in the process list, e.g. the model it serves.
     pub label: Option<String>,
     pub start_timeout: Duration,
@@ -92,10 +95,24 @@ impl WorkerSpec {
             project_root: project_root.into(),
             python: python.into(),
             runtime_dir: runtime_dir.into(),
+            executable: None,
             label: None,
             start_timeout: Duration::from_secs(60),
             sandbox: None,
         }
+    }
+
+    /// A worker that is the runtime's native executable.
+    pub fn frozen(
+        role: Role,
+        project_id: &str,
+        project_root: &Path,
+        executable: &Path,
+        runtime_dir: &Path,
+    ) -> Self {
+        let mut spec = Self::new(role, project_id, project_root, executable, runtime_dir);
+        spec.executable = Some(executable.into());
+        spec
     }
 }
 
@@ -199,17 +216,28 @@ pub fn python_roots(python: &Path) -> Vec<PathBuf> {
 /// Starts the worker and returns once it is listening and connected (lazily: the first call dials).
 pub async fn launch(supervisor: &Supervisor, spec: &WorkerSpec) -> Result<Worker> {
     let script = spec.runtime_dir.join("run_service.py");
-    if !spec.python.is_file() {
-        return Err(WorkerError::Start(format!(
-            "The project's Python {} does not exist.",
-            spec.python.display()
-        )));
-    }
-    if !script.is_file() {
-        return Err(WorkerError::Start(format!(
-            "The runtime is missing: {} does not exist.",
-            script.display()
-        )));
+    match &spec.executable {
+        Some(exe) if !exe.is_file() => {
+            return Err(WorkerError::Start(format!(
+                "The runtime is missing: {} does not exist.",
+                exe.display()
+            )));
+        }
+        Some(_) => {}
+        None => {
+            if !spec.python.is_file() {
+                return Err(WorkerError::Start(format!(
+                    "The app's Python {} does not exist.",
+                    spec.python.display()
+                )));
+            }
+            if !script.is_file() {
+                return Err(WorkerError::Start(format!(
+                    "The runtime is missing: {} does not exist.",
+                    script.display()
+                )));
+            }
+        }
     }
     let token = token();
     let socket_dir = if cfg!(unix) {
@@ -219,18 +247,27 @@ pub async fn launch(supervisor: &Supervisor, spec: &WorkerSpec) -> Result<Worker
     };
     let socket = socket_dir.as_ref().map(|d| d.path().join("s.sock"));
 
-    let mut args = vec![
-        "-u".to_string(),
-        script.display().to_string(),
-        "--role".into(),
-        spec.role.name().into(),
-    ];
+    let mut args = match &spec.executable {
+        // The executable is the program: it needs no interpreter and no script.
+        Some(_) => vec!["--role".to_string(), spec.role.name().into()],
+        None => vec![
+            "-u".to_string(),
+            script.display().to_string(),
+            "--role".into(),
+            spec.role.name().into(),
+        ],
+    };
     match &socket {
         Some(path) => args.extend(["--socket".into(), path.display().to_string()]),
         None => args.push("--tcp".into()),
     }
     // Inside the project's sandbox the worker can only reach what the policy names, plus what it needs to run.
-    let mut program = spec.python.display().to_string();
+    let mut program = spec
+        .executable
+        .as_deref()
+        .unwrap_or(&spec.python)
+        .display()
+        .to_string();
     let mut confined = false;
     let mut note = "not confined: no sandbox policy".to_string();
     let mut fingerprint = String::new();
@@ -240,7 +277,15 @@ pub async fn launch(supervisor: &Supervisor, spec: &WorkerSpec) -> Result<Worker
             let mut policy = policy.clone();
             policy.work = dir.path().to_path_buf();
             policy.local_sockets = true;
-            policy.readable.extend(python_roots(&spec.python));
+            match &spec.executable {
+                // The executable and the folder of its libraries beside it.
+                Some(exe) => {
+                    if let Some(dir) = exe.parent().and_then(|d| d.canonicalize().ok()) {
+                        policy.readable.push(dir);
+                    }
+                }
+                None => policy.readable.extend(python_roots(&spec.python)),
+            }
             policy.readable.push(spec.runtime_dir.clone());
             let wrapped = sandbox::wrap(&program, &args, &policy);
             (program, args, confined, note) = (
@@ -258,6 +303,8 @@ pub async fn launch(supervisor: &Supervisor, spec: &WorkerSpec) -> Result<Worker
         .cwd(&spec.project_root)
         .env("MLSTUDIO_TOKEN", &token)
         .env("PYTHONPATH", spec.runtime_dir.display().to_string())
+        // For the built runtime, which cannot find its source folder by where its code is.
+        .env("MLSTUDIO_RUNTIME", spec.runtime_dir.display().to_string())
         .env("PYTHONNOUSERSITE", "1")
         // The runtime is the app's code: nothing is written into it.
         .env("PYTHONDONTWRITEBYTECODE", "1");

@@ -17,7 +17,7 @@ abstract class DatasetBackend {
     int? classIndex,
     bool problemsOnly = false,
     int offset = 0,
-    int limit = 60,
+    int limit = 50,
   });
 
   Future<SampleDetail> sample(
@@ -75,7 +75,7 @@ class HostDatasetBackend implements DatasetBackend {
     int? classIndex,
     bool problemsOnly = false,
     int offset = 0,
-    int limit = 60,
+    int limit = 50,
   }) => _on(
     path,
     (id) async => pageFromHost(

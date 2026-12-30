@@ -426,11 +426,19 @@ class CheckRow extends StatelessWidget {
     required this.label,
     required this.value,
     required this.onChanged,
+    this.subtitle,
+    this.bottom = 8,
   });
 
   final String label;
   final bool value;
   final ValueChanged<bool>? onChanged;
+
+  /// A line under the label that says what it does.
+  final String? subtitle;
+
+  /// Room left under the row.
+  final double bottom;
 
   @override
   Widget build(BuildContext context) {
@@ -439,29 +447,56 @@ class CheckRow extends StatelessWidget {
     return HoverBuilder(
       cursor: enabled ? SystemMouseCursors.click : SystemMouseCursors.basic,
       onTap: enabled ? () => onChanged!(!value) : null,
-      builder: (context, _) => Padding(
-        padding: const EdgeInsets.only(bottom: 8),
-        child: Row(
-          children: [
-            Icon(
-              value
-                  ? Icons.check_box_rounded
-                  : Icons.check_box_outline_blank_rounded,
-              size: 17,
-              color: value && enabled
-                  ? p.accent
-                  : p.muted.withValues(alpha: enabled ? 1 : 0.5),
-            ),
-            const SizedBox(width: 7),
-            Expanded(
-              child: T(
-                label,
-                size: 12.5,
-                color: enabled ? p.text : p.muted,
-                maxLines: 2,
+      builder: (context, _) => Semantics(
+        label: label,
+        checked: value,
+        enabled: enabled,
+        child: Padding(
+          padding: EdgeInsets.only(bottom: bottom),
+          child: Row(
+            crossAxisAlignment: subtitle == null
+                ? CrossAxisAlignment.center
+                : CrossAxisAlignment.start,
+            children: [
+              Padding(
+                padding: EdgeInsets.only(top: subtitle == null ? 0 : 1),
+                child: Icon(
+                  value
+                      ? Icons.check_box_rounded
+                      : Icons.check_box_outline_blank_rounded,
+                  size: 17,
+                  color: value && enabled
+                      ? p.accent
+                      : p.muted.withValues(alpha: enabled ? 1 : 0.5),
+                ),
               ),
-            ),
-          ],
+              const SizedBox(width: 7),
+              Expanded(
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    T(
+                      label,
+                      size: 12.5,
+                      color: enabled ? p.text : p.muted,
+                      maxLines: 2,
+                    ),
+                    if (subtitle != null) ...[
+                      const SizedBox(height: 2),
+                      T(
+                        subtitle!,
+                        size: 11.5,
+                        color: p.muted,
+                        maxLines: 4,
+                        overflow: TextOverflow.visible,
+                      ),
+                    ],
+                  ],
+                ),
+              ),
+            ],
+          ),
         ),
       ),
     );

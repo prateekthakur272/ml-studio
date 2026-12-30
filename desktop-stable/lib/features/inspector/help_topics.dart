@@ -11,6 +11,7 @@ enum HelpKind {
   model,
   weights,
   playground,
+  mediaViewer,
   benchmark,
   modelComparison,
   dataset,
@@ -20,7 +21,6 @@ enum HelpKind {
   training,
   evaluation,
   comparison,
-  file,
   settings,
 }
 
@@ -87,6 +87,15 @@ HelpTopic helpFor(HelpKind kind) => switch (kind) {
       'Choose an image, a camera or text, depending on the model.',
       'Results are not saved; evaluating on a dataset is.',
       'Benchmark and Compare are their own panels, on the same input.',
+    ],
+  ),
+  HelpKind.mediaViewer => const HelpTopic(
+    'Picture viewer',
+    'Looks closely at a picture: zoom, one channel at a time, and a picture from another tab beside it.',
+    [
+      'Scroll to zoom, drag to move; 0 fits the window and 1 is one pixel to one pixel.',
+      'Each picture opens in its own tab. Open two, then Compare to put one beside the other under a slider.',
+      'Brightness, contrast and channels only change how it is shown here, never the file.',
     ],
   ),
   HelpKind.benchmark => const HelpTopic(
@@ -161,13 +170,6 @@ HelpTopic helpFor(HelpKind kind) => switch (kind) {
     'Evaluation runs side by side.',
     [
       'Runs on different datasets are shown, but only like with like compares fairly.',
-    ],
-  ),
-  HelpKind.file => const HelpTopic(
-    'File',
-    'A file of the project that no editor of this app is for, shown read-only.',
-    [
-      'To change it, edit it in another program; it is read again when you come back.',
     ],
   ),
   HelpKind.settings => const HelpTopic(

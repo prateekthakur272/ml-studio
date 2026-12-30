@@ -8,8 +8,8 @@ import 'package:ml_studio_desktop/app/window_manager.dart';
 import 'package:ml_studio_desktop/components/buttons.dart';
 import 'package:ml_studio_desktop/components/inspector.dart';
 import 'package:ml_studio_desktop/components/layout.dart';
-import 'package:ml_studio_desktop/components/modifiers.dart';
 import 'package:ml_studio_desktop/features/models/models_controller.dart';
+import 'package:ml_studio_desktop/features/projects/project_pane.dart';
 import 'package:ml_studio_desktop/features/presets/presets_controller.dart';
 import 'package:ml_studio_desktop/features/workflows/workflow_models.dart';
 import 'package:ml_studio_desktop/features/workflows/workflows_backend.dart';
@@ -19,6 +19,10 @@ import 'package:ml_studio_desktop/features/tasks/tasks_controller.dart';
 import 'package:ml_studio_ipc/ml_studio_ipc.dart';
 
 import 'support.dart';
+
+/// The project's own row at the top of the side pane (its name), which opens its editor.
+Finder projectRow(String name) =>
+    find.descendant(of: find.byType(ProjectPane), matching: find.text(name));
 
 void main() {
   late ProjectsController projects;
@@ -73,11 +77,12 @@ void main() {
     expect(find.text('Overview'), findsWidgets);
     expect(find.text('0 models'), findsWidgets);
     expect(find.text('Run self-test'), findsNothing);
-    expect(find.text('Import model'), findsWidgets);
-    expect(find.text('artifacts/'), findsOneWidget);
-    expect(find.text('Project'), findsWidgets);
-    expect(find.text('models/'), findsOneWidget);
-    expect(find.text('No models — Import…'), findsOneWidget);
+    // The pane is organised by what things are: a group for the models, saying there are none yet.
+    expect(find.text('MODELS'), findsOneWidget);
+    expect(find.text('No models yet'), findsOneWidget);
+    expect(find.text('artifacts/'), findsNothing);
+    expect(find.text('models/'), findsNothing);
+    expect(projectRow('Demo'), findsOneWidget);
     expect(find.text('PROJECT FILES'), findsNothing);
     // The settings are an editor of their own, opened from the Overview (or by clicking the project).
     expect(find.text('Default model format'), findsNothing);
@@ -238,11 +243,11 @@ void main() {
     expect(tester.takeException(), isNull);
     await tester.tap(find.byTooltip('Hide Explorer'));
     await tester.pumpAndSettle();
-    expect(find.text('models/'), findsNothing);
+    expect(find.text('MODELS'), findsNothing);
   });
 
   testWidgets(
-    'the side pane shows the project\'s folders as tiles, not raw files',
+    'the side pane shows what is in the project, not its folders or files',
     (tester) async {
       final temp = Directory.systemTemp.createTempSync('ml360_explorer_');
       addTearDown(() => temp.deleteSync(recursive: true));
@@ -250,7 +255,7 @@ void main() {
       await pumpApp(tester);
       await projects.create('Demo', temp.path);
       final root = projects.projects.single.rootPath;
-      // What a project holds: its own settings and Python environment (hidden), the app's folders, and the person's own.
+      // What a project holds: its own settings and Python environment, the app's folders, and the person's own files.
       Directory(root).createSync(recursive: true);
       for (final name in [
         'projectspec.json',
@@ -267,15 +272,18 @@ void main() {
       File('$root/notebooks/Study.ipynb').writeAsStringSync('{}');
       Directory('$root/data').createSync(recursive: true);
       File('$root/data/a.csv').writeAsStringSync('x\n');
-      File('$root/data/b.csv').writeAsStringSync('x\n');
       await tester.pumpAndSettle();
 
-      // The real folders, in the app's own words; the Python environment is one tile.
-      expect(find.text('artifacts/'), findsOneWidget);
-      expect(find.text('models/'), findsOneWidget);
-      expect(find.text('weights/'), findsOneWidget);
-      // Settings and environment files are not shown (a notebook is a tile named for what it is: see the context menu test).
+      expect(find.text('MODELS'), findsOneWidget);
+      expect(find.text('Study.ipynb'), findsNothing);
+      // No folder is a row, and no file is: not the app's, not the settings or environment files, not the person's own.
       for (final hidden in [
+        'artifacts/',
+        'models/',
+        'weights/',
+        'notebooks/',
+        'data/',
+        'a.csv',
         'projectspec.json',
         'pyproject.toml',
         'uv.lock',
@@ -286,17 +294,6 @@ void main() {
       ]) {
         expect(find.text(hidden), findsNothing, reason: hidden);
       }
-      expect(find.text('Study.ipynb'), findsNothing);
-
-      // The person's own folder is listed as it is, and opens as a folder.
-      expect(find.text('data/'), findsOneWidget);
-      expect(find.text('a.csv'), findsNothing);
-      await tester.tap(find.text('data/'));
-      await tester.pumpAndSettle();
-      expect(find.text('a.csv'), findsOneWidget);
-      expect(find.text('b.csv'), findsOneWidget);
-      // There is only one view now.
-      expect(find.byTooltip('Switch explorer view'), findsNothing);
     },
   );
 
@@ -306,12 +303,12 @@ void main() {
       await pumpApp(tester);
       await projects.create('Demo', '/work/demo');
       await tester.pumpAndSettle();
-      expect(find.text('models/'), findsOneWidget);
+      expect(find.text('MODELS'), findsOneWidget);
 
       await tester.tap(find.byKey(const ValueKey('navigator-find')));
       await tester.pumpAndSettle();
       expect(find.byKey(const ValueKey('find-field')), findsOneWidget);
-      expect(find.text('models/'), findsNothing);
+      expect(find.text('MODELS'), findsNothing);
 
       await tester.tap(find.byKey(const ValueKey('navigator-runs')));
       await tester.pumpAndSettle();
@@ -324,37 +321,21 @@ void main() {
 
       await tester.tap(find.byKey(const ValueKey('navigator-project')));
       await tester.pumpAndSettle();
-      expect(find.text('models/'), findsOneWidget);
+      expect(find.text('MODELS'), findsOneWidget);
     },
   );
 
-  testWidgets(
-    'clicking the project opens its editor, and the arrow only folds the tree',
-    (tester) async {
-      await pumpApp(tester);
-      await projects.create('Demo', '/work/demo');
-      await tester.pumpAndSettle();
-      expect(find.text('Default model format'), findsNothing);
-
-      // The arrow folds the tree and opens nothing.
-      final arrow = find.descendant(
-        of: find.ancestor(
-          of: find.text('Demo/'),
-          matching: find.byType(HoverBuilder),
-        ),
-        matching: find.byIcon(Icons.keyboard_arrow_down_rounded),
-      );
-      await tester.tap(arrow.first);
-      await tester.pumpAndSettle();
-      expect(find.text('artifacts/'), findsNothing);
-      expect(find.text('Default model format'), findsNothing);
-
-      // The project's own row opens its editor.
-      await tester.tap(find.text('Demo/'));
-      await tester.pumpAndSettle();
-      expect(find.text('Default model format'), findsOneWidget);
-    },
-  );
+  testWidgets('clicking the project at the top of the pane opens its editor', (
+    tester,
+  ) async {
+    await pumpApp(tester);
+    await projects.create('Demo', '/work/demo');
+    await tester.pumpAndSettle();
+    expect(find.text('Default model format'), findsNothing);
+    await tester.tap(projectRow('Demo'));
+    await tester.pumpAndSettle();
+    expect(find.text('Default model format'), findsOneWidget);
+  });
 
   testWidgets(
     'the jump bar names where an editor is, and goes back and forward through the editors',
@@ -363,6 +344,13 @@ void main() {
       await projects.create('Demo', '/work/demo');
       await tester.pumpAndSettle();
       expect(find.byKey(const ValueKey('jump-bar')), findsOneWidget);
+      // It sits above the tabs: where the editor is, then the editors that are open.
+      expect(
+        tester.getTopLeft(find.byKey(const ValueKey('jump-bar'))).dy,
+        lessThan(
+          tester.getTopLeft(find.byKey(const ValueKey('tab-overview'))).dy,
+        ),
+      );
       // On the Overview: the project, then the Overview.
       expect(
         find.descendant(
@@ -372,7 +360,7 @@ void main() {
         findsOneWidget,
       );
 
-      await tester.tap(find.text('Demo/'));
+      await tester.tap(projectRow('Demo'));
       await tester.pumpAndSettle();
       expect(find.text('Default model format'), findsOneWidget);
       expect(
@@ -415,7 +403,7 @@ void main() {
       expect(find.text('IDENTITY'), findsNothing);
 
       // Help follows the open editor.
-      await tester.tap(find.text('Demo/'));
+      await tester.tap(projectRow('Demo'));
       await tester.pumpAndSettle();
       expect(
         find.textContaining('Everything the project remembers about itself'),
@@ -471,7 +459,7 @@ void main() {
         reason: 'not the project’s facts',
       );
 
-      await tester.tap(find.text('train · quick'));
+      await tester.tap(find.text('quick'));
       await tester.pumpAndSettle();
       expect(find.text('PRESET'), findsOneWidget);
       expect(find.text('SETTINGS'), findsOneWidget);

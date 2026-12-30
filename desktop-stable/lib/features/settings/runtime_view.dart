@@ -38,7 +38,9 @@ String runtimeDiagnostics(WorkerManager worker) {
       if (error.details != null) 'Details: ${error.details}',
     ],
     if (info != null) ...[
-      'Runtime’s own Python (not a project’s): ${info.pythonVersion} at ${info.pythonExecutable}',
+      info.isNative
+          ? 'Runtime program (not a project’s Python): ${info.pythonExecutable} (built with Python ${info.pythonVersion})'
+          : 'Runtime’s own Python (not a project’s): ${info.pythonVersion} at ${info.pythonExecutable}',
       'Worker version: ${info.workerVersion}',
       'Frameworks: ${info.frameworks.join(', ')}',
       'Formats: ${info.supportedFormats.join(', ')}',
@@ -473,20 +475,32 @@ class _RuntimeCard extends StatelessWidget {
             letterSpacing: 0.7,
           ),
           const SizedBox(height: 6),
-          _Detail('Runtime Python', info.pythonVersion),
           _Detail(
-            'Runtime interpreter',
+            info.isNative ? 'Built with Python' : 'Runtime Python',
+            info.pythonVersion,
+          ),
+          _Detail(
+            info.isNative ? 'Runtime program' : 'Runtime interpreter',
             info.pythonExecutable,
             mono: true,
             copy: () => services.copyText(info.pythonExecutable),
           ),
           const SizedBox(height: 2),
           T(
-            'This is ML Studio’s own Python: it runs the runtime’s services '
-            '(inspecting files, datasets, evaluation). Your projects do not '
-            'use it. Each project has its own interpreter and packages, in '
-            'its Python packages, and the runtime runs a project’s code '
-            '(notebooks, training, loading files) on that.',
+            info.isNative
+                ? 'This is ML Studio’s own runtime, a program that comes with '
+                      'the app: it runs the runtime’s services (inspecting '
+                      'files, datasets, evaluation). Your projects do not use '
+                      'it. Each project has its own interpreter and packages, '
+                      'in its Python packages, and the runtime runs a '
+                      'project’s code (notebooks, training, loading files) on '
+                      'that.'
+                : 'This is ML Studio’s own Python: it runs the runtime’s '
+                      'services (inspecting files, datasets, evaluation). Your '
+                      'projects do not use it. Each project has its own '
+                      'interpreter and packages, in its Python packages, and '
+                      'the runtime runs a project’s code (notebooks, training, '
+                      'loading files) on that.',
             size: 11.5,
             color: p.muted,
             maxLines: 5,

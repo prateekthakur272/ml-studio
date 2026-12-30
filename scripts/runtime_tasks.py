@@ -12,6 +12,7 @@ import platform
 import shutil
 import subprocess
 import sys
+import tempfile
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -64,8 +65,8 @@ def test():
 
 def build(dist=None):
     """Collects what a release carries of the runtime, in the folders the host looks in (`resources/<name>`):
-    `python/` the app's own Python with the services' libraries (a project never sees it), `runtime/` ML Studio's own
-    code and its scripts (the services run from it on the app's Python; the scripts on a project's), and `uv/`."""
+    `service/` the services as a native executable (a project never sees it), `runtime/` ML Studio's own source and
+    scripts (the scripts run on a project's Python), and `uv/`."""
     global DIST
     if dist is not None:
         DIST = Path(dist)
@@ -73,12 +74,13 @@ def build(dist=None):
     DIST.mkdir(parents=True)
     bundle_uv()
     bundle_source()
-    bundle_python()
+    bundle_service()
 
 
 def bundle_source():
-    """The runtime's own code as plain files: the services start from it on the app's Python, and `scripts/` is what
-    runs on a project's Python (training, evaluation, converting and loading model files)."""
+    """The runtime's own code as plain files: `scripts/` is what runs on a project's Python (training, evaluation,
+    converting and loading model files), and imports `adapters/` from here. The services themselves run from the
+    executable (`bundle_service`)."""
     target = DIST / "runtime"
     target.mkdir(parents=True)
     for name in ("adapters", "services", "generated", "scripts"):
@@ -91,33 +93,26 @@ def bundle_source():
     print("+ bundled the runtime's source and scripts", flush=True)
 
 
-def bundle_python():
-    """The app's own Python: a standalone, relocatable CPython (the one uv fetches) with exactly the libraries the
-    services lock in `runtime/uv.lock`, and nothing of a project's. A project makes its own environment; the two never
-    share a package folder."""
-    home = DIST / "_pythons"
-    env = {**os.environ, "UV_PYTHON_INSTALL_DIR": str(home)}
-    uv = shutil.which("uv") or sys.exit("uv is needed to build the app's Python")
-    subprocess.run([uv, "python", "install", "3.12"], env=env, check=True)
-    installed = [p for p in home.iterdir() if p.is_dir() and not p.is_symlink() and not p.name.startswith(".")]
-    if len(installed) != 1:
-        sys.exit(f"expected one Python in {home}, found {[p.name for p in installed]}")
-    python_dir = DIST / "python"
-    shutil.move(str(installed[0]), python_dir)
-    shutil.rmtree(home, ignore_errors=True)
-    python = python_dir / ("python.exe" if WINDOWS else "bin/python")
-    requirements = subprocess.run(
-        [uv, "export", "--frozen", "--no-dev", "--no-hashes", "--no-emit-project", "--project", str(RUNTIME)],
-        capture_output=True, text=True, check=True,
-    ).stdout
-    wanted = DIST / "requirements.txt"
-    wanted.write_text(requirements)
-    subprocess.run(
-        [uv, "pip", "install", "--python", str(python), "--break-system-packages", "--no-cache", "-r", str(wanted)],
-        check=True,
-    )
-    wanted.unlink()
-    print(f"+ bundled the app's Python: {python}", flush=True)
+def bundle_service():
+    """The services as a native executable: `service/mlstudio-service` and the folder of libraries beside it
+    (PyInstaller, from `runtime/mlstudio_service.spec`). It needs no Python on the machine and has none of a project's
+    libraries. `runtime/` (the plain source) is still shipped beside it, because a project's own Python runs some of that
+    (the training, evaluation and conversion scripts) and the executable is told where it is."""
+    uv = shutil.which("uv") or sys.exit("uv is needed to build the runtime")
+    # The tools to build it (PyInstaller) are in the runtime's own environment.
+    subprocess.run([uv, "sync", "--locked", "--python", "3.12"], cwd=RUNTIME, check=True)
+    with tempfile.TemporaryDirectory(prefix="mlstudio-freeze-") as work:
+        subprocess.run(
+            [
+                str(tool("python")), "-m", "PyInstaller", "mlstudio_service.spec", "--noconfirm", "--clean",
+                "--distpath", str(DIST), "--workpath", work,
+            ],
+            cwd=RUNTIME, check=True,
+        )  # fmt: skip
+    exe = DIST / "service" / ("mlstudio-service.exe" if WINDOWS else "mlstudio-service")
+    if not exe.is_file():
+        sys.exit(f"the runtime's executable was not built: {exe}")
+    print(f"+ built the runtime's executable: {exe}", flush=True)
 
 
 def bundle_uv():

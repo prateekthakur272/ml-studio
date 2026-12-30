@@ -14,41 +14,56 @@ class BarList extends StatelessWidget {
   Widget build(BuildContext context) {
     final p = context.pal;
     final most = rows.fold(1, (m, r) => r.$2 > m ? r.$2 : m);
-    return Column(
-      children: [
-        for (final (label, value, note) in rows)
-          Padding(
-            padding: const EdgeInsets.only(bottom: 4),
-            child: Row(
-              children: [
-                SizedBox(width: 140, child: T(label, size: 12, maxLines: 1)),
-                const SizedBox(width: 8),
-                Expanded(
-                  child: Align(
-                    alignment: Alignment.centerLeft,
-                    child: FractionallySizedBox(
-                      widthFactor: value / most,
-                      child: Container(
-                        height: 12,
-                        decoration: BoxDecoration(
-                          color: p.accent.withValues(alpha: 0.75),
-                          borderRadius: BorderRadius.circular(3),
+    return LayoutBuilder(
+      builder: (context, box) {
+        // The notes come last and give way first: they are shown only when the bar keeps a fair length.
+        final room = box.maxWidth;
+        final labelWidth = (room * 0.3).clamp(80.0, 140.0);
+        final noteWidth = ((room - labelWidth - 60 - 16) * 0.5).clamp(
+          0.0,
+          170.0,
+        );
+        final showNotes = room - labelWidth - 60 - 16 - noteWidth >= 90;
+        return Column(
+          children: [
+            for (final (label, value, note) in rows)
+              Padding(
+                padding: const EdgeInsets.only(bottom: 4),
+                child: Row(
+                  children: [
+                    SizedBox(
+                      width: labelWidth,
+                      child: T(label, size: 12, maxLines: 1),
+                    ),
+                    const SizedBox(width: 8),
+                    Expanded(
+                      child: Align(
+                        alignment: Alignment.centerLeft,
+                        child: FractionallySizedBox(
+                          widthFactor: value / most,
+                          child: Container(
+                            height: 12,
+                            decoration: BoxDecoration(
+                              color: p.accent.withValues(alpha: 0.75),
+                              borderRadius: BorderRadius.circular(3),
+                            ),
+                          ),
                         ),
                       ),
                     ),
-                  ),
+                    const SizedBox(width: 8),
+                    SizedBox(width: 60, child: MonoText('$value', size: 11.5)),
+                    if (showNotes && note.isNotEmpty)
+                      SizedBox(
+                        width: noteWidth,
+                        child: T(note, size: 11, color: p.muted, maxLines: 1),
+                      ),
+                  ],
                 ),
-                const SizedBox(width: 8),
-                SizedBox(width: 60, child: MonoText('$value', size: 11.5)),
-                if (note.isNotEmpty)
-                  SizedBox(
-                    width: 170,
-                    child: T(note, size: 11, color: p.muted, maxLines: 1),
-                  ),
-              ],
-            ),
-          ),
-      ],
+              ),
+          ],
+        );
+      },
     );
   }
 }

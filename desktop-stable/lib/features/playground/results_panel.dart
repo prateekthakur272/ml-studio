@@ -12,6 +12,7 @@ import '../../components/illustrations.dart';
 import '../../components/layout.dart';
 import '../../components/text.dart';
 import '../../theme/theme.dart';
+import '../media/media_models.dart';
 import 'detection_settings.dart';
 import 'detection_view.dart';
 import 'frame_size.dart';
@@ -86,10 +87,12 @@ class ResultsPanel extends StatelessWidget {
     super.key,
     required this.controller,
     required this.onOpenSettings,
+    this.onOpenMedia,
   });
 
   final PlaygroundController controller;
   final VoidCallback? onOpenSettings;
+  final void Function(MediaPicture picture)? onOpenMedia;
 
   @override
   Widget build(BuildContext context) {
@@ -151,6 +154,20 @@ class ResultsPanel extends StatelessWidget {
       padding: const EdgeInsets.all(14),
       children: [
         if (c.notice != null) NoteBox(c.notice!),
+        if (image != null && onOpenMedia != null)
+          Align(
+            alignment: Alignment.centerRight,
+            child: Padding(
+              padding: const EdgeInsets.only(bottom: 8),
+              child: Btn(
+                key: const ValueKey('open-in-viewer'),
+                label: 'Open in viewer',
+                icon: Icons.zoom_in_rounded,
+                outlined: true,
+                onClick: () => onOpenMedia!(c.viewerSet(result)!),
+              ),
+            ),
+          ),
         _TimingsRow(timings: result.timings, provider: result.provider),
         for (final prediction in predictions)
           if (prediction.isDetection && image != null)

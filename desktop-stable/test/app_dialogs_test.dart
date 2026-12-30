@@ -237,17 +237,15 @@ void main() {
       );
       expect(find.text('ML Studio 1.0.0+1'), findsOneWidget);
 
-      final updates = find.bySemanticsLabel('Check for updates at launch');
-      await tester.tap(
-        find.descendant(of: updates, matching: find.byType(Switch)),
-      );
+      final updates = find.text('Check for updates at launch');
+      // A checkbox, not a switch: its row is what is clicked.
+      expect(find.byType(Switch), findsNothing);
+      await tester.tap(updates);
       await tester.pump();
       expect(fake.preferences.settings.checkForUpdatesOnLaunch, isFalse);
 
-      final reopen = find.bySemanticsLabel('Reopen the last project');
-      await tester.tap(
-        find.descendant(of: reopen, matching: find.byType(Switch)),
-      );
+      final reopen = find.text('Reopen the last project');
+      await tester.tap(reopen);
       await tester.pump();
       expect(fake.preferences.settings.reopenLastProject, isFalse);
     });

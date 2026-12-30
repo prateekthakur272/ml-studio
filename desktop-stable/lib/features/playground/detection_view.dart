@@ -63,11 +63,16 @@ class DetectionBoxPainter extends CustomPainter {
     this.showScores = true,
     this.showLabels = true,
     this.lineWidth = 2.5,
+    this.textScale = 1,
   ]);
 
   final bool showScores;
   final bool showLabels;
   final double lineWidth;
+
+  /// How much to scale the labels by, for a picture drawn at other than its shown size (1 over the zoom keeps them
+  /// the same size on screen).
+  final double textScale;
 
   final List<DetectionBox> boxes;
 
@@ -102,7 +107,7 @@ class DetectionBoxPainter extends CustomPainter {
               ? ' ${box.label} '
               : ' ${(box.score * 100).round()}% ',
           style: TextStyle(
-            fontSize: 12.5,
+            fontSize: 12.5 * textScale,
             fontWeight: FontWeight.w600,
             color: Colors.white,
             backgroundColor: color,
@@ -130,5 +135,6 @@ class DetectionBoxPainter extends CustomPainter {
       old.boxes != boxes ||
       old.showLabels != showLabels ||
       old.showScores != showScores ||
-      old.lineWidth != lineWidth;
+      old.lineWidth != lineWidth ||
+      old.textScale != textScale;
 }

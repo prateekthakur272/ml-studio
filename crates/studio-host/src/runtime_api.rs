@@ -22,7 +22,7 @@ use workers::proto::runtime::v1::{
 use workers::proto::runtime::v1::{CapabilitiesRequest, HealthRequest};
 use workers::{Role, WorkerSpec};
 
-use crate::services::{app_python, map_status, map_worker, runtime_dir, spec_for};
+use crate::services::{map_status, map_worker, spec_for};
 use crate::{App, Channel};
 
 type Reply<T> = Result<T, AppError>;
@@ -50,7 +50,7 @@ async fn app_spec(app: &App, role: Role) -> Reply<WorkerSpec> {
     std::fs::create_dir_all(&scratch).map_err(|e| {
         AppError::new(ErrorCode::Io, "The app's folder could not be made.").with_details(e)
     })?;
-    let mut spec = WorkerSpec::new(role, "app", &scratch, &app_python(app)?, &runtime_dir(app)?);
+    let mut spec = crate::services::service_spec(app, role, "app", &scratch)?;
     spec.start_timeout = std::time::Duration::from_secs(90);
     spec.sandbox = Some(sandbox::Policy {
         services: true,

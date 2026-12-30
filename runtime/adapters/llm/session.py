@@ -23,6 +23,9 @@ _current: "Child | None" = None
 
 def command() -> tuple[list[str], list[Path]]:
     """How to start the worker, and what it must be able to read to start."""
+    if getattr(sys, "frozen", False):
+        # The built runtime starts a copy of itself, which `run_service.py` makes the worker.
+        return [sys.executable, "--llm-worker"], [Path(sys.executable).resolve().parent]
     script = Path(__file__).resolve().parents[2] / "run_service.py"
     readable = [script.parent, Path(sys.prefix).resolve(), Path(sys.base_prefix).resolve()]
     return [sys.executable, "-I", str(script), "--llm-worker"], readable

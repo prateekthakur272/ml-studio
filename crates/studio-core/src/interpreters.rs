@@ -6,7 +6,7 @@ use ts_rs::TS;
 
 use crate::error::{AppError, Result};
 use crate::files::now;
-use crate::project_files::{ProjectFiles, Sealed};
+use crate::project_files::{file_key, ProjectFiles, Sealed};
 
 #[derive(Debug, Clone, Serialize, Deserialize, TS, PartialEq, Eq)]
 #[serde(rename_all = "camelCase")]
@@ -32,7 +32,10 @@ impl Interpreters {
         Ok(approvals.interpreter.and_then(|c| {
             self.files
                 .seal()
-                .verify(&["interpreter", project_id, &c.key, &c.value], &c.mac)
+                .verify(
+                    &["interpreter", &file_key(project_id), &c.key, &c.value],
+                    &c.mac,
+                )
                 .then_some(InterpreterChoice {
                     path: c.key,
                     kind: c.value,
@@ -44,10 +47,12 @@ impl Interpreters {
         if choice.path.is_empty() || choice.path.contains('\0') {
             return Err(AppError::invalid("An interpreter is given by its path."));
         }
-        let mac = self
-            .files
-            .seal()
-            .mac(&["interpreter", project_id, &choice.path, &choice.kind]);
+        let mac = self.files.seal().mac(&[
+            "interpreter",
+            &file_key(project_id),
+            &choice.path,
+            &choice.kind,
+        ]);
         self.files
             .edit_approvals(project_id, |a| {
                 a.interpreter = Some(Sealed {

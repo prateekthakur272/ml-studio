@@ -3,7 +3,7 @@
 
 use crate::error::Result;
 use crate::files::now;
-use crate::project_files::{ProjectFiles, Sealed};
+use crate::project_files::{file_key, ProjectFiles, Sealed};
 
 #[derive(Clone)]
 pub struct ManifestTrust {
@@ -20,7 +20,7 @@ impl ManifestTrust {
         let mac = self
             .files
             .seal()
-            .mac(&["manifest", project_id, fingerprint]);
+            .mac(&["manifest", &file_key(project_id), fingerprint]);
         self.files
             .edit_approvals(project_id, |a| {
                 a.manifest = Some(Sealed {
@@ -41,7 +41,7 @@ impl ManifestTrust {
                 && self
                     .files
                     .seal()
-                    .verify(&["manifest", project_id, &m.key], &m.mac)
+                    .verify(&["manifest", &file_key(project_id), &m.key], &m.mac)
         }))
     }
 

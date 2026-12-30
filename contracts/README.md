@@ -28,8 +28,10 @@ The Python bindings are generated into `runtime/generated` (committed, and check
 
 Not a gRPC matter, so it is written here and nowhere else:
 
-- `python <runtime>/run_service.py --role <role> --socket <path>` (or `--tcp`), with the folder of the runtime's code on
-  `PYTHONPATH`. `<role>` is one of `manager inspector datasets tables camera inference tasks`.
+- `mlstudio-service --role <role> --socket <path>` (or `--tcp`): the runtime built as a native executable, with the folder
+  of the runtime's source in `MLSTUDIO_RUNTIME`. Or, from source, `python <runtime>/run_service.py` with the same
+  arguments and that folder on `PYTHONPATH` (`MLSTUDIO_RUNTIME` is set then too and ignored).
+  `<role>` is one of `manager inspector datasets tables camera inference tasks`.
 - A private token in `MLSTUDIO_TOKEN`, sent on every call as the `x-mlstudio-token` header.
 - `MLSTUDIO_CONFINED=1` when the host has put the process in an operating-system sandbox.
 - It prints one JSON line when it is listening; a process that ends first is reported with its own last words.

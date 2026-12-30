@@ -29,6 +29,7 @@ dev = [
     "ninja",
     # Only the host's Jupyter integration tests use it (the runtime itself has no kernel).
     "ipykernel>=7.4.0",
+    "pyinstaller>=6.22.3",
 ]
 
 [tool.uv]

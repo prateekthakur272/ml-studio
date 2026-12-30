@@ -1,5 +1,5 @@
 import 'package:flutter_test/flutter_test.dart';
-import 'package:ml_studio_desktop/features/projects/project_explorer.dart';
+import 'package:ml_studio_desktop/features/projects/project_pane.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:ml_studio_desktop/app/app.dart';
 import 'package:ml_studio_desktop/app/commands/app_command.dart';
@@ -76,9 +76,10 @@ void main() {
     await tester.pumpAndSettle();
     // The side pane's row, which stays where it is however tall the Overview is.
     await tester.tap(
+      // A model is named in the pane without its file extension.
       find.descendant(
-        of: find.byType(ProjectExplorer),
-        matching: find.text(name),
+        of: find.byType(ProjectPane),
+        matching: find.text(name.substring(0, name.lastIndexOf('.'))),
       ),
     );
     // The graph is parsed on another isolate, which needs real time.

@@ -22,7 +22,7 @@ from pathlib import Path
 
 from adapters.base.errors import AdapterError
 from adapters.pytorch_format.catalog import CACHE
-from services import requirements
+from services import requirements, runtime_root
 from services.log import log
 from services.sandbox import confine, python_roots
 
@@ -99,7 +99,7 @@ def _commit_files(folder: Path) -> list[Path]:
 def scripts_dir() -> Path:
     """ML Studio's own scripts for work that needs a project's Python: next to
     the runtime's code."""
-    return Path(__file__).resolve().parents[1] / "scripts"
+    return runtime_root() / "scripts"
 
 
 MODULE_PACKAGES = requirements.MODULE_PACKAGES

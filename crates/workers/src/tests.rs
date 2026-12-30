@@ -575,6 +575,94 @@ async fn the_real_runtime_inspects_a_model_through_the_pool() {
     pool.shutdown().await;
 }
 
+// -- the runtime as a native executable ---------------------------------------------------
+
+/// A stand-in for the native executable: a program of its own, run directly (no interpreter, no script given to it).
+fn fake_executable(dir: &Path) -> PathBuf {
+    use std::os::unix::fs::PermissionsExt;
+    let exe = dir.join("mlstudio-service");
+    std::fs::write(&exe, format!("#!{}\n{FAKE}", python().display())).unwrap();
+    std::fs::set_permissions(&exe, std::fs::Permissions::from_mode(0o755)).unwrap();
+    exe
+}
+
+#[tokio::test]
+async fn a_native_executable_is_the_program_and_is_told_where_the_runtime_source_is() {
+    let f = fixture();
+    let exe = fake_executable(&f.runtime);
+    let mut spec = WorkerSpec::frozen(Role::Inspector, "p1", &f.project, &exe, &f.runtime);
+    spec.start_timeout = Duration::from_secs(20);
+    let worker = launch(&f.supervisor, &spec).await.unwrap();
+    assert_eq!(
+        worker.info().unwrap().command,
+        exe.display().to_string(),
+        "the executable itself runs"
+    );
+    let seen = &f.seen(Role::Inspector)[0];
+    let args: Vec<&str> = seen["args"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|a| a.as_str().unwrap())
+        .collect();
+    assert_eq!(
+        &args[0..2],
+        ["--role", "inspector"],
+        "no -u, no script: {args:?}"
+    );
+    assert!(args[2] == "--socket", "{args:?}");
+    assert_eq!(seen["token"], 64);
+    worker.stop();
+}
+
+#[tokio::test]
+async fn a_missing_native_executable_is_said_plainly() {
+    let f = fixture();
+    let gone = f.runtime.join("not-built");
+    let spec = WorkerSpec::frozen(Role::Inspector, "p1", &f.project, &gone, &f.runtime);
+    let error = launch(&f.supervisor, &spec)
+        .await
+        .err()
+        .unwrap()
+        .to_string();
+    assert!(
+        error.contains("The runtime is missing") && error.contains("not-built"),
+        "{error}"
+    );
+}
+
+/// The real native executable (`scripts/dev.py build runtime`, or `mlstudio_pack.py build`), through the pool, for a
+/// service that works on a CSV. Needs ML_STUDIO_TEST_SERVICE (the `mlstudio-service` file) and ML_STUDIO_TEST_RUNTIME.
+#[tokio::test]
+#[ignore = "needs the built runtime: ML_STUDIO_TEST_SERVICE and ML_STUDIO_TEST_RUNTIME"]
+async fn the_real_native_runtime_describes_a_csv_through_the_pool() {
+    use crate::proto::runtime::v1::table_service_client::TableServiceClient;
+    use crate::proto::runtime::v1::DescribeTableRequest;
+    let exe =
+        PathBuf::from(std::env::var("ML_STUDIO_TEST_SERVICE").expect("ML_STUDIO_TEST_SERVICE"));
+    let runtime =
+        PathBuf::from(std::env::var("ML_STUDIO_TEST_RUNTIME").expect("ML_STUDIO_TEST_RUNTIME"));
+    let project = tempfile::tempdir().unwrap();
+    let csv = project.path().join("d.csv");
+    std::fs::write(&csv, "id,name\n1,ann\n2,bob\n").unwrap();
+    let pool = WorkerPool::new(Supervisor::new(Config::default()), PoolConfig::default());
+    let spec = WorkerSpec::frozen(Role::Tables, "p1", project.path(), &exe, &runtime);
+    let lease = pool.get(&spec, None).await.unwrap();
+    let mut client =
+        TableServiceClient::with_interceptor(lease.worker.channel(), lease.worker.auth());
+    let described = client
+        .describe_table(DescribeTableRequest {
+            request_id: "t".into(),
+            path: csv.display().to_string(),
+        })
+        .await
+        .unwrap()
+        .into_inner();
+    let d: serde_json::Value = serde_json::from_str(&described.description_json).unwrap();
+    assert_eq!(d["rowCount"].as_u64(), Some(2));
+    pool.shutdown().await;
+}
+
 /// Needs the same environment variables as the test above (the model is not used here).
 #[tokio::test]
 #[ignore = "needs the real runtime: ML_STUDIO_TEST_PYTHON and ML_STUDIO_TEST_RUNTIME"]

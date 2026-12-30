@@ -81,6 +81,55 @@ void main() {
     expect(find.text('Restart worker'), findsOneWidget);
   });
 
+  testWidgets(
+    'the card names the runtime for what it is: a Python or a native program',
+    (tester) async {
+      Future<void> show(WorkerInfo shown) async {
+        final worker = _Worker()
+          ..shown = WorkerState.ready
+          ..shownInfo = shown;
+        tester.view.physicalSize = const Size(1200, 1000);
+        tester.view.devicePixelRatio = 1;
+        addTearDown(tester.view.reset);
+        await tester.pumpWidget(
+          withServices(
+            FakeServices(),
+            RuntimeView(
+              worker: worker,
+              themeController: ThemeController(ThemeMode.light),
+            ),
+          ),
+        );
+        await tester.pumpAndSettle();
+      }
+
+      await show(info);
+      expect(info.isNative, isFalse);
+      expect(find.text('Runtime Python'), findsOneWidget);
+      expect(find.text('Runtime interpreter'), findsOneWidget);
+      expect(find.textContaining('ML Studio’s own Python'), findsOneWidget);
+
+      const native = WorkerInfo(
+        workerVersion: '0.2.0',
+        pythonVersion: '3.12.13',
+        pythonExecutable: '/App/Contents/Resources/service/mlstudio-service',
+        supportedFormats: ['onnx'],
+        supportedOperations: ['inference.run'],
+        frameworks: ['onnx 1.23'],
+      );
+      await show(native);
+      expect(native.isNative, isTrue);
+      expect(find.text('Runtime Python'), findsNothing);
+      expect(find.text('Built with Python'), findsOneWidget);
+      expect(find.text('Runtime program'), findsOneWidget);
+      expect(
+        find.textContaining('a program that comes with the app'),
+        findsOneWidget,
+      );
+      expect(find.textContaining('own Python'), findsNothing);
+    },
+  );
+
   testWidgets('a failure says what to do and its diagnostics can be copied', (
     tester,
   ) async {

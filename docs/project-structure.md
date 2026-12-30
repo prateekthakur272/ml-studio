@@ -131,31 +131,20 @@ and so is how the project was left (`workspace.json`, D-091): open editors, navi
 
 ## How the Flutter app shows a project
 
-The side pane is one tree, not a file browser (`features/projects/project_explorer.dart`). It uses the real folder names and
-puts a tile where a person would otherwise open a file:
+The side pane is organised by what things are, not by where they are stored (`features/projects/project_pane.dart`, D-094).
+No folder, file extension or file is a row; the project's folder is for the file manager.
 
 ```
-Pets/
-  Overview                 the project's settings (projectspec.json is edited here, never shown)
-  Environment              one tile for .venv, pyproject.toml, uv.toml and uv.lock: the Environment tab (Python and packages)
-  artifacts/
-    models/                one tile per model, whatever files go with it
-    weights/               one tile per weights file
-  datasets/                the mounted datasets (they are in projectspec.json, not in a folder)
-  notebooks/               one tile per notebook, named without `.ipynb`
-  workflows/               one tile per workflow, opening a panel to edit, run and cancel it
-    presets/               one tile per preset, opening a panel with the same fields as a run
-  runs/                    training/ and evaluations/ (the records are in the project's own `runs/`; checkpoints are in the app's folder)
-  data/ ...                anything else the person put in the folder, listed as it is
+Pets                       the project's name; opens its settings
+  Overview                 the project at a glance
+  Environment              the Python and packages (one row for .venv, pyproject.toml, uv.toml, uv.lock)
+  NOW                      only while something runs: a training, an evaluation, a workflow, with progress
+  DATA                +    the mounted datasets, by name:           216 samples · 4 classes
+  MODELS              +    models and weights, by name:             ONNX · 12 MB · 233 nodes
+  EXPERIMENTS         +    training and evaluation runs, newest first, with their score
+  AUTOMATIONS         +    workflows and presets
+  NOTEBOOKS           +    notebooks, by name
 ```
 
-Clicking the project row opens the project editor (General, Python, Data, Sandbox, Artifacts); its arrow folds the tree.
-
-Around the tree: an icon strip chooses what the left pane shows (Project, Find, Issues, Runs); the toolbar has an activity
-viewer (what is running, how far, and a list to cancel from); each editor has a jump bar (path with sibling menus, back and
-forward); the right pane has Details, Help and History for the open editor. Details is about what is open: a model, a
-dataset, an evaluation, a training run, a workflow, a preset, the environment or a notebook; the project's own facts show
-for everything else.
-
-Hidden: `projectspec.json`, `.venv`, `pyproject.toml`, `uv.toml`, `uv.lock`, `.gitignore`, `.git`, `__pycache__`,
-`.ipynb_checkpoints`, `.DS_Store`. The earlier Files view of the raw folder is gone.
+Each group has its own "+" (a choice of two where it makes two kinds of thing), folds, and says what it holds in a line under
+every name. Which groups were folded is app state (`workspace.json`, D-091).

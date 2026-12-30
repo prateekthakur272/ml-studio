@@ -18,10 +18,10 @@ class WorkspaceState {
     this.navigator = 'project',
     this.inspector = 'details',
     this.section = 'general',
-    this.expandedDirs = const [],
     this.collapsed = const [],
     this.models = const {},
     this.playgrounds = const {},
+    this.datasets = const {},
   });
 
   static const version = 1;
@@ -42,10 +42,7 @@ class WorkspaceState {
   /// The tab of the project editor.
   final String section;
 
-  /// Folders of the project's tree that were open.
-  final List<String> expandedDirs;
-
-  /// Groups of the project's tree (models, workflows, runs…) that were folded; the others are open.
+  /// Groups of the project pane (data, models, experiments, automations, notebooks) that were folded; the others are open.
   final List<String> collapsed;
 
   /// Per model (by its artifact id): how its graph was left.
@@ -54,26 +51,29 @@ class WorkspaceState {
   /// Per model (by its artifact id): how its input was left.
   final Map<String, PlaygroundSaved> playgrounds;
 
+  /// Per dataset (by its id): how its view was left.
+  final Map<String, DatasetSaved> datasets;
+
   WorkspaceState copyWith({
     List<String>? openTabs,
     String? Function()? activeTab,
     String? navigator,
     String? inspector,
     String? section,
-    List<String>? expandedDirs,
     List<String>? collapsed,
     Map<String, ModelViewSaved>? models,
     Map<String, PlaygroundSaved>? playgrounds,
+    Map<String, DatasetSaved>? datasets,
   }) => WorkspaceState(
     openTabs: openTabs ?? this.openTabs,
     activeTab: activeTab == null ? this.activeTab : activeTab(),
     navigator: navigator ?? this.navigator,
     inspector: inspector ?? this.inspector,
     section: section ?? this.section,
-    expandedDirs: expandedDirs ?? this.expandedDirs,
     collapsed: collapsed ?? this.collapsed,
     models: models ?? this.models,
     playgrounds: playgrounds ?? this.playgrounds,
+    datasets: datasets ?? this.datasets,
   );
 
   Map<String, Object?> toJson() => {
@@ -83,12 +83,12 @@ class WorkspaceState {
     'navigator': navigator,
     'inspector': inspector,
     'section': section,
-    'expandedDirs': expandedDirs,
     'collapsed': collapsed,
     'models': {for (final e in models.entries) e.key: e.value.toJson()},
     'playgrounds': {
       for (final e in playgrounds.entries) e.key: e.value.toJson(),
     },
+    'datasets': {for (final e in datasets.entries) e.key: e.value.toJson()},
   };
 
   static String? _text(Object? v, {bool empty = false}) =>
@@ -123,10 +123,10 @@ class WorkspaceState {
       navigator: _text(json['navigator']) ?? 'project',
       inspector: _text(json['inspector']) ?? 'details',
       section: _text(json['section']) ?? 'general',
-      expandedDirs: _texts(json['expandedDirs'], 200),
       collapsed: _texts(json['collapsed'], 40),
       models: keyed(json['models'], ModelViewSaved.fromJson),
       playgrounds: keyed(json['playgrounds'], PlaygroundSaved.fromJson),
+      datasets: keyed(json['datasets'], DatasetSaved.fromJson),
     );
   }
 
@@ -222,6 +222,57 @@ class PlaygroundSaved {
   @override
   bool operator ==(Object other) =>
       other is PlaygroundSaved &&
+      jsonEncode(toJson()) == jsonEncode(other.toJson());
+
+  @override
+  int get hashCode => jsonEncode(toJson()).hashCode;
+}
+
+/// How a dataset's view was left: the view, the filters, whether the pictures show their annotations, and their size.
+/// Never the samples themselves.
+@immutable
+class DatasetSaved {
+  const DatasetSaved({
+    this.section = 'samples',
+    this.split = '',
+    this.classIndex,
+    this.problemsOnly = false,
+    this.annotated = false,
+    this.thumb = 'medium',
+  });
+
+  final String section;
+  final String split;
+  final int? classIndex;
+  final bool problemsOnly;
+  final bool annotated;
+  final String thumb;
+
+  Map<String, Object?> toJson() => {
+    'section': section,
+    'split': split,
+    'classIndex': classIndex,
+    'problemsOnly': problemsOnly,
+    'annotated': annotated,
+    'thumb': thumb,
+  };
+
+  static DatasetSaved? fromJson(Object? source) {
+    if (source is! Map) return null;
+    final index = source['classIndex'];
+    return DatasetSaved(
+      section: WorkspaceState._text(source['section']) ?? 'samples',
+      split: WorkspaceState._text(source['split'], empty: true) ?? '',
+      classIndex: index is int && index >= 0 && index < 1e6 ? index : null,
+      problemsOnly: source['problemsOnly'] == true,
+      annotated: source['annotated'] == true,
+      thumb: WorkspaceState._text(source['thumb']) ?? 'medium',
+    );
+  }
+
+  @override
+  bool operator ==(Object other) =>
+      other is DatasetSaved &&
       jsonEncode(toJson()) == jsonEncode(other.toJson());
 
   @override

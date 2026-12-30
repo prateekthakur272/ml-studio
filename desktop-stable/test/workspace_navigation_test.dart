@@ -9,6 +9,7 @@ import 'package:ml_studio_desktop/features/datasets/datasets_controller.dart';
 import 'package:ml_studio_desktop/features/evaluations/evaluation_backend.dart';
 import 'package:ml_studio_desktop/features/evaluations/evaluations_controller.dart';
 import 'package:ml_studio_desktop/features/models/models_controller.dart';
+import 'package:ml_studio_desktop/features/projects/project_pane.dart';
 import 'package:ml_studio_desktop/features/projects/projects_controller.dart';
 import 'package:ml_studio_desktop/features/tasks/tasks_controller.dart';
 import 'package:ml_studio_domain/ml_studio_domain.dart';
@@ -143,12 +144,16 @@ void main() {
       await projects.create('Demo', '/work');
       await tester.pumpAndSettle();
 
-      // Everything the project holds is in the tree, with a hint to add it.
-      expect(find.text('models/'), findsOneWidget);
-      expect(find.text('datasets/'), findsOneWidget);
-      expect(find.text('evaluations/'), findsOneWidget);
-      expect(find.text('No datasets — Add…'), findsOneWidget);
-      expect(find.text('No runs — Evaluate…'), findsOneWidget);
+      // Everything the project holds is in the pane, with a line to add the first of it.
+      expect(find.text('MODELS'), findsOneWidget);
+      expect(find.text('DATA'), findsOneWidget);
+      expect(find.text('EXPERIMENTS'), findsOneWidget);
+      Finder inPane(String text) => find.descendant(
+        of: find.byType(ProjectPane),
+        matching: find.text(text),
+      );
+      expect(inPane('Add a dataset'), findsOneWidget);
+      expect(inPane('Run a training or an evaluation'), findsOneWidget);
 
       // The plus beside datasets asks how, then adds and shows it in the tree.
       await tester.tap(find.byTooltip('Add dataset'));
@@ -157,7 +162,13 @@ void main() {
       await tester.pumpAndSettle();
       expect(picked, 1);
       expect(find.text('pets'), findsWidgets);
-      expect(find.text('No datasets — Add…'), findsNothing);
+      expect(
+        find.descendant(
+          of: find.byType(ProjectPane),
+          matching: find.text('Add a dataset'),
+        ),
+        findsNothing,
+      );
 
       // Choosing it opens its tab from the explorer.
       await tester.tap(find.text('pets').first);

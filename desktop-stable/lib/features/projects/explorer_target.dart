@@ -19,8 +19,7 @@ class EnvironmentTarget extends ExplorerTarget {
   const EnvironmentTarget();
 }
 
-/// A folder row of the project view: `artifacts`, `models`, `weights`, `datasets`, `notebooks`, `workflows`, `presets`,
-/// `runs`, `training` or `evaluations`.
+/// A group header of the project pane: `data`, `models`, `experiments`, `automations` or `notebooks`.
 class GroupTarget extends ExplorerTarget {
   const GroupTarget(this.kind);
   final String kind;
@@ -60,11 +59,4 @@ class WorkflowTarget extends ExplorerTarget {
 class NotebookTarget extends ExplorerTarget {
   const NotebookTarget(this.path);
   final String path;
-}
-
-/// A file or folder of the project's own file view.
-class FileTarget extends ExplorerTarget {
-  const FileTarget(this.path, {required this.isDirectory});
-  final String path;
-  final bool isDirectory;
 }

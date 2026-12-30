@@ -29,8 +29,7 @@ void main() {
     navigator: 'runs',
     inspector: 'help',
     section: 'python',
-    expandedDirs: ['/p/data'],
-    collapsed: ['runs', 'datasets'],
+    collapsed: ['experiments', 'data'],
     models: {
       'm1': ModelViewSaved(
         scale: 0.42,
@@ -43,6 +42,32 @@ void main() {
     },
     playgrounds: {
       'm1': PlaygroundSaved(mode: 'image', provider: 'CoreMLExecutionProvider'),
+    },
+    datasets: {
+      'd1': DatasetSaved(
+        section: 'statistics',
+        split: 'train',
+        classIndex: 2,
+        problemsOnly: true,
+        annotated: true,
+        thumb: 'large',
+      ),
+    },
+  );
+
+  test(
+    'a dataset view with nothing odd in it is read back, and junk is not',
+    () {
+      expect(DatasetSaved.fromJson('x'), isNull);
+      final read = DatasetSaved.fromJson({
+        'section': 'problems',
+        'classIndex': -4,
+        'annotated': 'yes',
+      })!;
+      expect(read.section, 'problems');
+      expect(read.classIndex, isNull, reason: 'no such class');
+      expect(read.annotated, isFalse, reason: 'only a real true counts');
+      expect(read.thumb, 'medium');
     },
   );
 

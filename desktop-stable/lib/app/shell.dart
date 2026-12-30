@@ -26,6 +26,9 @@ import '../features/inspector/item_details.dart';
 import '../features/inspector/inspector_tabs.dart';
 import '../core/persistence/workspace_state.dart';
 import '../features/navigator/find_navigator.dart';
+import '../features/media/media_models.dart';
+import '../features/media/media_viewer.dart';
+import '../features/media/media_viewer_controller.dart';
 import '../features/playground/model_tool.dart';
 import 'workspace_keeper.dart';
 import '../features/navigator/jump_bar.dart';
@@ -55,7 +58,6 @@ import '../features/training/training_controller.dart';
 import '../features/training/training_dialog.dart';
 import '../features/training/training_list.dart';
 import '../features/training/training_view.dart';
-import '../features/files/file_view.dart';
 import '../features/models/import_flow.dart';
 import '../features/models/inspector_widgets.dart';
 import '../features/models/model_formats.dart';
@@ -71,7 +73,7 @@ import '../features/playground/chat_view.dart';
 import '../features/playground/playground_backend.dart';
 import '../features/playground/playground_controller.dart';
 import '../features/playground/playground_view.dart';
-import '../features/projects/project_explorer.dart';
+import '../features/projects/project_pane.dart';
 import '../features/projects/project_views.dart';
 import '../features/projects/projects_controller.dart';
 import '../features/settings/runtime_view.dart';
@@ -179,6 +181,9 @@ class _WorkspaceShellState extends State<WorkspaceShell> {
   /// Language models chat instead; the tab id is the same.
   final Map<String, ChatController> _chats = {};
 
+  /// The picture viewers that are open, by their tab.
+  final Map<String, MediaViewerController> _media = {};
+
   @override
   void initState() {
     super.initState();
@@ -258,6 +263,7 @@ class _WorkspaceShellState extends State<WorkspaceShell> {
   @override
   void dispose() {
     _keeper.dispose();
+    _disposeMedia();
     _removeCommands?.call();
     _removePlayground?.call();
     _disposePlaygrounds();
@@ -272,6 +278,8 @@ class _WorkspaceShellState extends State<WorkspaceShell> {
       _keeper.dispose();
       _keeper = WorkspaceKeeper(widget.project.rootPath);
       _watched.clear();
+      _watchedDatasets.clear();
+      _disposeMedia();
       _restoring = true;
       _navigatorTab = NavigatorTab.project;
       _inspectorTab = InspectorTab.details;
@@ -330,6 +338,21 @@ class _WorkspaceShellState extends State<WorkspaceShell> {
       for (final id in tab.substring(compareTabPrefix.length).split(','))
         ?_evaluations?.entry(id),
   ];
+
+  void _disposeMedia() {
+    for (final controller in _media.values) {
+      controller.dispose();
+    }
+    _media.clear();
+  }
+
+  /// Opens a picture in a viewer of its own. A picture already open is shown again, not opened twice; another picture
+  /// opens another tab.
+  void _openMedia(MediaPicture picture) {
+    final tab = '$mediaTabPrefix${picture.key}';
+    _media.putIfAbsent(tab, () => MediaViewerController(picture));
+    _showTab(tab);
+  }
 
   void _disposePlaygrounds() {
     for (final controller in _playgrounds.values) {
@@ -437,12 +460,12 @@ class _WorkspaceShellState extends State<WorkspaceShell> {
     if (_datasetId(tab) case final id?) {
       return _datasets?.entry(id)?.name ?? '';
     }
+    if (tab.startsWith(mediaTabPrefix)) {
+      return _media[tab]?.source.title ?? 'Picture';
+    }
     if (ModelTool.of(tab) case (final tool, final model)) {
       final name = _models.entry(model)?.$1.displayName ?? '';
       return '${tool.label}: $name';
-    }
-    if (tab.startsWith(fileTabPrefix)) {
-      return p.basename(tab.substring(fileTabPrefix.length));
     }
     final artifact = _artifactId(tab);
     return artifact == null
@@ -501,8 +524,7 @@ class _WorkspaceShellState extends State<WorkspaceShell> {
       tab.startsWith(workflowTabPrefix) ||
       tab.startsWith(presetTabPrefix) ||
       tab.startsWith(notebookTabPrefix) ||
-      tab.startsWith(datasetTabPrefix) ||
-      tab.startsWith(fileTabPrefix);
+      tab.startsWith(datasetTabPrefix);
 
   /// Keeps how the project is left (open editors, navigator, graph zooms…) in the app's own state for this project,
   /// by its folder; the next time it is opened it comes back. Called after every change; the store waits a moment
@@ -515,7 +537,14 @@ class _WorkspaceShellState extends State<WorkspaceShell> {
     ];
     final models = {..._keeper.state.models};
     final playgrounds = {..._keeper.state.playgrounds};
+    final datasets = {..._keeper.state.datasets};
     for (final tab in _openTabs) {
+      if (_datasetId(tab) case final id?) {
+        if (_datasets?.view(id) case final view?) {
+          _watchDataset(id, view);
+          datasets[id] = view.snapshot();
+        }
+      }
       final id = _artifactId(tab);
       final entry = id == null ? null : _models.entry(id);
       final viewer = id == null ? null : _models.viewerOf(id);
@@ -538,8 +567,25 @@ class _WorkspaceShellState extends State<WorkspaceShell> {
         section: _section.name,
         models: models,
         playgrounds: playgrounds,
+        datasets: datasets,
       ),
     );
+  }
+
+  /// Opens a dataset's view as it was left, and keeps it as it changes.
+  void _openDataset(Dataset dataset, {DatasetSaved? saved}) {
+    final view = _datasets!.open(
+      dataset,
+      saved: saved ?? _keeper.state.datasets[dataset.id],
+    );
+    _watchDataset(dataset.id, view);
+    _remember();
+  }
+
+  final _watchedDatasets = <String>{};
+
+  void _watchDataset(String id, DatasetViewController view) {
+    if (_watchedDatasets.add(id)) view.addListener(_remember);
   }
 
   /// A model's graph is saved as it is zoomed, panned and selected.
@@ -633,9 +679,6 @@ class _WorkspaceShellState extends State<WorkspaceShell> {
     if (_notebookPath(tab) case final path?) {
       return _notebooks != null && File(path).existsSync();
     }
-    if (tab.startsWith(fileTabPrefix)) {
-      return File(tab.substring(fileTabPrefix.length)).existsSync();
-    }
     return false;
   }
 
@@ -646,7 +689,7 @@ class _WorkspaceShellState extends State<WorkspaceShell> {
     } else if (_playgroundId(tab) case final id?) {
       _ensurePlayground(id, saved: state.playgrounds[id]);
     } else if (_datasetId(tab) case final id?) {
-      _datasets!.open(_datasets!.entry(id)!);
+      _openDataset(_datasets!.entry(id)!, saved: state.datasets[id]);
     }
   }
 
@@ -671,10 +714,14 @@ class _WorkspaceShellState extends State<WorkspaceShell> {
       );
 
   void _closeTab(String tab) {
+    _media.remove(tab)?.dispose();
     if (_notebookPath(tab) case final path?) _notebooks?.close(path);
     final artifact = _artifactId(tab);
     if (artifact != null) _models.closeViewer(artifact);
-    if (_datasetId(tab) case final id?) _datasets?.closeView(id);
+    if (_datasetId(tab) case final id?) {
+      _datasets?.closeView(id);
+      _watchedDatasets.remove(id);
+    }
     // A model's panels go with the model; the input they share goes when the last of them closes.
     final modelId = artifact ?? _playgroundId(tab);
     final closing = {
@@ -904,7 +951,7 @@ class _WorkspaceShellState extends State<WorkspaceShell> {
         ];
       case GroupTarget(:final kind):
         return switch (kind) {
-          'models' || 'weights' => [
+          'models' => [
             MenuAction(
               'Import model…',
               Icons.file_open_outlined,
@@ -912,18 +959,16 @@ class _WorkspaceShellState extends State<WorkspaceShell> {
               note: importNote,
             ),
           ],
-          'datasets' => [
+          'data' => [
             MenuAction('Add dataset…', Icons.dataset_outlined, _addDataset),
           ],
-          'training' => [
+          'experiments' => [
             MenuAction(
               'New training run…',
               Icons.model_training_rounded,
-              hasDatasets ? () => _newTraining() : null,
+              hasDatasets && _training != null ? () => _newTraining() : null,
               note: 'needs a dataset',
             ),
-          ],
-          'evaluations' => [
             MenuAction(
               'New evaluation…',
               Icons.bar_chart_rounded,
@@ -931,26 +976,20 @@ class _WorkspaceShellState extends State<WorkspaceShell> {
               note: hasModels ? 'needs a dataset' : 'needs a model',
             ),
           ],
-          'presets' => [
+          'automations' => [
+            MenuAction(
+              'New workflow…',
+              Icons.account_tree_outlined,
+              _workflows == null ? null : _newWorkflow,
+            ),
             MenuAction(
               'New preset…',
               Icons.tune_rounded,
               _presets == null ? null : _newPreset,
             ),
           ],
-          'workflows' => [
-            MenuAction(
-              'New workflow…',
-              Icons.account_tree_outlined,
-              _workflows == null ? null : _newWorkflow,
-            ),
-          ],
           'notebooks' => [
             MenuAction('New notebook', Icons.menu_book_outlined, _newNotebook),
-            if (Directory(p.join(root, 'notebooks')).existsSync()) ...[
-              menuDivider,
-              reveal(p.join(root, 'notebooks')),
-            ],
           ],
           _ => const [],
         };
@@ -1018,7 +1057,7 @@ class _WorkspaceShellState extends State<WorkspaceShell> {
       case DatasetTarget(:final dataset):
         return [
           MenuAction('Open', Icons.table_chart_outlined, () {
-            _datasets?.open(dataset);
+            _openDataset(dataset);
             _showTab('$datasetTabPrefix${dataset.id}');
           }),
           if (_training != null && dataset.task == 'classification')
@@ -1212,22 +1251,6 @@ class _WorkspaceShellState extends State<WorkspaceShell> {
             }
             setState(() {});
           }, danger: true),
-        ];
-      case FileTarget(:final path, :final isDirectory):
-        return [
-          if (!isDirectory)
-            MenuAction(
-              'Open',
-              Icons.description_outlined,
-              () => path.toLowerCase().endsWith('.ipynb') && _notebooks != null
-                  ? _showTab('$notebookTabPrefix$path')
-                  : _showTab('$fileTabPrefix$path'),
-            ),
-          if (!isDirectory) menuDivider,
-          reveal(path),
-          copy('Copy path', path),
-          if (p.isWithin(root, path))
-            copy('Copy relative path', p.relative(path, from: root)),
         ];
     }
   }
@@ -1595,6 +1618,7 @@ class _WorkspaceShellState extends State<WorkspaceShell> {
     if (tab == projectEditorTab) return HelpKind.projectEditor;
     if (tab == settingsTab) return HelpKind.settings;
     if (tab.startsWith(packagesTabPrefix)) return HelpKind.environment;
+    if (tab.startsWith(mediaTabPrefix)) return HelpKind.mediaViewer;
     if (_toolOf(tab) case final tool?) {
       return switch (tool) {
         ModelTool.playground => HelpKind.playground,
@@ -1614,7 +1638,7 @@ class _WorkspaceShellState extends State<WorkspaceShell> {
     if (tab.startsWith(trainingTabPrefix)) return HelpKind.training;
     if (tab.startsWith(compareTabPrefix)) return HelpKind.comparison;
     if (tab.startsWith(runTabPrefix)) return HelpKind.evaluation;
-    return HelpKind.file;
+    return HelpKind.overview;
   }
 
   /// The name of what the open editor is about, to find the runs that involve it; null when it is not about one thing.
@@ -1674,7 +1698,7 @@ class _WorkspaceShellState extends State<WorkspaceShell> {
 
   /// What the strip chose to show.
   Widget _navigator(BuildContext context) => switch (_navigatorTab) {
-    NavigatorTab.project => ProjectExplorer(
+    NavigatorTab.project => ProjectPane(
       project: _project,
       models: _models,
       activeTab: _activeTab ?? '',
@@ -1685,14 +1709,8 @@ class _WorkspaceShellState extends State<WorkspaceShell> {
         _showTab('$modelTabPrefix${artifact.id}');
       },
       initialCollapsed: _keeper.state.collapsed,
-      initialExpandedDirs: _keeper.state.expandedDirs,
-      onLayoutChanged: (collapsed, dirs) => _keeper.update(
-        (s) => s.copyWith(collapsed: collapsed, expandedDirs: dirs),
-      ),
-      onOpenFile: (path) =>
-          path.toLowerCase().endsWith('.ipynb') && _notebooks != null
-          ? _showTab('$notebookTabPrefix$path')
-          : _showTab('$fileTabPrefix$path'),
+      onCollapsedChanged: (collapsed) =>
+          _keeper.update((s) => s.copyWith(collapsed: collapsed)),
       onOpenNotebook: _notebooks == null
           ? null
           : (path) => _showTab('$notebookTabPrefix$path'),
@@ -1715,7 +1733,7 @@ class _WorkspaceShellState extends State<WorkspaceShell> {
       datasets: _datasets,
       evaluations: _evaluations,
       onOpenDataset: (dataset) {
-        _datasets?.open(dataset);
+        _openDataset(dataset);
         _showTab('$datasetTabPrefix${dataset.id}');
       },
       onOpenRun: (run) => _showTab('$runTabPrefix${run.id}'),
@@ -1747,7 +1765,7 @@ class _WorkspaceShellState extends State<WorkspaceShell> {
             _showTab('$modelTabPrefix${artifact.id}');
           },
           onOpenDataset: (dataset) {
-            _datasets?.open(dataset);
+            _openDataset(dataset);
             _showTab('$datasetTabPrefix${dataset.id}');
           },
           onOpenNotebook: (path) => _showTab('$notebookTabPrefix$path'),
@@ -2121,7 +2139,7 @@ class _WorkspaceShellState extends State<WorkspaceShell> {
               icon: Icons.table_chart_outlined,
               selected: d.id == id,
               open: () {
-                _datasets?.open(d);
+                _openDataset(d);
                 _showTab('$datasetTabPrefix${d.id}');
               },
             ),
@@ -2230,17 +2248,6 @@ class _WorkspaceShellState extends State<WorkspaceShell> {
         const JumpSegment(label: 'Compare runs', icon: Icons.bar_chart_rounded),
       ];
     }
-    if (tab.startsWith(fileTabPrefix)) {
-      final path = tab.substring(fileTabPrefix.length);
-      final relative = p.isWithin(_project.rootPath, path)
-          ? p.relative(path, from: _project.rootPath)
-          : path;
-      return [
-        project,
-        for (final part in p.split(relative))
-          JumpSegment(label: part, icon: Icons.description_outlined),
-      ];
-    }
     return [project];
   }
 
@@ -2315,6 +2322,8 @@ class _WorkspaceShellState extends State<WorkspaceShell> {
       color: p.bg,
       child: Column(
         children: [
+          // Where this editor is, above the tabs that hold it.
+          _jumpBar(active),
           DrawBottomBorder(
             color: p.border,
             child: Container(
@@ -2333,8 +2342,8 @@ class _WorkspaceShellState extends State<WorkspaceShell> {
                           ? Icons.tune_rounded
                           : tab == _overviewTab
                           ? Icons.dashboard_outlined
-                          : tab.startsWith(fileTabPrefix)
-                          ? Icons.description_outlined
+                          : tab.startsWith(mediaTabPrefix)
+                          ? Icons.photo_library_outlined
                           : _toolOf(tab) != null
                           ? _toolOf(tab)!.icon
                           : tab.startsWith(datasetTabPrefix)
@@ -2361,13 +2370,19 @@ class _WorkspaceShellState extends State<WorkspaceShell> {
               ),
             ),
           ),
-          _jumpBar(active),
           Expanded(
-            child: active.startsWith(fileTabPrefix)
-                ? FileView(
+            child: _media[active] != null
+                ? MediaViewer(
                     key: ValueKey(active),
-                    path: active.substring(fileTabPrefix.length),
-                    rootPath: _project.rootPath,
+                    controller: _media[active]!,
+                    others: () => [
+                      for (final MapEntry(:key, :value) in _media.entries)
+                        if (key != active && value.picture != null)
+                          (
+                            title: value.source.title,
+                            media: value.picture!.media,
+                          ),
+                    ],
                   )
                 : _toolOf(active) == ModelTool.playground &&
                       _chats[_playgroundId(active)] != null
@@ -2382,12 +2397,14 @@ class _WorkspaceShellState extends State<WorkspaceShell> {
                     key: ValueKey(active),
                     tool: _toolOf(active)!,
                     controller: _playgrounds[_playgroundId(active)]!,
+                    onOpenMedia: _openMedia,
                     onOpenSettings: () => _showTab(settingsTab),
                   )
                 : _datasets?.view(_datasetId(active) ?? '') != null
                 ? DatasetView(
                     key: ValueKey(active),
                     controller: _datasets!.view(_datasetId(active)!)!,
+                    onOpenMedia: _openMedia,
                   )
                 : active.startsWith(packagesTabPrefix) && _packages != null
                 ? PackagesView(
@@ -2657,7 +2674,7 @@ class _WorkspaceShellState extends State<WorkspaceShell> {
                                     project: _project,
                                     datasets: datasets,
                                     onOpen: (dataset) {
-                                      datasets.open(dataset);
+                                      _openDataset(dataset);
                                       _showTab(
                                         '$datasetTabPrefix${dataset.id}',
                                       );

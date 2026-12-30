@@ -70,7 +70,10 @@ def _create(path: str):
 
 
 def probe_command(path: str) -> list[str]:
-    """How to start the trial run."""
+    """How to start the trial run: Python running the script, or, in the built runtime (which has no
+    `-c`), a copy of itself that `run_service.py` turns into the same run."""
+    if getattr(sys, "frozen", False):
+        return [sys.executable, PROBE_FLAG, path]
     return [sys.executable, "-I", "-c", PROBE_SCRIPT, path]
 
 

@@ -14,7 +14,7 @@ import 'package:ml_studio_desktop/features/evaluations/evaluation_backend.dart';
 import 'package:ml_studio_desktop/features/evaluations/evaluations_controller.dart';
 import 'package:ml_studio_desktop/features/models/models_controller.dart';
 import 'package:ml_studio_desktop/features/notebooks/notebooks_controller.dart';
-import 'package:ml_studio_desktop/features/projects/project_explorer.dart';
+import 'package:ml_studio_desktop/features/projects/project_pane.dart';
 import 'package:ml_studio_desktop/features/projects/projects_controller.dart';
 import 'package:ml_studio_desktop/features/tasks/tasks_controller.dart';
 import 'package:ml_studio_desktop/features/training/training_backend.dart';
@@ -128,10 +128,8 @@ class _TrainBackend implements TrainingBackend {
 }
 
 /// A row of the side pane (the same text may also be a tab or a heading).
-Finder inTree(String text) => find.descendant(
-  of: find.byType(ProjectExplorer),
-  matching: find.text(text),
-);
+Finder inTree(String text) =>
+    find.descendant(of: find.byType(ProjectPane), matching: find.text(text));
 
 /// An entry of the menu that is open.
 Finder inMenu(String text) =>
@@ -397,7 +395,8 @@ Future<void> _sidePaneMenus(WidgetTester tester) async {
   expect(find.text('Study'), findsWidgets);
 
   // A model: open it in the playground, evaluate it, remove it.
-  await rightClick(tester, inTree('resnet.onnx').first);
+  // A model is named in the pane without its file extension.
+  await rightClick(tester, inTree('resnet').first);
   for (final entry in [
     'Open',
     'Evaluate on a dataset…',
@@ -430,7 +429,7 @@ Future<void> _sidePaneMenus(WidgetTester tester) async {
   await tester.pumpAndSettle();
   expect(find.text('Rename model'), findsNothing);
   expect(inTree('Pets model'), findsWidgets);
-  expect(inTree('resnet.onnx'), findsNothing);
+  expect(inTree('resnet'), findsNothing);
   expect(models.modelsOf(project.id)!.single.$1.uri, endsWith('resnet.onnx'));
 
   await rightClick(tester, inTree('Pets model').first);
@@ -527,8 +526,8 @@ Future<void> _sidePaneMenus(WidgetTester tester) async {
     isFalse,
   );
 
-  // A folder row of the tree offers to add one.
-  await rightClick(tester, inTree('notebooks/').first);
+  // A group header of the pane offers to add one.
+  await rightClick(tester, inTree('NOTEBOOKS').first);
   expect(inMenu('New notebook'), findsOneWidget);
   await tester.tap(inMenu('New notebook'));
   await tester.pumpAndSettle();
@@ -541,7 +540,7 @@ Future<void> _sidePaneMenus(WidgetTester tester) async {
   );
 
   // The project row has the project-wide actions.
-  await rightClick(tester, inTree('Demo/').first);
+  await rightClick(tester, inTree('Demo').first);
   expect(inMenu('Open Overview'), findsOneWidget);
   expect(inMenu('Import model…'), findsOneWidget);
   expect(find.textContaining('Reveal in'), findsOneWidget);
@@ -557,7 +556,7 @@ Future<void> _sidePaneMenus(WidgetTester tester) async {
   await tester.pumpAndSettle();
   expect(projects.project(project.id)!.name, 'Pet studies');
   expect(projects.project(project.id)!.rootPath, project.rootPath);
-  expect(inTree('Pet studies/'), findsWidgets);
+  expect(inTree('Pet studies'), findsWidgets);
   expect(find.text('Demo'), findsNothing);
 
   // The pencil beside the name on the overview does the same.

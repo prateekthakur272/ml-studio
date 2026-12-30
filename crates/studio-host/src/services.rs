@@ -93,6 +93,74 @@ fn python_in(dir: &Path) -> PathBuf {
     }
 }
 
+/// What runs the app's services: the runtime built as a native executable, or Python running its source.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) enum Launcher {
+    Executable(PathBuf),
+    Python(PathBuf),
+}
+
+fn executable_name() -> &'static str {
+    if cfg!(windows) {
+        "mlstudio-service.exe"
+    } else {
+        "mlstudio-service"
+    }
+}
+
+/// Which of the choices runs the services, in order: `ML_STUDIO_SERVICE` (an executable, used as given),
+/// `ML_STUDIO_PYTHON` (a Python, used as given: how development points at its own), the executable shipped with the
+/// app (`resources/service`), then Python (the one shipped with the app, or in a debug build the repository's venv).
+pub(crate) fn pick_launcher(
+    service_env: &Option<PathBuf>,
+    python_env: &Option<PathBuf>,
+    bundled_service: Option<PathBuf>,
+    python: impl FnOnce() -> Option<PathBuf>,
+) -> Option<Launcher> {
+    if let Some(exe) = service_env {
+        return Some(Launcher::Executable(exe.clone()));
+    }
+    if let Some(py) = python_env {
+        return Some(Launcher::Python(py.clone()));
+    }
+    if let Some(exe) = bundled_service.filter(|p| p.is_file()) {
+        return Some(Launcher::Executable(exe));
+    }
+    python().map(Launcher::Python)
+}
+
+pub(crate) fn app_launcher(app: &App) -> Reply<Launcher> {
+    let bundled = app
+        .resource_dir()
+        .map(|d| d.join("service").join(executable_name()));
+    pick_launcher(
+        &std::env::var_os("ML_STUDIO_SERVICE").map(PathBuf::from),
+        &std::env::var_os("ML_STUDIO_PYTHON").map(PathBuf::from),
+        bundled,
+        || app_python(app).ok(),
+    )
+    .ok_or_else(|| {
+        AppError::new(
+            ErrorCode::ToolMissing,
+            "The app's services are not installed with this build (set ML_STUDIO_SERVICE to the runtime's executable, or ML_STUDIO_PYTHON to a Python that has the libraries in runtime/pyproject.toml; `scripts/dev.py setup runtime` makes one).",
+        )
+    })
+}
+
+/// The spec of an app service for [project_id], on whatever runs the app's services here.
+pub(crate) fn service_spec(
+    app: &App,
+    role: Role,
+    project_id: &str,
+    root: &Path,
+) -> Reply<WorkerSpec> {
+    let runtime = runtime_dir(app)?;
+    Ok(match app_launcher(app)? {
+        Launcher::Executable(exe) => WorkerSpec::frozen(role, project_id, root, &exe, &runtime),
+        Launcher::Python(python) => WorkerSpec::new(role, project_id, root, &python, &runtime),
+    })
+}
+
 pub(crate) fn app_python(app: &App) -> Reply<PathBuf> {
     let explicit = std::env::var_os("ML_STUDIO_PYTHON").map(PathBuf::from);
     let bundled = app.resource_dir().map(|d| {
@@ -159,13 +227,7 @@ pub(crate) async fn spec_for(
 ) -> Reply<WorkerSpec> {
     let project = state.core.projects.get(project_id).await?;
     let root = Path::new(&project.root_path);
-    let mut spec = WorkerSpec::new(
-        role,
-        project_id,
-        root,
-        &app_python(app)?,
-        &runtime_dir(app)?,
-    );
+    let mut spec = service_spec(app, role, project_id, root)?;
     spec.start_timeout = std::time::Duration::from_secs(90);
     // The service runs in the project's sandbox. Where it starts the project's own code (kernels, training) that
     // code's Python must be readable too, and the children inherit the sandbox.
@@ -255,6 +317,39 @@ pub fn list_services(app: &App) -> Vec<WorkerStatus> {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn the_native_executable_runs_the_services_unless_a_python_is_asked_for() {
+        let dir = tempfile::tempdir().unwrap();
+        let exe = dir.path().join("mlstudio-service");
+        std::fs::write(&exe, "").unwrap();
+        let py = Some(PathBuf::from("/dev/py"));
+        // Nothing asked for: the one shipped with the app comes before any Python.
+        assert_eq!(
+            pick_launcher(&None, &None, Some(exe.clone()), || py.clone()),
+            Some(Launcher::Executable(exe.clone()))
+        );
+        // A Python named in the environment is what development points at: it wins over the shipped executable.
+        assert_eq!(
+            pick_launcher(&None, &py, Some(exe.clone()), || None),
+            Some(Launcher::Python(PathBuf::from("/dev/py")))
+        );
+        // An executable named in the environment wins over everything, even a missing file (a typo is the error seen).
+        let named = Some(PathBuf::from("/no/such/mlstudio-service"));
+        assert_eq!(
+            pick_launcher(&named, &py, Some(exe.clone()), || py.clone()),
+            Some(Launcher::Executable(PathBuf::from(
+                "/no/such/mlstudio-service"
+            )))
+        );
+        // A shipped executable that is not there is passed over for Python; nothing at all is no launcher.
+        let absent = dir.path().join("absent");
+        assert_eq!(
+            pick_launcher(&None, &None, Some(absent.clone()), || py.clone()),
+            Some(Launcher::Python(PathBuf::from("/dev/py")))
+        );
+        assert_eq!(pick_launcher(&None, &None, Some(absent), || None), None);
+    }
+
     use super::*;
 
     fn runtime_in(dir: &Path) -> PathBuf {

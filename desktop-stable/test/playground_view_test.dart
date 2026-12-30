@@ -8,6 +8,7 @@ import 'package:ml_studio_desktop/components/buttons.dart';
 
 import 'fake_playground_backend.dart';
 
+import 'package:ml_studio_desktop/features/media/media_models.dart';
 import 'package:ml_studio_desktop/features/playground/detection_settings.dart';
 import 'package:ml_studio_desktop/features/playground/detection_view.dart';
 import 'package:ml_studio_desktop/features/playground/settings_store.dart';
@@ -31,6 +32,7 @@ void main() {
     ModelSignature? signature,
     InferenceResult? result,
     Size size = const Size(1280, 800),
+    void Function(MediaPicture)? onOpenMedia,
   }) async {
     tester.view.physicalSize = size;
     tester.view.devicePixelRatio = 1;
@@ -60,6 +62,7 @@ void main() {
             pickTokenizer: () async => '/models/other/tokenizer.json',
           ),
           onOpenSettings: () => settingsOpened++,
+          onOpenMedia: onOpenMedia,
         ),
       ),
     );
@@ -178,6 +181,63 @@ void main() {
       expect(painter.boxes.map((b) => b.label), ['dog', 'person']);
       expect(find.text('Detections'), findsOneWidget);
       expect(find.text('91%'), findsOneWidget);
+    });
+
+    testWidgets(
+      'the picture and what the model found on it open in the viewer',
+      (tester) async {
+        final base = sampleResult();
+        MediaPicture? opened;
+        await pump(
+          tester,
+          size: const Size(1280, 2400),
+          onOpenMedia: (p) => opened = p,
+          result: InferenceResult(
+            provider: base.provider,
+            timings: base.timings,
+            inputs: base.inputs,
+            outputs: base.outputs,
+            notes: const [],
+            tokens: null,
+            predictions: [
+              Prediction.fromJson({
+                'output': 'output0',
+                'kind': 'detection',
+                'image_size': [1, 1],
+                'boxes': [
+                  {
+                    'index': 16,
+                    'label': 'dog',
+                    'score': 0.91,
+                    'box': [0.1, 0.2, 0.6, 0.9],
+                  },
+                ],
+              }),
+            ],
+          ),
+        );
+        // Nothing to open before there is a result.
+        expect(find.byKey(const ValueKey('open-in-viewer')), findsNothing);
+        await tapButton(tester, 'Choose image…');
+        await tapButton(tester, 'Run');
+        await tester.tap(find.byKey(const ValueKey('open-in-viewer')));
+        final picture = opened!;
+        expect(picture.title, 'cat.png');
+        expect(picture.subtitle, 'resnet.onnx');
+        final image = await picture.load();
+        expect(image.bytes, kTinyPng);
+        expect(image.boxes.map((b) => b.label), ['dog']);
+        expect(image.info['Model'], 'resnet.onnx');
+      },
+    );
+
+    testWidgets('without a viewer to open it in there is no button', (
+      tester,
+    ) async {
+      await pump(tester);
+      await tapButton(tester, 'Choose image…');
+      await tapButton(tester, 'Run');
+      expect(find.byKey(const ValueKey('open-in-viewer')), findsNothing);
     });
 
     testWidgets('detection settings change the boxes at once', (tester) async {

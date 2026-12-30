@@ -18,7 +18,7 @@ import 'package:ml_studio_desktop/features/datasets/dataset_backend.dart';
 import 'package:ml_studio_desktop/features/datasets/datasets_controller.dart';
 import 'package:ml_studio_desktop/features/evaluations/evaluation_backend.dart';
 import 'package:ml_studio_desktop/features/evaluations/evaluations_controller.dart';
-import 'package:ml_studio_desktop/features/projects/project_explorer.dart';
+import 'package:ml_studio_desktop/features/projects/project_pane.dart';
 import 'package:ml_studio_desktop/features/training/training_backend.dart';
 import 'package:ml_studio_desktop/features/training/training_controller.dart';
 import 'package:ml_studio_desktop/features/models/models_controller.dart';
@@ -538,10 +538,7 @@ void main() {
     Future<void> menuShot(String row, String name) async {
       await tester.tap(
         find
-            .descendant(
-              of: find.byType(ProjectExplorer),
-              matching: find.text(row),
-            )
+            .descendant(of: find.byType(ProjectPane), matching: find.text(row))
             .first,
         buttons: kSecondaryButton,
       );

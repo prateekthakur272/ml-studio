@@ -3,10 +3,9 @@
 
     python3 scripts/mlstudio_pack.py build --out <folder> [--bridge] [--force]
 
-`<folder>` gets `python/` (the app's own Python with the services' libraries), `runtime/` (the services and the
-scripts), `uv/`, with `--bridge` also `lib/` (the host library the Flutter app loads), and `bundle.json`, which says
-what it was made from. The Python (the slow part, about two minutes) is made again only when `runtime/uv.lock` or the
-platform changes; the runtime's code, `uv` and the host library are brought up to date on every run.
+`<folder>` gets `service/` (the runtime as a native executable), `runtime/` (its source and the scripts), `uv/`, with `--bridge` also `lib/` (the host library the Flutter app loads), and `bundle.json`, which says
+what it was made from. The executable (the slow part) is made again only when the runtime's code, `runtime/uv.lock` or
+the platform changes; the runtime's source, `uv` and the host library are brought up to date on every run.
 It only writes inside `<folder>`, and refuses a folder that is not empty and not one of its own.
 
 Needs `uv` on PATH (or ML_STUDIO_UV) and, with `--bridge`, a Rust toolchain. Runs on any Python 3.8+. One build is
@@ -32,17 +31,25 @@ LIBRARY = {"Darwin": "libmlstudio_bridge.dylib", "Windows": "mlstudio_bridge.dll
 )
 
 
-def python_fingerprint():
-    """What the Python part is made from: the lock file and the platform. Editing the runtime's own code is not in it."""
+def service_fingerprint():
+    """What the executable is made from: the runtime's code and its lock file, and the platform. Editing the code is
+    in it, because the executable carries the code (unlike `runtime/`, the plain source, which is copied every time)."""
     digest = hashlib.sha256()
     digest.update(f"{FORMAT}|{platform.system()}|{platform.machine()}".encode())
-    for name in ("uv.lock", "pyproject.toml"):
-        digest.update((ROOT / "runtime" / name).read_bytes())
+    runtime = ROOT / "runtime"
+    files = [runtime / n for n in ("uv.lock", "pyproject.toml", "mlstudio_service.spec", "run_service.py")]
+    for folder in ("adapters", "services", "generated"):
+        files += sorted(
+            f for f in (runtime / folder).rglob("*") if f.is_file() and "__pycache__" not in f.parts and f.suffix != ".pyc"
+        )
+    for f in files:
+        digest.update(f.relative_to(runtime).as_posix().encode())
+        digest.update(f.read_bytes())
     return digest.hexdigest()
 
 
 def parts(bridge):
-    return ["python", "runtime", "uv"] + (["lib"] if bridge else [])
+    return ["service", "runtime", "uv"] + (["lib"] if bridge else [])
 
 
 def build_bridge(out):
@@ -57,25 +64,25 @@ def build_bridge(out):
 
 
 def build(out, bridge, force):
-    """Makes what is missing or out of date and nothing else: the Python (slow, ~2 minutes) only when `uv.lock` or the
-    platform changed; the runtime's code, `uv` and the host library (all quick) every time, so an edit to any of them is in
-    the next build."""
+    """Makes what is missing or out of date and nothing else: the executable (slow) only when the runtime's code, its lock
+    file or the platform changed; the runtime's source, `uv` and the host library (all quick) every time."""
     out = out.resolve()
     if out.exists() and any(out.iterdir()) and not (out / "bundle.json").is_file():
         sys.exit(f"{out} is not empty and was not made by this tool: pick another folder")
-    want = python_fingerprint()
+    want = service_fingerprint()
     try:
         made = json.loads((out / "bundle.json").read_text())
     except (OSError, ValueError):
         made = {}
     runtime_tasks.DIST = out
     out.mkdir(parents=True, exist_ok=True)
-    if force or made.get("python") != want or not (out / "python").exists():
-        shutil.rmtree(out / "python", ignore_errors=True)
+    shutil.rmtree(out / "python", ignore_errors=True)  # what builds before the executable carried
+    if force or made.get("service") != want or not (out / "service").exists():
+        shutil.rmtree(out / "service", ignore_errors=True)
         (out / "bundle.json").unlink(missing_ok=True)
-        runtime_tasks.bundle_python()
+        runtime_tasks.bundle_service()
     else:
-        print("+ the app's Python is up to date", flush=True)
+        print("+ the runtime's executable is up to date", flush=True)
     for name in ("runtime", "uv"):
         shutil.rmtree(out / name, ignore_errors=True)
     runtime_tasks.bundle_uv()
@@ -86,7 +93,7 @@ def build(out, bridge, force):
         json.dumps(
             {
                 "format": FORMAT,
-                "python": want,
+                "service": want,
                 "system": platform.system(),
                 "machine": platform.machine(),
                 "parts": parts(bridge),

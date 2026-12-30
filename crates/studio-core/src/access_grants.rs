@@ -5,7 +5,7 @@ use ts_rs::TS;
 
 use crate::error::{AppError, Result};
 use crate::files::now;
-use crate::project_files::{ProjectFiles, Sealed};
+use crate::project_files::{file_key, ProjectFiles, Sealed};
 
 #[derive(Debug, Clone, Serialize, TS, PartialEq, Eq)]
 #[serde(rename_all = "camelCase")]
@@ -35,7 +35,10 @@ impl AccessGrants {
         {
             return Err(AppError::invalid("A permission is given for a full path."));
         }
-        let mac = self.files.seal().mac(&["grant", project_id, path]);
+        let mac = self
+            .files
+            .seal()
+            .mac(&["grant", &file_key(project_id), path]);
         self.files
             .edit_approvals(project_id, |a| {
                 match a.grants.iter_mut().find(|g| g.key == path) {
@@ -61,7 +64,7 @@ impl AccessGrants {
             .filter(|g| {
                 self.files
                     .seal()
-                    .verify(&["grant", project_id, &g.key], &g.mac)
+                    .verify(&["grant", &file_key(project_id), &g.key], &g.mac)
             })
             .map(|g| AccessGrant {
                 path: g.key,

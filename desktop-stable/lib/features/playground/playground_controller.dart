@@ -8,6 +8,7 @@ import 'package:ml_studio_ipc/ml_studio_ipc.dart';
 import '../../core/log.dart';
 import 'batch_controller.dart';
 import '../../core/persistence/workspace_state.dart';
+import '../media/media_models.dart';
 import 'benchmark_controller.dart';
 import 'compare_controller.dart';
 import 'playground_backend.dart';
@@ -720,6 +721,37 @@ class PlaygroundController extends ChangeNotifier {
           details: failure.runtimeType.toString(),
           recoverable: true,
         );
+
+  /// The input picture of [result], with what the model found over it, for the viewer; null when there was no picture.
+  MediaPicture? viewerSet(InferenceResult result) {
+    final bytes = imageFor(result);
+    if (bytes == null) return null;
+    final boxes = [
+      for (final prediction in result.predictions)
+        if (prediction.isDetection) ...detection.shown(prediction).boxes,
+    ];
+    final top = [
+      for (final prediction in result.predictions)
+        if (!prediction.isDetection) ...prediction.topK.take(1),
+    ].firstOrNull;
+    return MediaPicture(
+      key: 'play:$modelPath#${identityHashCode(result)}',
+      title: imageName ?? 'Input picture',
+      subtitle: modelName,
+      load: () async => MediaImage(
+        bytes: bytes,
+        boxes: boxes,
+        label: top == null
+            ? null
+            : '${top.label ?? 'class ${top.index}'} '
+                  '${(top.score * 100).toStringAsFixed(1)}%',
+        info: {
+          'Model': modelName,
+          if (result.provider.isNotEmpty) 'Provider': result.provider,
+        },
+      ),
+    );
+  }
 
   /// For the tools built on the playground's input (benchmark, compare, …):
   /// a failure as an [AppError], logged.

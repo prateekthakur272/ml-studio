@@ -168,7 +168,7 @@ class HostProjects {
   });
 }
 
-/// The folder holding the `python/`, `runtime/` and `uv/` the app carries (the host's `resources`), for the executable
+/// The folder holding the `service/`, `runtime/` and `uv/` the app carries (the host's `resources`), for the executable
 /// at [executable]: `Contents/Resources` in a macOS bundle, `data/mlstudio` beside the executable elsewhere. Null when
 /// the app was built without them (`ML_STUDIO_BUNDLE=0`), so a development run uses its own settings.
 String? bundledResources(
@@ -180,5 +180,5 @@ String? bundledResources(
   final dir = (macOS ?? Platform.isMacOS)
       ? p.join(p.dirname(p.dirname(executable)), 'Resources')
       : p.join(p.dirname(executable), 'data', 'mlstudio');
-  return has(p.join(dir, 'python')) ? dir : null;
+  return has(p.join(dir, 'service')) ? dir : null;
 }

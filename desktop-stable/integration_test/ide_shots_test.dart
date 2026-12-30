@@ -25,7 +25,7 @@ import 'package:ml_studio_desktop/features/packages/env_activity.dart';
 import 'package:ml_studio_desktop/features/packages/packages_backend.dart';
 import 'package:ml_studio_desktop/features/packages/packages_controller.dart';
 import 'package:ml_studio_desktop/features/presets/presets_controller.dart';
-import 'package:ml_studio_desktop/features/projects/project_explorer.dart';
+import 'package:ml_studio_desktop/features/projects/project_pane.dart';
 import 'package:ml_studio_desktop/features/projects/projects_controller.dart';
 import 'package:ml_studio_desktop/features/tasks/tasks_controller.dart';
 import 'package:ml_studio_desktop/features/training/training_backend.dart';
@@ -480,10 +480,7 @@ void main() {
     Future<void> tapExplorer(String text) async {
       await tester.tap(
         find
-            .descendant(
-              of: find.byType(ProjectExplorer),
-              matching: find.text(text),
-            )
+            .descendant(of: find.byType(ProjectPane), matching: find.text(text))
             .first,
       );
       await tester.pump(const Duration(milliseconds: 700));
@@ -512,7 +509,7 @@ void main() {
     envEvents.add((name: 'env://finished', payload: {'projectId': 'p0'}));
 
     // The project editor, one tab at a time.
-    await tapExplorer('Vision/');
+    await tapExplorer('Vision');
     await shot('03-project-general');
     for (final (key, name) in [
       ('python', '04-project-python'),
@@ -538,11 +535,11 @@ void main() {
     // Workflow and preset panels.
     await tapExplorer('nightly');
     await shot('11-workflow');
-    await tapExplorer('train · quick try');
+    await tapExplorer('quick try');
     await shot('12-preset');
 
     // A model, with the jump bar, and the inspector's tabs.
-    await tapExplorer('yolov8n.onnx');
+    await tapExplorer('yolov8n');
     await tester.pump(const Duration(seconds: 1));
     await shot('13-model-details');
     await tapKey('inspector-help');
@@ -558,7 +555,10 @@ void main() {
     // The training dialog, with its preset line.
     await tapExplorer('pets-resnet18');
     await tester.pump(const Duration(seconds: 1));
-    await tester.tap(find.byTooltip('New training run').first);
+    // The plus of the Experiments group offers a training or an evaluation.
+    await tester.tap(find.byKey(const ValueKey('add-experiments')));
+    await tester.pump(const Duration(milliseconds: 400));
+    await tester.tap(find.text('New training run…'));
     await tester.pump(const Duration(milliseconds: 600));
     await shot('17-training-dialog');
   });

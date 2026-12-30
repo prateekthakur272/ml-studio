@@ -5,7 +5,7 @@ use ts_rs::TS;
 
 use crate::error::{AppError, Result};
 use crate::files::now;
-use crate::project_files::{ProjectFiles, Sealed};
+use crate::project_files::{file_key, ProjectFiles, Sealed};
 
 #[derive(Debug, Clone, Serialize, TS, PartialEq, Eq)]
 #[serde(rename_all = "camelCase")]
@@ -74,7 +74,10 @@ impl DatasetMounts {
                 self.what
             )));
         }
-        let mac = self.files.seal().mac(&[self.kind, project_id, name, path]);
+        let mac = self
+            .files
+            .seal()
+            .mac(&[self.kind, &file_key(project_id), name, path]);
         let directories = self.directories;
         self.files
             .edit_approvals(project_id, |a| {
@@ -105,9 +108,10 @@ impl DatasetMounts {
         let mut mounts: Vec<DatasetMount> = list
             .into_iter()
             .filter(|m| {
-                self.files
-                    .seal()
-                    .verify(&[self.kind, project_id, &m.key, &m.value], &m.mac)
+                self.files.seal().verify(
+                    &[self.kind, &file_key(project_id), &m.key, &m.value],
+                    &m.mac,
+                )
             })
             .map(|m| DatasetMount {
                 name: m.key,

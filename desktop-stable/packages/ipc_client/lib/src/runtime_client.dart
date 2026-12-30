@@ -48,6 +48,12 @@ class WorkerInfo {
   final List<String> supportedOperations;
   final List<String> frameworks;
   final List<FormatDescription> formats;
+
+  /// Whether the services run as the runtime's native executable (a release), not as Python running its source.
+  bool get isNative => pythonExecutable
+      .split(RegExp(r'[\\/]'))
+      .last
+      .startsWith('mlstudio-service');
 }
 
 /// What the worker found in a model file without building the graph.

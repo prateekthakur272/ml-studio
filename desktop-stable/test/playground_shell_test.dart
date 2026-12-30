@@ -1,7 +1,7 @@
 import 'dart:convert';
 
 import 'package:flutter_test/flutter_test.dart';
-import 'package:ml_studio_desktop/features/projects/project_explorer.dart';
+import 'package:ml_studio_desktop/features/projects/project_pane.dart';
 import 'package:ml_studio_desktop/app/app.dart';
 import 'package:ml_studio_desktop/app/commands/app_command.dart';
 import 'package:ml_studio_desktop/app/commands/menu_model.dart';
@@ -20,10 +20,8 @@ import 'model_fixture.dart';
 import 'support.dart';
 
 /// A row of the side pane, which is what these tests mean to click.
-Finder inExplorer(String text) => find.descendant(
-  of: find.byType(ProjectExplorer),
-  matching: find.text(text),
-);
+Finder inExplorer(String text) =>
+    find.descendant(of: find.byType(ProjectPane), matching: find.text(text));
 
 void main() {
   late FakeServices fake;
@@ -99,7 +97,7 @@ void main() {
     tester,
   ) async {
     await pumpApp(tester);
-    await tester.tap(inExplorer('resnet.onnx'));
+    await tester.tap(inExplorer('resnet'));
     await tester.pumpAndSettle();
     expect(fake.services.commands.isEnabled(Cmd.playgroundOpen), isTrue);
     expect(find.byType(PlaygroundView), findsNothing);
@@ -161,7 +159,7 @@ void main() {
   testWidgets('the model card opens it, and closing the model tab '
       'closes the playground', (tester) async {
     await pumpApp(tester);
-    await tester.tap(inExplorer('resnet.onnx'));
+    await tester.tap(inExplorer('resnet'));
     await tester.pumpAndSettle();
     expect(find.byKey(const ValueKey('tab-model:a1')), findsOneWidget);
     // Open from the model card on the overview.
@@ -190,7 +188,7 @@ void main() {
     tester,
   ) async {
     await pumpApp(tester);
-    await tester.tap(inExplorer('resnet.onnx'));
+    await tester.tap(inExplorer('resnet'));
     await tester.pumpAndSettle();
     fake.services.commands.run(Cmd.playgroundOpen);
     await tester.pumpAndSettle();

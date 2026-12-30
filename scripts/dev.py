@@ -94,7 +94,8 @@ def run_app() -> None:
     import os
 
     env = {**os.environ, "ML_STUDIO_RUNTIME": str(ROOT / "runtime")}
-    # The app's own Python (the services' libraries), made by `scripts/dev.py setup runtime`; not a project's.
+    # A Python with the services' libraries (and the tools to build the executable), made by `scripts/dev.py setup runtime`;
+    # used when running from source. A release runs the services from the native executable instead. Not a project's Python.
     venv_python = ROOT / "runtime" / ".venv" / ("Scripts/python.exe" if os.name == "nt" else "bin/python")
     if venv_python.is_file():
         env.setdefault("ML_STUDIO_PYTHON", str(venv_python))

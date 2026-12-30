@@ -848,10 +848,10 @@ for cls, colour in (("blue", (0, 0, 255)), ("red", (255, 0, 0))):
   );
 }
 
-/// What a packaged app does: nothing is told where Python is. The host finds the app's own Python and the runtime in the
-/// resources the bundle plugin put into the app. Needs ML_STUDIO_BRIDGE (the app's own library) and
-/// ML_STUDIO_TEST_RESOURCES (the folder holding `python/` and `runtime/`), and neither ML_STUDIO_PYTHON nor
-/// ML_STUDIO_RUNTIME, which would win.
+/// What a packaged app does: nothing is told where anything is. The host finds the runtime's native executable and the
+/// runtime's source in the resources the build put into the app. Needs ML_STUDIO_BRIDGE (the app's own library) and
+/// ML_STUDIO_TEST_RESOURCES (the folder holding `service/` and `runtime/`), and none of ML_STUDIO_PYTHON,
+/// ML_STUDIO_SERVICE and ML_STUDIO_RUNTIME, which would win.
 void packagedAppTests() {
   final env = Platform.environment;
   final library = env['ML_STUDIO_BRIDGE'];
@@ -860,9 +860,10 @@ void packagedAppTests() {
       library != null &&
       resources != null &&
       env['ML_STUDIO_PYTHON'] == null &&
+      env['ML_STUDIO_SERVICE'] == null &&
       env['ML_STUDIO_RUNTIME'] == null;
   test(
-    "the app's own Python and runtime are found in the bundle and serve",
+    "the runtime's executable and source are found in the bundle and serve",
     () async {
       final data = Directory.systemTemp.createTempSync('mlshost');
       addTearDown(() => data.deleteSync(recursive: true));
@@ -881,8 +882,13 @@ void packagedAppTests() {
         reason: '${worker.error?.message}',
       );
       expect(worker.info!.supportedFormats, contains('onnx'));
+      // What answered is the native executable from the bundle, not a Python running source.
+      expect(
+        worker.info!.pythonExecutable,
+        endsWith(p.join('service', 'mlstudio-service')),
+      );
     },
     timeout: const Timeout(Duration(minutes: 3)),
-    skip: ready ? null : 'set ML_STUDIO_BRIDGE and ML_STUDIO_TEST_RESOURCES, and unset ML_STUDIO_PYTHON and ML_STUDIO_RUNTIME',
+    skip: ready ? null : 'set ML_STUDIO_BRIDGE and ML_STUDIO_TEST_RESOURCES, and unset ML_STUDIO_PYTHON, ML_STUDIO_SERVICE and ML_STUDIO_RUNTIME',
   );
 }

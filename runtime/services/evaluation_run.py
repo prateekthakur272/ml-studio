@@ -10,13 +10,12 @@ from collections.abc import Callable
 from pathlib import Path
 
 from adapters import evaluation
-from services import conversion, requirements
+from services import conversion, requirements, runtime_root
 from services.log import log
 from services.sandbox import confine
 
 TIMEOUT = 6 * 60 * 60
 TASK_TYPE = requirements.EVALUATE
-RUNTIME = Path(__file__).resolve().parents[1]
 
 
 class EvaluationError(Exception):
@@ -54,7 +53,7 @@ def run(config: dict, progress: Callable[[float], None], cancelled: threading.Ev
     (work / "evaluate.json").write_text(json.dumps(config), encoding="utf-8")
     readable = [
         *readable,
-        RUNTIME,
+        runtime_root(),
         Path(config["model"]).resolve().parent,
         Path(config["dataset"]).resolve(),
     ]

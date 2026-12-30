@@ -98,7 +98,7 @@ if(NOT "$ENV{ML_STUDIO_BUNDLE}" STREQUAL "0")
     COMMAND python3 "${CMAKE_CURRENT_SOURCE_DIR}/../../scripts/mlstudio_pack.py" build --out "${ML_BUNDLE}" --bridge
     VERBATIM)
   add_dependencies(${BINARY_NAME} mlstudio_package)
-  install(DIRECTORY "${ML_BUNDLE}/python" "${ML_BUNDLE}/runtime" "${ML_BUNDLE}/uv"
+  install(DIRECTORY "${ML_BUNDLE}/service" "${ML_BUNDLE}/runtime" "${ML_BUNDLE}/uv"
     DESTINATION "${INSTALL_BUNDLE_DATA_DIR}/mlstudio" COMPONENT Runtime)
   install(FILES "${ML_BUNDLE}/lib/libmlstudio_bridge.so" DESTINATION "${INSTALL_BUNDLE_LIB_DIR}" COMPONENT Runtime)
 endif()

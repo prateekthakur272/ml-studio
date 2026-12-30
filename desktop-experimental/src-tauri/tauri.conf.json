@@ -31,7 +31,7 @@
       "icons/icon.png"
     ],
     "resources": {
-      "mlstudio-bundle/python": "python",
+      "mlstudio-bundle/service": "service",
       "mlstudio-bundle/runtime": "runtime",
       "mlstudio-bundle/uv": "uv"
     }
