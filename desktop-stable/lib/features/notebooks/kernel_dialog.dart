@@ -3,6 +3,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:ml_studio_domain/ml_studio_domain.dart';
 import 'package:ml_studio_ipc/ml_studio_ipc.dart' show KernelState;
 
+import '../../components/card.dart';
 import '../../components/buttons.dart';
 import '../../components/layout.dart';
 import '../../components/text.dart';
@@ -47,13 +48,9 @@ class _KernelDialogState extends State<KernelDialog> {
     final p = context.pal;
     final policy = _n.sandboxOf(widget.project);
     final unconfined = kernel != null && kernel.running && !kernel.confined;
-    return Container(
+    return AppCard(
       padding: const EdgeInsets.all(10),
-      decoration: BoxDecoration(
-        color: p.field,
-        borderRadius: BorderRadius.circular(4),
-        border: Border.all(color: p.border),
-      ),
+      field: true,
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
@@ -104,13 +101,9 @@ class _KernelDialogState extends State<KernelDialog> {
   Widget _environment(BuildContext context) {
     final p = context.pal;
     final has = ProjectEnv.exists(widget.project.rootPath);
-    return Container(
+    return AppCard(
       padding: const EdgeInsets.all(10),
-      decoration: BoxDecoration(
-        color: p.field,
-        borderRadius: BorderRadius.circular(4),
-        border: Border.all(color: p.border),
-      ),
+      field: true,
       child: Row(
         children: [
           Icon(

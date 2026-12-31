@@ -1,5 +1,6 @@
 import 'package:material_ui/material_ui.dart';
 
+import '../../components/card.dart';
 import '../../components/buttons.dart';
 import '../../components/layout.dart';
 import '../../components/text.dart';
@@ -241,38 +242,47 @@ class _WorkflowViewState extends State<WorkflowView> {
                         maxLines: 1,
                       ),
                     ),
-                    Btn(
-                      key: const ValueKey('workflow-save'),
-                      label: _saving ? 'Saving…' : 'Save',
-                      icon: Icons.save_outlined,
-                      primary: true,
-                      onClick: structure.isEmpty && _dirty && !_saving
-                          ? _save
-                          : null,
-                    ),
-                    const SizedBox(width: 8),
-                    if (running)
-                      Btn(
-                        key: const ValueKey('workflow-cancel'),
-                        label: 'Cancel run',
-                        icon: Icons.stop_rounded,
-                        onClick: () =>
-                            _c.cancel(widget.projectId, runs.first.id),
-                      )
-                    else
-                      Btn(
-                        key: const ValueKey('workflow-run'),
-                        label: 'Run workflow',
-                        icon: Icons.play_arrow_rounded,
-                        onClick: !_dirty && problems.isEmpty ? _run : null,
+                    Flexible(
+                      child: Wrap(
+                        spacing: 8,
+                        runSpacing: 8,
+                        alignment: WrapAlignment.end,
+                        children: [
+                          Btn(
+                            key: const ValueKey('workflow-save'),
+                            label: _saving ? 'Saving…' : 'Save',
+                            icon: Icons.save_outlined,
+                            primary: true,
+                            onClick: structure.isEmpty && _dirty && !_saving
+                                ? _save
+                                : null,
+                          ),
+                          if (running)
+                            Btn(
+                              key: const ValueKey('workflow-cancel'),
+                              label: 'Cancel run',
+                              icon: Icons.stop_rounded,
+                              onClick: () =>
+                                  _c.cancel(widget.projectId, runs.first.id),
+                            )
+                          else
+                            Btn(
+                              key: const ValueKey('workflow-run'),
+                              label: 'Run workflow',
+                              icon: Icons.play_arrow_rounded,
+                              onClick: !_dirty && problems.isEmpty
+                                  ? _run
+                                  : null,
+                            ),
+                          Btn(
+                            key: const ValueKey('workflow-delete'),
+                            label: 'Delete',
+                            icon: Icons.delete_outline_rounded,
+                            outlined: true,
+                            onClick: running ? null : _delete,
+                          ),
+                        ],
                       ),
-                    const SizedBox(width: 8),
-                    Btn(
-                      key: const ValueKey('workflow-delete'),
-                      label: 'Delete',
-                      icon: Icons.delete_outline_rounded,
-                      outlined: true,
-                      onClick: running ? null : _delete,
                     ),
                   ],
                 ),
@@ -298,7 +308,9 @@ class _WorkflowViewState extends State<WorkflowView> {
                     onEdit: _edit,
                     onRemove: () => _removeStep(i),
                   ),
-                Row(
+                Wrap(
+                  spacing: 8,
+                  runSpacing: 8,
                   children: [
                     Btn(
                       key: const ValueKey('add-train-step'),
@@ -307,7 +319,6 @@ class _WorkflowViewState extends State<WorkflowView> {
                       outlined: true,
                       onClick: () => _addStep('train'),
                     ),
-                    const SizedBox(width: 8),
                     Btn(
                       key: const ValueKey('add-evaluate-step'),
                       label: 'Add an evaluation step',
@@ -402,14 +413,9 @@ class _StepCard extends StatelessWidget {
     final after = workflow.possibleNeeds(step.id);
     final model = step.config['model'];
     final modelFrom = model is Map ? '${model['from']}' : null;
-    return Container(
+    return AppCard(
       margin: const EdgeInsets.only(bottom: 12),
       padding: const EdgeInsets.all(12),
-      decoration: BoxDecoration(
-        color: p.panel,
-        borderRadius: BorderRadius.circular(4),
-        border: Border.all(color: p.border),
-      ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [

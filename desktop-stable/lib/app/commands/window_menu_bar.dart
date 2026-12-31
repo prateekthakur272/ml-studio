@@ -1,6 +1,7 @@
 import 'package:flutter/foundation.dart';
 import 'package:material_ui/material_ui.dart';
 
+import '../../components/context_menu.dart';
 import '../../components/modifiers.dart';
 import '../../components/text.dart';
 import '../../theme/theme.dart';
@@ -66,81 +67,51 @@ class _WindowMenuBarState extends State<WindowMenuBar> {
   String? _open;
 
   Future<void> _show(BuildContext button, MenuSpec menu) async {
-    final navigator = widget.navigatorKey.currentContext;
+    // The menu opens in the app's overlay, which is inside its navigator.
+    final navigator = widget.navigatorKey.currentState?.overlay?.context;
     final box = button.findRenderObject() as RenderBox?;
     if (navigator == null || box == null) return;
-    final p = context.pal;
-    final overlay = MediaQuery.sizeOf(navigator);
     final origin = box.localToGlobal(Offset.zero);
     setState(() => _open = menu.label);
-    final chosen = await showMenu<String>(
-      context: navigator,
-      color: p.panel,
-      constraints: const BoxConstraints(minWidth: 240, maxWidth: 380),
-      position: RelativeRect.fromRect(
-        Rect.fromLTWH(
-          origin.dx,
-          origin.dy + box.size.height,
-          box.size.width,
-          0,
-        ),
-        Offset.zero & overlay,
-      ),
-      items: _entries(p, menu.items),
+    await showContextMenu(
+      navigator,
+      Offset(origin.dx, origin.dy + box.size.height),
+      _entries(menu.items),
+      minWidth: 240,
     );
     if (mounted) setState(() => _open = null);
-    if (chosen == null) return;
-    if (editCommandIds.contains(chosen)) {
-      dispatchEditCommand(chosen);
+  }
+
+  void _run(String id) {
+    if (editCommandIds.contains(id)) {
+      dispatchEditCommand(id);
     } else {
-      widget.host.run(chosen);
+      widget.host.run(id);
     }
   }
 
-  List<PopupMenuEntry<String>> _entries(Pal p, List<MenuItemSpec> items) {
-    final result = <PopupMenuEntry<String>>[];
+  List<MenuAction?> _entries(List<MenuItemSpec> items) {
+    final result = <MenuAction?>[];
     for (final item in items) {
       switch (item) {
         case MenuDivider():
-          result.add(const PopupMenuDivider(height: 8));
+          result.add(menuDivider);
         case MenuCommand(:final id):
           final spec = kCommandsById[id]!;
           final enabled =
               widget.host.isEnabled(id) || editCommandIds.contains(id);
-          final shortcut = spec.shortcut?.label(isMac: false);
           result.add(
-            PopupMenuItem<String>(
-              value: id,
-              enabled: enabled,
-              height: 30,
-              child: Row(
-                children: [
-                  Icon(spec.icon, size: 14, color: p.muted),
-                  const SizedBox(width: 8),
-                  Expanded(
-                    child: T(
-                      spec.title,
-                      size: 12,
-                      maxLines: 1,
-                      color: enabled ? p.text : p.muted,
-                    ),
-                  ),
-                  if (shortcut != null && enabled)
-                    T(shortcut, size: 11, color: p.muted, maxLines: 1),
-                ],
-              ),
+            MenuAction(
+              spec.title,
+              spec.icon,
+              enabled ? () => _run(id) : null,
+              shortcut: spec.shortcut?.label(isMac: false),
             ),
           );
         case MenuSubmenu(:final label, :final items):
           // Flat sections keep the popup simple: a heading, then its items.
-          result.add(
-            PopupMenuItem<String>(
-              enabled: false,
-              height: 22,
-              child: T(label.toUpperCase(), size: 10, color: p.muted),
-            ),
-          );
-          result.addAll(_entries(p, items));
+          result.add(MenuAction(label.toUpperCase(), null, null));
+          result.addAll(_entries(items));
       }
     }
     return result;

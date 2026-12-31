@@ -21,15 +21,7 @@ class RunsNavigator extends StatelessWidget {
     this.onOpenTraining,
     this.onOpenEvaluation,
     this.onOpenWorkflow,
-    this.about,
-    this.emptyNote,
   });
-
-  /// Only the runs that mention this (a model, a dataset or a workflow name); all of them when null.
-  final String? about;
-
-  /// Said when there are none; the usual note when null.
-  final String? emptyNote;
 
   final Project project;
   final TrainingController? training;
@@ -80,12 +72,7 @@ class RunsNavigator extends StatelessWidget {
           ),
     ];
     rows.sort((a, b) => b.when.compareTo(a.when));
-    final about = this.about?.toLowerCase();
-    if (about == null || about.isEmpty) return rows;
-    return [
-      for (final r in rows)
-        if ('${r.title} ${r.detail}'.toLowerCase().contains(about)) r,
-    ];
+    return rows;
   }
 
   @override
@@ -96,7 +83,7 @@ class RunsNavigator extends StatelessWidget {
       return Padding(
         padding: const EdgeInsets.all(16),
         child: T(
-          emptyNote ?? 'Nothing has been run in this project yet. Trainings, evaluations and workflows appear here as they run.',
+          'Nothing has been run in this project yet. Trainings, evaluations and workflows appear here as they run.',
           size: 12,
           color: p.muted,
           maxLines: 5,
@@ -150,27 +137,55 @@ class _Row {
           : SystemMouseCursors.click,
       onTap: open,
       builder: (context, hovered) => Container(
-        padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
-        color: hovered && open != null ? p.hover.withValues(alpha: 0.7) : null,
+        margin: const EdgeInsets.symmetric(horizontal: 6, vertical: 1),
+        padding: const EdgeInsets.fromLTRB(8, 6, 10, 6),
+        decoration: BoxDecoration(
+          color: hovered && open != null ? p.hover : null,
+          borderRadius: BorderRadius.circular(kRadiusControl),
+        ),
         child: Row(
           children: [
-            Icon(mark, size: 15, color: color),
-            const SizedBox(width: 8),
+            // The status is the tile: its colour and mark say how the run went.
+            Container(
+              width: 28,
+              height: 28,
+              decoration: BoxDecoration(
+                color: color.withValues(alpha: 0.16),
+                borderRadius: BorderRadius.circular(kRadiusControl),
+              ),
+              child: Icon(mark, size: 16, color: color),
+            ),
+            const SizedBox(width: 10),
             Expanded(
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  T(title, size: 12.5, weight: FontWeight.w600, maxLines: 1),
-                  T(
-                    '$detail  ·  ${_ago(when)}',
-                    size: 11,
-                    color: p.muted,
-                    maxLines: 2,
+                  Row(
+                    children: [
+                      Expanded(
+                        child: T(
+                          title,
+                          size: 12.5,
+                          weight: FontWeight.w500,
+                          maxLines: 1,
+                        ),
+                      ),
+                      const SizedBox(width: 6),
+                      T(_ago(when), size: 11, color: p.muted, maxLines: 1),
+                    ],
+                  ),
+                  Row(
+                    children: [
+                      Icon(icon, size: 12, color: p.muted),
+                      const SizedBox(width: 4),
+                      Expanded(
+                        child: T(detail, size: 11, color: p.muted, maxLines: 2),
+                      ),
+                    ],
                   ),
                 ],
               ),
             ),
-            Icon(icon, size: 12, color: p.muted),
           ],
         ),
       ),

@@ -99,7 +99,7 @@ void main() {
       bundledResources(
         '/A.app/Contents/MacOS/A',
         macOS: true,
-        exists: (path) => path == '/A.app/Contents/Resources/python',
+        exists: (path) => path == '/A.app/Contents/Resources/service',
       ),
       '/A.app/Contents/Resources',
     );
@@ -107,7 +107,7 @@ void main() {
       bundledResources(
         '/opt/app/a',
         macOS: false,
-        exists: (path) => path == '/opt/app/data/mlstudio/python',
+        exists: (path) => path == '/opt/app/data/mlstudio/service',
       ),
       '/opt/app/data/mlstudio',
     );

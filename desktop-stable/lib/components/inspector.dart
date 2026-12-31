@@ -3,8 +3,10 @@ import 'dart:convert';
 import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 
+import 'fields.dart';
 import '../theme/theme.dart';
 import 'buttons.dart';
+import 'card.dart';
 import 'layout.dart';
 import 'modifiers.dart';
 import 'text.dart';
@@ -139,123 +141,83 @@ class _InspectorPanelState extends State<InspectorPanel> {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          DrawBottomBorder(
-            color: p.border,
-            child: Container(
-              height: 36,
-              padding: const EdgeInsets.symmetric(horizontal: 10),
-              child: Row(
-                children: [
-                  Icon(Icons.tune_rounded, size: 14, color: p.accent),
-                  const SizedBox(width: 7),
-                  Expanded(
-                    child: SingleChildScrollView(
-                      scrollDirection: Axis.horizontal,
-                      child: Row(
-                        mainAxisSize: MainAxisSize.min,
-                        children: [
-                          const T(
-                            'Inspector',
-                            size: 12.5,
-                            weight: FontWeight.w600,
+          Container(
+            height: 44,
+            padding: const EdgeInsets.symmetric(horizontal: 12),
+            child: Row(
+              children: [
+                Container(
+                  width: 28,
+                  height: 28,
+                  decoration: BoxDecoration(
+                    color: p.tonal,
+                    borderRadius: BorderRadius.circular(kRadiusControl),
+                  ),
+                  child: Icon(Icons.tune_rounded, size: 16, color: p.onTonal),
+                ),
+                const SizedBox(width: 10),
+                Expanded(
+                  child: SingleChildScrollView(
+                    scrollDirection: Axis.horizontal,
+                    child: Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        const T('Inspector', size: 13, weight: FontWeight.w600),
+                        if (widget.targetBadge case final badge?) ...[
+                          const SizedBox(width: 7),
+                          StatusPill(
+                            label: badge,
+                            color: widget.targetColor ?? p.accent,
                           ),
-                          if (widget.targetBadge case final badge?) ...[
-                            const SizedBox(width: 7),
-                            StatusPill(
-                              label: badge,
-                              color: widget.targetColor ?? p.accent,
-                            ),
-                          ],
                         ],
-                      ),
+                      ],
                     ),
                   ),
-                  const SizedBox(width: 4),
-                  _ViewModeToggle(
-                    view: _view,
-                    onChange: (next) => setState(() => _view = next),
+                ),
+                const SizedBox(width: 4),
+                _ViewModeToggle(
+                  view: _view,
+                  onChange: (next) => setState(() => _view = next),
+                ),
+                if (_view == _InspectorView.grid &&
+                    visibleSections.length > 1 &&
+                    _query.isEmpty) ...[
+                  const SizedBox(width: 2),
+                  IconBtn(
+                    tooltip: allCollapsed ? 'Expand all' : 'Collapse all',
+                    icon: allCollapsed
+                        ? Icons.unfold_more_rounded
+                        : Icons.unfold_less_rounded,
+                    size: 24,
+                    iconSize: 14,
+                    onClick: () => setState(() {
+                      if (allCollapsed) {
+                        _collapsed.clear();
+                      } else {
+                        _collapsed.addAll(visibleSections.map((s) => s.id));
+                      }
+                    }),
                   ),
-                  if (_view == _InspectorView.grid &&
-                      visibleSections.length > 1 &&
-                      _query.isEmpty) ...[
-                    const SizedBox(width: 2),
-                    IconBtn(
-                      tooltip: allCollapsed ? 'Expand all' : 'Collapse all',
-                      icon: allCollapsed
-                          ? Icons.unfold_more_rounded
-                          : Icons.unfold_less_rounded,
-                      size: 24,
-                      iconSize: 14,
-                      onClick: () => setState(() {
-                        if (allCollapsed) {
-                          _collapsed.clear();
-                        } else {
-                          _collapsed.addAll(visibleSections.map((s) => s.id));
-                        }
-                      }),
-                    ),
-                  ],
-                  if (widget.onClose != null) ...[
-                    const SizedBox(width: 2),
-                    IconBtn(
-                      tooltip: 'Close inspector pane',
-                      icon: Icons.close_rounded,
-                      size: 24,
-                      iconSize: 14,
-                      onClick: widget.onClose,
-                    ),
-                  ],
                 ],
-              ),
+                if (widget.onClose != null) ...[
+                  const SizedBox(width: 2),
+                  IconBtn(
+                    tooltip: 'Close inspector pane',
+                    icon: Icons.close_rounded,
+                    size: 24,
+                    iconSize: 14,
+                    onClick: widget.onClose,
+                  ),
+                ],
+              ],
             ),
           ),
           Padding(
             padding: const EdgeInsets.fromLTRB(8, 8, 8, 6),
-            child: Container(
-              height: 26,
-              decoration: BoxDecoration(
-                color: p.field,
-                borderRadius: BorderRadius.circular(3),
-                border: Border.all(
-                  color: _query.isNotEmpty
-                      ? p.accent.withValues(alpha: 0.5)
-                      : p.border,
-                  width: 1,
-                ),
-              ),
-              child: Row(
-                children: [
-                  const SizedBox(width: 7),
-                  Icon(Icons.search_rounded, size: 12.5, color: p.muted),
-                  const SizedBox(width: 5),
-                  Expanded(
-                    child: TextField(
-                      controller: _search,
-                      style: TextStyle(fontSize: 11.5, color: p.text),
-                      onChanged: (v) =>
-                          setState(() => _query = v.trim().toLowerCase()),
-                      decoration: InputDecoration(
-                        isDense: true,
-                        hintText: 'Filter properties…',
-                        hintStyle: TextStyle(fontSize: 11.5, color: p.muted),
-                        border: InputBorder.none,
-                        contentPadding: EdgeInsets.zero,
-                      ),
-                    ),
-                  ),
-                  if (_query.isNotEmpty)
-                    IconBtn(
-                      tooltip: 'Clear filter',
-                      icon: Icons.close_rounded,
-                      size: 20,
-                      iconSize: 11,
-                      onClick: () {
-                        _search.clear();
-                        setState(() => _query = '');
-                      },
-                    ),
-                ],
-              ),
+            child: SearchField(
+              controller: _search,
+              hint: 'Filter properties…',
+              onChanged: (v) => setState(() => _query = v.trim().toLowerCase()),
             ),
           ),
           Expanded(
@@ -318,47 +280,38 @@ class _InspectorPanelState extends State<InspectorPanel> {
     return Padding(
       padding: const EdgeInsets.fromLTRB(8, 0, 8, 8),
       child: Container(
+        clipBehavior: Clip.antiAlias,
         decoration: BoxDecoration(
-          color: p.bg,
-          borderRadius: BorderRadius.circular(4),
-          border: Border.all(color: p.border, width: 1),
+          color: p.field,
+          borderRadius: BorderRadius.circular(kRadiusSurface),
         ),
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
-            DrawBottomBorder(
-              color: p.border,
-              child: Container(
-                height: 28,
-                color: p.sidebar,
-                padding: const EdgeInsets.symmetric(horizontal: 10),
-                child: Row(
-                  children: [
-                    Icon(
-                      Icons.data_object_rounded,
-                      size: 12.5,
-                      color: p.accent,
-                    ),
-                    const SizedBox(width: 6),
-                    T(
-                      'JSON',
-                      size: 10.5,
-                      weight: FontWeight.w700,
-                      color: p.muted,
-                    ),
-                    const Spacer(),
-                    IconBtn(
-                      tooltip: _copiedJson ? 'Copied JSON' : 'Copy JSON',
-                      icon: _copiedJson
-                          ? Icons.check_rounded
-                          : Icons.copy_all_rounded,
-                      size: 20,
-                      iconSize: 12,
-                      color: _copiedJson ? p.ok : p.muted,
-                      onClick: () => _copyJson(rawJson),
-                    ),
-                  ],
-                ),
+            Container(
+              height: 34,
+              padding: const EdgeInsets.only(left: 12, right: 4),
+              child: Row(
+                children: [
+                  T(
+                    'JSON',
+                    size: 11,
+                    weight: FontWeight.w600,
+                    color: p.muted,
+                    letterSpacing: 0.5,
+                  ),
+                  const Spacer(),
+                  IconBtn(
+                    tooltip: _copiedJson ? 'Copied JSON' : 'Copy JSON',
+                    icon: _copiedJson
+                        ? Icons.check_rounded
+                        : Icons.copy_all_rounded,
+                    size: 26,
+                    iconSize: 14,
+                    color: _copiedJson ? p.ok : p.muted,
+                    onClick: () => _copyJson(rawJson),
+                  ),
+                ],
               ),
             ),
             Expanded(
@@ -446,33 +399,27 @@ class InspectorTargetCard extends StatelessWidget {
   Widget build(BuildContext context) {
     final p = context.pal;
     final tint = accent ?? p.accent;
-    return Container(
-      padding: const EdgeInsets.all(9),
-      decoration: BoxDecoration(
-        color: p.field,
-        borderRadius: BorderRadius.circular(4),
-        border: Border.all(color: p.border, width: 1),
-      ),
+    return AppCard(
+      padding: const EdgeInsets.all(10),
       child: Row(
         children: [
           Container(
-            width: 26,
-            height: 26,
+            width: 32,
+            height: 32,
             decoration: BoxDecoration(
-              color: tint.withValues(alpha: 0.14),
-              borderRadius: BorderRadius.circular(3),
-              border: Border.all(color: tint.withValues(alpha: 0.35)),
+              color: tint.withValues(alpha: 0.16),
+              borderRadius: BorderRadius.circular(kRadiusControl),
             ),
-            child: Icon(icon, size: 14, color: tint),
+            child: Icon(icon, size: 17, color: tint),
           ),
-          const SizedBox(width: 9),
+          const SizedBox(width: 10),
           Expanded(
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
                 T(
                   title,
-                  size: 12,
+                  size: 12.5,
                   weight: FontWeight.w600,
                   color: p.text,
                   maxLines: 1,
@@ -513,14 +460,12 @@ class _InspectorAccordion extends StatelessWidget {
           cursor: SystemMouseCursors.click,
           onTap: onToggle,
           builder: (context, hovered) => Container(
-            height: 22,
-            padding: const EdgeInsets.symmetric(horizontal: 8),
+            height: 30,
+            margin: const EdgeInsets.fromLTRB(8, 8, 8, 2),
+            padding: const EdgeInsets.symmetric(horizontal: 4),
             decoration: BoxDecoration(
-              color: hovered ? p.hover : p.sidebar,
-              border: Border(
-                top: BorderSide(color: p.border, width: 1),
-                bottom: BorderSide(color: p.border, width: 1),
-              ),
+              color: hovered ? p.hover : null,
+              borderRadius: BorderRadius.circular(kRadiusControl),
             ),
             child: Row(
               children: [
@@ -528,16 +473,16 @@ class _InspectorAccordion extends StatelessWidget {
                   expanded
                       ? Icons.keyboard_arrow_down_rounded
                       : Icons.keyboard_arrow_right_rounded,
-                  size: 14,
+                  size: 16,
                   color: p.muted,
                 ),
-                const SizedBox(width: 4),
+                const SizedBox(width: 2),
                 Expanded(
                   child: T(
                     section.title,
-                    size: 10.5,
-                    weight: FontWeight.w700,
-                    letterSpacing: 0.65,
+                    size: 11,
+                    weight: FontWeight.w600,
+                    letterSpacing: 0.5,
                     color: p.muted,
                     maxLines: 1,
                   ),
@@ -549,11 +494,10 @@ class _InspectorAccordion extends StatelessWidget {
         ),
         if (expanded) ...[
           for (var i = 0; i < section.entries.length; i++) ...[
-            if (i > 0) Divider(height: 1, thickness: 1, color: p.border),
             _InspectorGridRow(
               entry: section.entries[i],
               keyWidth: keyWidth,
-              striped: i.isOdd,
+              first: i == 0,
             ),
           ],
           if (section.trailingContent case final trailing?)
@@ -571,12 +515,14 @@ class _InspectorGridRow extends StatefulWidget {
   const _InspectorGridRow({
     required this.entry,
     required this.keyWidth,
-    required this.striped,
+    required this.first,
   });
 
   final InspectorEntry entry;
   final double keyWidth;
-  final bool striped;
+
+  /// The first row of a table has no line above it.
+  final bool first;
 
   @override
   State<_InspectorGridRow> createState() => _InspectorGridRowState();
@@ -599,12 +545,17 @@ class _InspectorGridRowState extends State<_InspectorGridRow> {
     final e = widget.entry;
     return HoverBuilder(
       builder: (context, hovered) {
-        final rowBg = hovered
-            ? p.hover.withValues(alpha: 0.45)
-            : (widget.striped ? p.panel : p.field);
+        // A row of the catalogue's table: a hairline above it, a wash under the pointer, no cell borders.
         return Container(
-          color: rowBg,
-          constraints: const BoxConstraints(minHeight: 23),
+          margin: const EdgeInsets.symmetric(horizontal: 8),
+          decoration: BoxDecoration(
+            color: hovered ? p.hover : null,
+            borderRadius: BorderRadius.circular(kRadiusControl),
+            border: widget.first
+                ? null
+                : Border(top: BorderSide(color: p.border)),
+          ),
+          constraints: const BoxConstraints(minHeight: 32),
           child: IntrinsicHeight(
             child: Row(
               crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -616,19 +567,13 @@ class _InspectorGridRowState extends State<_InspectorGridRow> {
                   child: Container(
                     width: widget.keyWidth,
                     padding: const EdgeInsets.symmetric(
-                      horizontal: 7,
-                      vertical: 3,
-                    ),
-                    decoration: BoxDecoration(
-                      color: p.sidebar.withValues(alpha: 0.45),
-                      border: Border(
-                        right: BorderSide(color: p.border, width: 1),
-                      ),
+                      horizontal: 8,
+                      vertical: 4,
                     ),
                     alignment: Alignment.centerLeft,
                     child: T(
                       e.label,
-                      size: 10.5,
+                      size: 11.5,
                       weight: FontWeight.w500,
                       color: p.muted,
                       maxLines: 1,
@@ -637,7 +582,7 @@ class _InspectorGridRowState extends State<_InspectorGridRow> {
                 ),
                 Expanded(
                   child: Padding(
-                    padding: const EdgeInsets.fromLTRB(7, 3, 5, 3),
+                    padding: const EdgeInsets.fromLTRB(8, 4, 5, 4),
                     child: Row(
                       crossAxisAlignment: CrossAxisAlignment.center,
                       children: [
@@ -648,7 +593,7 @@ class _InspectorGridRowState extends State<_InspectorGridRow> {
                                 child: e.mono
                                     ? MonoText(
                                         e.value,
-                                        size: 10.5,
+                                        size: 11.5,
                                         color: e.valueColor ?? p.text,
                                         selectable: true,
                                         // A selectable text reserves every line it
@@ -658,7 +603,7 @@ class _InspectorGridRowState extends State<_InspectorGridRow> {
                                       )
                                     : T(
                                         e.value,
-                                        size: 11,
+                                        size: 12,
                                         color: e.valueColor ?? p.text,
                                         maxLines: 2,
                                       ),

@@ -180,11 +180,9 @@ void main() {
       expect(find.byTooltip('Close tab'), findsNWidgets(tabs + 1));
 
       // Closing a tab closes its viewer.
-      await tester.tap(find.byTooltip('Close tab').last);
-      await tester.pumpAndSettle();
+      await closeTabOf(tester, lastTab());
       expect(find.byType(MediaViewer), findsOneWidget);
-      await tester.tap(find.byTooltip('Close tab').last);
-      await tester.pumpAndSettle();
+      await closeTabOf(tester, lastTab());
       expect(find.byType(MediaViewer), findsNothing);
     },
   );
@@ -222,12 +220,46 @@ void main() {
       expect(view.split, 'train');
 
       // Closing the tab and opening the dataset again.
-      await tester.tap(find.byTooltip('Close tab').last);
-      await tester.pumpAndSettle();
+      await closeTabOf(tester, lastTab());
       expect(datasets.view(view.dataset.id), isNull);
       await openFromPane();
       expect(find.byKey(const ValueKey('grid-large')), findsOneWidget);
       expect(datasets.view(view.dataset.id)!.split, 'train');
     },
   );
+
+  testWidgets('the strip scrolls to the chosen tab when it is out of sight', (
+    tester,
+  ) async {
+    await boot(tester);
+    tester.view.physicalSize = const Size(900, 900);
+    await tester.pumpAndSettle();
+    Future<void> openFromPane() async {
+      await tester.tap(
+        find
+            .descendant(of: find.byType(Scaffold), matching: find.text('pets'))
+            .first,
+      );
+      await tester.pumpAndSettle();
+    }
+
+    await openFromPane();
+    for (final i in [0, 1, 2]) {
+      await tester.tap(find.byKey(ValueKey('sample-$i')));
+      for (var k = 0; k < 4; k++) {
+        await tester.runAsync(
+          () => Future<void>.delayed(const Duration(milliseconds: 40)),
+        );
+        await tester.pump();
+      }
+      await openFromPane();
+    }
+    // The last picture opened is the chosen tab, and it can be seen.
+    await tester.tap(find.byKey(const ValueKey('sample-2')));
+    await tester.pumpAndSettle();
+    final strip = tester.getRect(find.byKey(const ValueKey('tab-list')));
+    final chosen = tester.getRect(lastTab());
+    expect(chosen.right, lessThanOrEqualTo(strip.left + 1));
+    expect(chosen.left, greaterThanOrEqualTo(0));
+  });
 }

@@ -38,12 +38,35 @@ const _editItems = <MenuItemSpec>[
   MenuCommand(Cmd.selectAll),
 ];
 
+const _fileNewItems = <MenuItemSpec>[
+  MenuCommand(Cmd.projectNew),
+  MenuCommand(Cmd.projectOpenFolder),
+  _div,
+  MenuCommand(Cmd.modelImport),
+  MenuCommand(Cmd.datasetAdd),
+  MenuCommand(Cmd.notebookNew),
+  MenuCommand(Cmd.workflowNew),
+  MenuCommand(Cmd.presetNew),
+  _div,
+  MenuCommand(Cmd.notebookRename),
+  MenuCommand(Cmd.projectSettings),
+  MenuCommand(Cmd.projectReveal),
+  MenuCommand(Cmd.projectCopyPath),
+  _div,
+  MenuCommand(Cmd.tabClose),
+  MenuCommand(Cmd.tabCloseOthers),
+  MenuCommand(Cmd.projectClose),
+];
+
 const _viewItems = <MenuItemSpec>[
   MenuCommand(Cmd.palette),
   _div,
+  MenuCommand(Cmd.showProject),
+  MenuCommand(Cmd.toggleWarnings),
+  MenuCommand(Cmd.showRuns),
+  _div,
   MenuCommand(Cmd.toggleExplorer),
   MenuCommand(Cmd.toggleInspector),
-  MenuCommand(Cmd.toggleWarnings),
   MenuCommand(Cmd.togglePanel),
   _div,
   MenuSubmenu('Theme', [
@@ -54,21 +77,30 @@ const _viewItems = <MenuItemSpec>[
   MenuCommand(Cmd.themeToggle),
 ];
 
+const _goItems = <MenuItemSpec>[
+  MenuCommand(Cmd.projectOverview),
+  _div,
+  MenuCommand(Cmd.goBack),
+  MenuCommand(Cmd.goForward),
+  _div,
+  MenuCommand(Cmd.tabPrevious),
+  MenuCommand(Cmd.tabNext),
+];
+
 const _runtimeItems = <MenuItemSpec>[
   MenuCommand(Cmd.playgroundOpen),
   MenuCommand(Cmd.benchmarkOpen),
   MenuCommand(Cmd.compareOpen),
-  MenuCommand(Cmd.packagesOpen),
+  _div,
   MenuCommand(Cmd.trainingNew),
   MenuCommand(Cmd.evaluationNew),
+  _div,
+  MenuCommand(Cmd.packagesOpen),
   _div,
   MenuCommand(Cmd.workerStart),
   MenuCommand(Cmd.workerRestart),
   MenuCommand(Cmd.workerStop),
-  _div,
   MenuCommand(Cmd.workerSelfTest),
-  _div,
-  MenuCommand(Cmd.showLogFile),
 ];
 
 /// Menus shared by the macOS menu bar and the in-window bar. The macOS
@@ -76,26 +108,16 @@ const _runtimeItems = <MenuItemSpec>[
 /// built separately; Windows and Linux fold About, Settings and Exit into
 /// File and Help.
 const List<MenuSpec> kMacMenus = [
-  MenuSpec('File', [
-    MenuCommand(Cmd.projectNew),
-    MenuCommand(Cmd.projectOpenFolder),
-    MenuCommand(Cmd.modelImport),
-    MenuCommand(Cmd.datasetAdd),
-    MenuCommand(Cmd.notebookNew),
-    MenuCommand(Cmd.notebookRename),
-    _div,
-    MenuCommand(Cmd.tabClose),
-    MenuCommand(Cmd.projectClose),
-    _div,
-    MenuCommand(Cmd.showDataFolder),
-  ]),
+  MenuSpec('File', [..._fileNewItems, _div, MenuCommand(Cmd.showDataFolder)]),
   MenuSpec('Edit', _editItems),
   MenuSpec('View', _viewItems),
+  MenuSpec('Go', _goItems),
   MenuSpec('Runtime', _runtimeItems),
 ];
 
 const List<MenuItemSpec> kMacHelpItems = [
   MenuCommand(Cmd.palette),
+  MenuCommand(Cmd.shortcuts),
   _div,
   MenuCommand(Cmd.releaseNotes),
   MenuCommand(Cmd.showDataFolder),
@@ -103,19 +125,13 @@ const List<MenuItemSpec> kMacHelpItems = [
   _div,
   MenuCommand(Cmd.developer),
   MenuCommand(Cmd.reportIssue),
+  _div,
+  MenuCommand(Cmd.about),
 ];
 
 const List<MenuSpec> kWindowMenus = [
   MenuSpec('File', [
-    MenuCommand(Cmd.projectNew),
-    MenuCommand(Cmd.projectOpenFolder),
-    MenuCommand(Cmd.modelImport),
-    MenuCommand(Cmd.datasetAdd),
-    MenuCommand(Cmd.notebookNew),
-    MenuCommand(Cmd.notebookRename),
-    _div,
-    MenuCommand(Cmd.tabClose),
-    MenuCommand(Cmd.projectClose),
+    ..._fileNewItems,
     _div,
     MenuCommand(Cmd.settings),
     MenuCommand(Cmd.showDataFolder),
@@ -124,9 +140,12 @@ const List<MenuSpec> kWindowMenus = [
   ]),
   MenuSpec('Edit', _editItems),
   MenuSpec('View', _viewItems),
+  MenuSpec('Go', _goItems),
   MenuSpec('Runtime', _runtimeItems),
   MenuSpec('Help', [
     MenuCommand(Cmd.palette),
+    MenuCommand(Cmd.shortcuts),
+    _div,
     MenuCommand(Cmd.checkUpdates),
     MenuCommand(Cmd.releaseNotes),
     _div,

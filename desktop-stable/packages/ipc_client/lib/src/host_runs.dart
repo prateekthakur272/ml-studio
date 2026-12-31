@@ -20,10 +20,15 @@ Stream<TaskUpdate> followRun(HostClient host, String runId) async* {
     yield const TaskUpdate(status: TaskStatus.running, progress: 0);
     var rows = 0;
     var lastLine = '';
+    var toldFolder = false;
     while (true) {
       final run = (await host.call('run_get', {'runId': runId}) as Map)
           .cast<String, Object?>();
       final metrics = (run['metrics'] as List?) ?? const [];
+      if (!toldFolder) {
+        toldFolder = true;
+        yield TaskUpdate(runDir: run['runDir'] as String?);
+      }
       for (; rows < metrics.length; rows++) {
         yield TaskUpdate(
           metrics: (metrics[rows] as Map).cast<String, Object?>(),

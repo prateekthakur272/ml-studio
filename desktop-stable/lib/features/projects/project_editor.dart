@@ -4,9 +4,9 @@ import 'package:file_selector/file_selector.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:ml_studio_domain/ml_studio_domain.dart';
 
+import '../../components/card.dart';
 import '../../components/buttons.dart';
 import '../../components/layout.dart';
-import '../../components/modifiers.dart';
 import '../../components/text.dart';
 import '../../core/persistence/project_folder.dart';
 import '../../theme/theme.dart';
@@ -14,7 +14,8 @@ import '../datasets/datasets_controller.dart';
 import '../models/model_list.dart' show formatBytes;
 import '../models/models_controller.dart';
 import '../packages/packages_controller.dart';
-import '../playground/playground_widgets.dart' show NoteBox, NoteKind;
+import '../playground/playground_widgets.dart'
+    show CheckRow, NoteBox, NoteKind, SegmentItem, Segmented;
 
 /// A call to the host (`HostClient.call`), so tests can answer it.
 typedef ProjectHostCall = Future<Object?> Function(
@@ -229,53 +230,28 @@ class _ProjectEditorState extends State<ProjectEditor> {
   // -- the tab bar ------------------------------------------------------------
 
   Widget _tabs(Pal p) => Container(
-    padding: const EdgeInsets.symmetric(horizontal: 18),
-    decoration: BoxDecoration(
-      color: p.panel,
-      border: Border(bottom: BorderSide(color: p.border)),
-    ),
-    child: Row(
-      children: [
-        for (final s in ProjectSection.values)
-          HoverBuilder(
-            key: ValueKey('project-section-${s.name}'),
-            cursor: SystemMouseCursors.click,
-            onTap: () {
-              setState(() => _section = s);
-              widget.onSectionChanged?.call(s);
-            },
-            builder: (context, hovered) => Container(
-              height: 38,
-              padding: const EdgeInsets.symmetric(horizontal: 14),
-              decoration: BoxDecoration(
-                border: Border(
-                  bottom: BorderSide(
-                    color: _section == s ? p.accent : Colors.transparent,
-                    width: 2,
-                  ),
-                ),
-              ),
-              child: Row(
-                children: [
-                  Icon(
-                    s.icon,
-                    size: 14,
-                    color: _section == s ? p.accent : p.muted,
-                  ),
-                  const SizedBox(width: 6),
-                  T(
-                    s.label,
-                    size: 12.5,
-                    weight: _section == s ? FontWeight.w600 : FontWeight.w500,
-                    color: _section == s
-                        ? p.text
-                        : (hovered ? p.text : p.muted),
-                  ),
-                ],
-              ),
+    padding: const EdgeInsets.fromLTRB(18, 4, 18, 10),
+    color: p.panel,
+    alignment: Alignment.centerLeft,
+    child: SingleChildScrollView(
+      scrollDirection: Axis.horizontal,
+      child: Segmented<ProjectSection>(
+        tint: true,
+        value: _section,
+        onChanged: (s) {
+          setState(() => _section = s);
+          widget.onSectionChanged?.call(s);
+        },
+        items: [
+          for (final s in ProjectSection.values)
+            SegmentItem(
+              s,
+              s.label,
+              icon: s.icon,
+              key: ValueKey('project-section-${s.name}'),
             ),
-          ),
-      ],
+        ],
+      ),
     ),
   );
 
@@ -348,14 +324,9 @@ class _ProjectEditorState extends State<ProjectEditor> {
 
   // -- the sections -----------------------------------------------------------
 
-  Widget _card(Pal p, {required List<Widget> children}) => Container(
+  Widget _card(Pal p, {required List<Widget> children}) => AppCard(
     margin: const EdgeInsets.only(bottom: 16),
     padding: const EdgeInsets.all(16),
-    decoration: BoxDecoration(
-      color: p.panel,
-      borderRadius: BorderRadius.circular(4),
-      border: Border.all(color: p.border),
-    ),
     child: Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: children,
@@ -378,20 +349,23 @@ class _ProjectEditorState extends State<ProjectEditor> {
     String? current,
     void Function(String?) pick, {
     String key = 'choice',
-  }) => Row(
-    children: [
-      for (final (i, (value, label)) in items.indexed) ...[
-        Expanded(
-          child: _ChoiceButton(
-            key: ValueKey('$key-${value ?? 'default'}'),
-            label: label,
-            selected: current == value,
-            onTap: () => pick(value),
-          ),
-        ),
-        if (i != items.length - 1) const SizedBox(width: 6),
-      ],
-    ],
+  }) => Align(
+    alignment: Alignment.centerLeft,
+    child: SingleChildScrollView(
+      scrollDirection: Axis.horizontal,
+      child: Segmented<String?>(
+        value: current,
+        onChanged: pick,
+        items: [
+          for (final (value, label) in items)
+            SegmentItem<String?>(
+              value,
+              label,
+              key: ValueKey('$key-${value ?? 'default'}'),
+            ),
+        ],
+      ),
+    ),
   );
 
   List<Widget> _general(Pal p) {
@@ -432,22 +406,25 @@ class _ProjectEditorState extends State<ProjectEditor> {
         p,
         children: [
           _heading(p, 'Behaviour'),
-          _ToggleRow(
+          CheckRow(
             label: 'Copy external tensor data on import',
             value: _copyExternalData,
             onChanged: (v) => _change(() => _copyExternalData = v),
+            bottom: 0,
           ),
           const SizedBox(height: 8),
-          _ToggleRow(
+          CheckRow(
             label: 'Show IR warnings banner',
             value: _showWarnings,
             onChanged: (v) => _change(() => _showWarnings = v),
+            bottom: 0,
           ),
           const SizedBox(height: 8),
-          _ToggleRow(
+          CheckRow(
             label: 'Auto-fit graph on open',
             value: _autoFitOnOpen,
             onChanged: (v) => _change(() => _autoFitOnOpen = v),
+            bottom: 0,
           ),
         ],
       ),
@@ -617,14 +594,10 @@ class _ProjectEditorState extends State<ProjectEditor> {
     _MountRow m, {
     required VoidCallback onRemove,
     String? removeKey,
-  }) => Container(
+  }) => AppCard(
     margin: const EdgeInsets.only(bottom: 6),
     padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 7),
-    decoration: BoxDecoration(
-      color: p.field,
-      borderRadius: BorderRadius.circular(4),
-      border: Border.all(color: p.border),
-    ),
+    field: true,
     child: Row(
       children: [
         Icon(
@@ -688,6 +661,7 @@ class _ProjectEditorState extends State<ProjectEditor> {
               ),
             ],
           ),
+          const SizedBox(height: 10),
           if (datasets.isEmpty)
             T('No datasets yet.', size: 12, color: p.muted)
           else
@@ -733,6 +707,7 @@ class _ProjectEditorState extends State<ProjectEditor> {
                 ),
               ],
             ),
+            const SizedBox(height: 10),
             if (_folderMounts.isEmpty)
               T('No folders yet.', size: 12, color: p.muted)
             else
@@ -751,15 +726,7 @@ class _ProjectEditorState extends State<ProjectEditor> {
 
   List<Widget> _sandbox(Pal p) => [
     if (widget.sandbox != null)
-      Container(
-        margin: const EdgeInsets.only(bottom: 16),
-        decoration: BoxDecoration(
-          color: p.panel,
-          borderRadius: BorderRadius.circular(4),
-          border: Border.all(color: p.border),
-        ),
-        child: widget.sandbox,
-      )
+      AppCard(margin: const EdgeInsets.only(bottom: 16), child: widget.sandbox!)
     else
       T(
         'Sandbox settings are part of notebooks, which this build does not have.',
@@ -786,18 +753,15 @@ class _ProjectEditorState extends State<ProjectEditor> {
               ),
           ],
         ),
+        const SizedBox(height: 10),
         if (entries.isEmpty)
           T(empty, size: 12, color: p.muted)
         else
           for (final (artifact, _) in entries)
-            Container(
+            AppCard(
               margin: const EdgeInsets.only(bottom: 6),
               padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 7),
-              decoration: BoxDecoration(
-                color: p.field,
-                borderRadius: BorderRadius.circular(4),
-                border: Border.all(color: p.border),
-              ),
+              field: true,
               child: Row(
                 children: [
                   Icon(
@@ -889,102 +853,5 @@ class _ProjectEditorState extends State<ProjectEditor> {
       ),
     );
     if (confirmed ?? false) widget.onDelete();
-  }
-}
-
-class _ChoiceButton extends StatelessWidget {
-  const _ChoiceButton({
-    super.key,
-    required this.label,
-    required this.selected,
-    required this.onTap,
-  });
-
-  final String label;
-  final bool selected;
-  final VoidCallback onTap;
-
-  @override
-  Widget build(BuildContext context) {
-    final p = context.pal;
-    return HoverBuilder(
-      cursor: SystemMouseCursors.click,
-      onTap: onTap,
-      builder: (context, hovered) => Container(
-        height: 32,
-        alignment: Alignment.center,
-        decoration: BoxDecoration(
-          color: selected
-              ? p.accent.withValues(alpha: 0.14)
-              : (hovered ? p.hover : p.field),
-          borderRadius: BorderRadius.circular(4),
-          border: Border.all(
-            color: selected ? p.accent : p.border,
-            width: selected ? 1.2 : 1,
-          ),
-        ),
-        child: T(
-          label,
-          size: 12,
-          weight: selected ? FontWeight.w600 : FontWeight.w500,
-          color: selected ? p.accent : p.text,
-        ),
-      ),
-    );
-  }
-}
-
-class _ToggleRow extends StatelessWidget {
-  const _ToggleRow({
-    required this.label,
-    required this.value,
-    required this.onChanged,
-  });
-
-  final String label;
-  final bool value;
-  final ValueChanged<bool> onChanged;
-
-  @override
-  Widget build(BuildContext context) {
-    final p = context.pal;
-    return HoverBuilder(
-      cursor: SystemMouseCursors.click,
-      onTap: () => onChanged(!value),
-      builder: (context, hovered) => Container(
-        padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
-        decoration: BoxDecoration(
-          color: hovered ? p.hover : p.field,
-          borderRadius: BorderRadius.circular(4),
-          border: Border.all(color: p.border, width: 1),
-        ),
-        child: Row(
-          children: [
-            Expanded(child: T(label, size: 12.5)),
-            Container(
-              width: 18,
-              height: 18,
-              decoration: BoxDecoration(
-                color: value ? p.accent : p.panel,
-                borderRadius: BorderRadius.circular(4),
-                border: Border.all(
-                  color: value ? p.accent : p.border,
-                  width: 1.2,
-                ),
-              ),
-              child: value
-                  ? Icon(
-                      Icons.check_rounded,
-                      size: 13,
-                      color: p.accent.computeLuminance() > 0.42
-                          ? const Color(0xFF0B1220)
-                          : Colors.white,
-                    )
-                  : null,
-            ),
-          ],
-        ),
-      ),
-    );
   }
 }

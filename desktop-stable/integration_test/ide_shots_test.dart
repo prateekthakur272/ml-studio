@@ -3,6 +3,7 @@
 //   ML_STUDIO_BUNDLE=0 flutter test integration_test/ide_shots_test.dart -d macos \
 //     --dart-define=SCREENSHOT_DIR=/some/folder
 import 'dart:async';
+import 'dart:convert';
 import 'dart:io';
 import 'dart:ui' as ui;
 
@@ -38,6 +39,7 @@ import 'package:ml_studio_desktop/theme/theme.dart';
 import 'package:ml_studio_domain/ml_studio_domain.dart';
 import 'package:ml_studio_ipc/ml_studio_ipc.dart';
 
+import '../test/fake_playground_backend.dart' show sampleSignature;
 import '../test/model_fixture.dart';
 import '../test/support.dart';
 import '../test/tensor_fakes.dart';
@@ -93,11 +95,89 @@ class _DatasetBackend implements DatasetBackend {
   }) async => throw UnimplementedError();
 }
 
+const _evaluationResult = <String, Object?>{
+  'task': 'classification',
+  'split': 'val',
+  'evaluated': 368,
+  'skipped': 0,
+  'duration_s': 12.5,
+  'notes': <String>[],
+  'metrics': {'accuracy': 0.884, 'f1': 0.87, 'top5': 0.97},
+  'classes': [
+    {
+      'name': 'cat',
+      'support': 120,
+      'precision': 0.92,
+      'recall': 0.88,
+      'f1': 0.9,
+    },
+    {
+      'name': 'dog',
+      'support': 140,
+      'precision': 0.9,
+      'recall': 0.91,
+      'f1': 0.9,
+    },
+    {
+      'name': 'bird',
+      'support': 108,
+      'precision': 0.8,
+      'recall': 0.82,
+      'f1': 0.81,
+    },
+  ],
+  'confusion': {
+    'labels': ['cat', 'dog', 'bird'],
+    'matrix': [
+      [106, 8, 6],
+      [5, 127, 8],
+      [10, 9, 89],
+    ],
+  },
+  'pr_curves': [
+    {
+      'name': 'cat',
+      'points': [
+        [0.1, 1.0],
+        [0.5, 0.95],
+        [0.9, 0.7],
+      ],
+    },
+  ],
+  'confidence': {
+    'correct': [2, 5, 20, 80, 200],
+    'wrong': [10, 12, 8, 4, 1],
+  },
+  'calibration': [
+    [0.5, 0.45, 40],
+    [0.8, 0.78, 120],
+    [0.95, 0.93, 200],
+  ],
+  'samples': [
+    {
+      'id': 1,
+      'truth': 'cat',
+      'predicted': 'dog',
+      'confidence': 0.6,
+      'correct': false,
+    },
+    {
+      'id': 2,
+      'truth': 'dog',
+      'predicted': 'dog',
+      'confidence': 0.97,
+      'correct': true,
+    },
+  ],
+};
+
 class _Runs implements EvaluationRepository {
+  _Runs([this.items = const []]);
+  final List<EvaluationRun> items;
   @override
   Future<void> save(EvaluationRun run) async {}
   @override
-  Future<List<EvaluationRun>> list(String projectId) async => [];
+  Future<List<EvaluationRun>> list(String projectId) async => items;
   @override
   Future<void> remove(String projectId, String runId) async {}
 }
@@ -106,8 +186,7 @@ class _EvalBackend implements EvaluationBackend {
   @override
   bool get ready => true;
   @override
-  Future<ModelSignature> describe(String modelPath) async =>
-      throw UnimplementedError();
+  Future<ModelSignature> describe(String modelPath) async => sampleSignature();
   @override
   Stream<TaskUpdate> run(String taskId, Map<String, Object?> configuration) =>
       const Stream.empty();
@@ -134,6 +213,10 @@ class _TrainBackend implements TrainingBackend {
       const Stream.empty();
   @override
   Future<void> cancel(String taskId) async {}
+  @override
+  Future<String?> folderOf(String project, String appTask) async => null;
+  @override
+  Future<void> discard(String project, String appTask) async {}
 }
 
 class _Packages implements PackagesBackend {
@@ -370,8 +453,23 @@ void main() {
       pickFolder: () async => null,
       pickFile: () async => null,
     );
+    final resultFile = File('${Directory.systemTemp.path}/mls-eval-result.json')
+      ..writeAsStringSync(jsonEncode(_evaluationResult));
+    final evaluationRun = EvaluationRun(
+      id: 'e1',
+      projectId: 'p0',
+      modelName: 'resnet18.onnx',
+      datasetId: 'd2',
+      datasetName: 'pets-classification',
+      task: 'classification',
+      split: 'val',
+      status: 'completed',
+      resultPath: resultFile.path,
+      createdAt: now,
+      metricsJson: jsonEncode({'accuracy': 0.884, 'f1': 0.87}),
+    );
     final evaluations = EvaluationsController(
-      _Runs(),
+      _Runs([evaluationRun]),
       _EvalBackend(),
       datasets,
       models,
@@ -487,8 +585,11 @@ void main() {
     }
 
     await tester.pump(const Duration(seconds: 1));
+    await shot('00-launcher');
     await projects.create('Vision', '/work');
     await tester.pump(const Duration(seconds: 2));
+    // The app keeps how a project was left; start every run on the project's own pane.
+    await tapKey('navigator-project');
 
     // Something going on: Python being set up (the workflow run above is going on too).
     envEvents.add((
@@ -506,6 +607,9 @@ void main() {
     await shot('02-activity-list');
     await tester.sendKeyEvent(LogicalKeyboardKey.escape);
     await tester.pump(const Duration(milliseconds: 300));
+    // The list closes on a click outside it.
+    await tester.tapAt(const Offset(700, 700));
+    await tester.pump(const Duration(milliseconds: 300));
     envEvents.add((name: 'env://finished', payload: {'projectId': 'p0'}));
 
     // The project editor, one tab at a time.
@@ -522,10 +626,6 @@ void main() {
     }
 
     // The navigators.
-    await tapKey('navigator-find');
-    await tester.enterText(find.byKey(const ValueKey('find-field')), 'res');
-    await tester.pump(const Duration(milliseconds: 400));
-    await shot('08-navigator-find');
     await tapKey('navigator-runs');
     await shot('09-navigator-runs');
     await tapKey('navigator-issues');
@@ -544,8 +644,6 @@ void main() {
     await shot('13-model-details');
     await tapKey('inspector-help');
     await shot('14-inspector-help');
-    await tapKey('inspector-history');
-    await shot('15-inspector-history');
     await tapKey('inspector-details');
     await tapKey('jump-segment-1');
     await shot('16-jump-bar-menu');
@@ -561,5 +659,58 @@ void main() {
     await tester.tap(find.text('New training run…'));
     await tester.pump(const Duration(milliseconds: 600));
     await shot('17-training-dialog');
+    await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+    await tester.pump(const Duration(milliseconds: 400));
+
+    // The rest of the panes.
+    await tapExplorer('best');
+    await tester.pump(const Duration(seconds: 1));
+    await shot('18-weights-tensors');
+    await tapExplorer('pets-classification');
+    await tester.pump(const Duration(seconds: 1));
+    await shot('19-dataset');
+    await tapExplorer('Environment');
+    await tester.pump(const Duration(seconds: 1));
+    await shot('20-environment');
+    await tester.tap(find.byTooltip('Open Settings'));
+    await tester.pump(const Duration(milliseconds: 600));
+    await shot('21-settings');
+    await tester.tap(find.byTooltip('Toggle task panel'));
+    await tester.pump(const Duration(milliseconds: 600));
+    await shot('22-task-panel');
+    await tapExplorer('pets-resnet18');
+    await tester.pump(const Duration(seconds: 1));
+    await shot('23-training-run');
+    await tapExplorer('resnet18 on pets-classification');
+    await tester.pump(const Duration(seconds: 2));
+    await shot('24-evaluation-run');
+    await tester.tap(find.text('Charts'));
+    await tester.pump(const Duration(seconds: 1));
+    await shot('25-evaluation-charts');
+    await tester.tap(find.text('Samples'));
+    await tester.pump(const Duration(seconds: 1));
+    await shot('26-evaluation-samples');
+
+    // The dialogs the status bar and the plus buttons open.
+    await tapKey('about');
+    await tester.pump(const Duration(milliseconds: 600));
+    await shot('27-about-dialog');
+    await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+    await tester.pump(const Duration(milliseconds: 400));
+    await tapKey('developer');
+    await tester.pump(const Duration(milliseconds: 600));
+    await shot('28-developer-dialog');
+    await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+    await tester.pump(const Duration(milliseconds: 400));
+    await tester.tap(find.byKey(const ValueKey('add-experiments')));
+    await tester.pump(const Duration(milliseconds: 400));
+    await tester.tap(find.text('New evaluation…'));
+    await tester.pump(const Duration(milliseconds: 900));
+    await shot('29-evaluation-dialog');
+    await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+    await tester.pump(const Duration(milliseconds: 400));
+    await tester.tap(find.byKey(const ValueKey('add-automations')));
+    await tester.pump(const Duration(milliseconds: 500));
+    await shot('30-automations-menu');
   });
 }

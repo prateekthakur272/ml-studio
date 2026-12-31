@@ -91,7 +91,7 @@ class DatasetList extends StatelessWidget {
                 maxLines: 3,
               ),
             for (final dataset in items)
-              InkWell(
+              RowTap(
                 key: ValueKey('dataset-${dataset.id}'),
                 onTap: () => onOpen(dataset),
                 child: Padding(
@@ -117,11 +117,10 @@ class DatasetList extends StatelessWidget {
                           ],
                         ),
                       ),
-                      IconButton(
+                      IconBtn(
                         tooltip: 'Remove from the project (files are kept)',
-                        iconSize: 16,
-                        icon: Icon(Icons.close_rounded, color: p.muted),
-                        onPressed: () async {
+                        icon: Icons.close_rounded,
+                        onClick: () async {
                           await datasets.remove(project.id, dataset.id);
                           onRemoved(dataset.id);
                         },

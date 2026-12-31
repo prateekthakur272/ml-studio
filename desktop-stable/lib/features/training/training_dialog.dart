@@ -134,10 +134,19 @@ class _TrainingDialogState extends State<TrainingDialog> {
 
   void _suggestName() {
     if (_nameEdited || _dataset == null) return;
-    _name = '${_dataset!.name}-$_architecture'.toLowerCase().replaceAll(
+    final base = '${_dataset!.name}-$_architecture'.toLowerCase().replaceAll(
       RegExp(r'[^a-z0-9._-]+'),
       '-',
     );
+    // Numbered, so that two runs are not called the same.
+    final taken = {
+      for (final run in widget.training.runsOf(widget.project.id) ?? const [])
+        run.name,
+    };
+    _name = base;
+    for (var n = 2; taken.contains(_name); n++) {
+      _name = '$base-$n';
+    }
   }
 
   Future<void> _read() async {

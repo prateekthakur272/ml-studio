@@ -154,5 +154,8 @@ def describe(path: str, provider: str = "", cache: SessionCache | None = None) -
         "class_names": class_names,
         # Its metadata says so (Ultralytics exports); others are chosen by hand.
         "detector": detection.declared(loaded.session).detector,
+        # What a run does whatever is chosen, so the forms can start there.
+        "normalises": detection.declared(loaded.session).normalises,
+        "fixed_input": detection.declared(loaded.session).fixed_input,
         "warnings": warnings,
     }

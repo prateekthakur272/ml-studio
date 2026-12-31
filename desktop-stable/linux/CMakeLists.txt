@@ -91,7 +91,7 @@ install(CODE "
 set(INSTALL_BUNDLE_DATA_DIR "${CMAKE_INSTALL_PREFIX}/data")
 set(INSTALL_BUNDLE_LIB_DIR "${CMAKE_INSTALL_PREFIX}/lib")
 
-# ML Studio's own Python, runtime, uv and host library (docs/rewrite/packaging.md), made on every build. NOT VERIFIED on Linux.
+# ML Studio's own Python, runtime, uv and host library (docs/building-and-releasing.md), made on every build. NOT VERIFIED on Linux.
 if(NOT "$ENV{ML_STUDIO_BUNDLE}" STREQUAL "0")
   set(ML_BUNDLE "${CMAKE_CURRENT_SOURCE_DIR}/../bundle")
   add_custom_target(mlstudio_package ALL

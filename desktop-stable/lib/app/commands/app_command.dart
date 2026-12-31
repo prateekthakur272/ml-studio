@@ -25,6 +25,12 @@ abstract final class Cmd {
   static const projectNew = 'project.new';
   static const projectOpenFolder = 'project.openFolder';
   static const projectClose = 'project.close';
+  static const projectOverview = 'project.overview';
+  static const projectSettings = 'project.settings';
+  static const projectReveal = 'project.reveal';
+  static const projectCopyPath = 'project.copyPath';
+  static const workflowNew = 'workflow.new';
+  static const presetNew = 'preset.new';
   static const modelImport = 'model.import';
   static const datasetAdd = 'dataset.add';
   static const evaluationNew = 'evaluation.new';
@@ -33,6 +39,14 @@ abstract final class Cmd {
   static const notebookRename = 'notebook.rename';
   static const packagesOpen = 'packages.open';
   static const tabClose = 'tab.close';
+  static const tabCloseOthers = 'tab.closeOthers';
+  static const tabNext = 'tab.next';
+  static const tabPrevious = 'tab.previous';
+  static const goBack = 'go.back';
+  static const goForward = 'go.forward';
+  static const showProject = 'view.showProject';
+  static const showRuns = 'view.showRuns';
+  static const shortcuts = 'help.shortcuts';
 
   static const toggleExplorer = 'view.toggleExplorer';
   static const toggleInspector = 'view.toggleInspector';
@@ -211,11 +225,113 @@ final List<CommandSpec> kCommandSpecs = [
   ),
   CommandSpec(
     Cmd.toggleWarnings,
-    'Toggle Warnings',
+    'Show Issues',
     'View',
     Icons.warning_amber_rounded,
-    subtitle: 'Show or hide import warnings',
-    shortcut: _k(LogicalKeyboardKey.keyM, shift: true),
+    subtitle: 'Open the project\'s warnings and errors in the left pane',
+    shortcut: _k(LogicalKeyboardKey.digit2),
+  ),
+  CommandSpec(
+    Cmd.showProject,
+    'Show Project',
+    'View',
+    Icons.folder_outlined,
+    subtitle: 'What is in the project, in the left pane',
+    shortcut: _k(LogicalKeyboardKey.digit1),
+  ),
+  CommandSpec(
+    Cmd.showRuns,
+    'Show Runs',
+    'View',
+    Icons.history_rounded,
+    subtitle: 'Training and evaluation runs, in the left pane',
+    shortcut: _k(LogicalKeyboardKey.digit3),
+  ),
+  CommandSpec(
+    Cmd.projectOverview,
+    'Overview',
+    'Go',
+    Icons.dashboard_outlined,
+    subtitle: 'The project at a glance',
+    shortcut: _k(LogicalKeyboardKey.digit0),
+  ),
+  CommandSpec(
+    Cmd.goBack,
+    'Back',
+    'Go',
+    Icons.arrow_back_rounded,
+    subtitle: 'The editor you were in before',
+    shortcut: _k(LogicalKeyboardKey.bracketLeft),
+  ),
+  CommandSpec(
+    Cmd.goForward,
+    'Forward',
+    'Go',
+    Icons.arrow_forward_rounded,
+    shortcut: _k(LogicalKeyboardKey.bracketRight),
+  ),
+  CommandSpec(
+    Cmd.tabNext,
+    'Next Tab',
+    'Go',
+    Icons.tab_rounded,
+    shortcut: _k(LogicalKeyboardKey.arrowRight, alt: true),
+  ),
+  CommandSpec(
+    Cmd.tabPrevious,
+    'Previous Tab',
+    'Go',
+    Icons.tab_rounded,
+    shortcut: _k(LogicalKeyboardKey.arrowLeft, alt: true),
+  ),
+  CommandSpec(
+    Cmd.tabCloseOthers,
+    'Close Other Tabs',
+    'File',
+    Icons.tab_unselected_rounded,
+    subtitle: 'Keep this tab and the Overview',
+  ),
+  CommandSpec(
+    Cmd.projectSettings,
+    'Project Settings…',
+    'File',
+    Icons.tune_rounded,
+    subtitle: 'Python, data, sandbox and artifacts',
+    shortcut: _k(LogicalKeyboardKey.comma, shift: true),
+  ),
+  CommandSpec(
+    Cmd.projectReveal,
+    'Show Project in File Manager',
+    'File',
+    Icons.drive_folder_upload_outlined,
+    shortcut: _k(LogicalKeyboardKey.keyR, shift: true),
+  ),
+  CommandSpec(
+    Cmd.projectCopyPath,
+    'Copy Project Path',
+    'File',
+    Icons.content_copy_rounded,
+  ),
+  CommandSpec(
+    Cmd.workflowNew,
+    'New Workflow…',
+    'File',
+    Icons.account_tree_outlined,
+    subtitle: 'Chain training and evaluation steps',
+  ),
+  CommandSpec(
+    Cmd.presetNew,
+    'New Preset…',
+    'File',
+    Icons.bookmark_add_outlined,
+    subtitle: 'Save run settings for reuse',
+  ),
+  CommandSpec(
+    Cmd.shortcuts,
+    'Keyboard Shortcuts',
+    'Help',
+    Icons.keyboard_outlined,
+    shortcut: _k(LogicalKeyboardKey.slash),
   ),
   CommandSpec(
     Cmd.togglePanel,

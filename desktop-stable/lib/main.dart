@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:io';
 import 'dart:ui';
 
@@ -23,6 +24,7 @@ import 'core/updates/update_checker.dart';
 import 'features/evaluations/evaluation_backend.dart';
 import 'features/evaluations/evaluations_controller.dart';
 import 'features/notebooks/notebook_backend.dart';
+import 'features/agents/agents_controller.dart';
 import 'features/packages/env_activity.dart';
 import 'features/presets/presets_controller.dart';
 import 'features/workflows/workflows_backend.dart';
@@ -203,7 +205,9 @@ Future<void> _start() async {
       (s) => s.copyWith(themeMode: themeController.mode),
     ),
   );
+  final agents = AgentsController(HostAgentsBackend(host));
   final services = AppServices(
+    agents: agents,
     envActivity: EnvActivity(
       host.events.map((e) => (name: e.name, payload: e.payload)),
     ),
@@ -217,6 +221,7 @@ Future<void> _start() async {
       log: log,
     ),
   );
+  unawaited(agents.load());
   await tasks.load();
   await projects.load();
   final session = SessionTracker(projects, preferences, log);

@@ -6,7 +6,6 @@ import 'package:material_ui/material_ui.dart';
 import 'package:ml_studio_desktop/features/models/models_controller.dart';
 import 'package:ml_studio_desktop/features/inspector/help_topics.dart';
 import 'package:ml_studio_desktop/features/inspector/inspector_tabs.dart';
-import 'package:ml_studio_desktop/features/navigator/find_navigator.dart';
 import 'package:ml_studio_desktop/features/navigator/jump_bar.dart';
 import 'package:ml_studio_desktop/features/navigator/navigator_strip.dart';
 import 'package:ml_studio_desktop/features/navigator/runs_navigator.dart';
@@ -140,53 +139,6 @@ void main() {
     root.deleteSync(recursive: true);
   });
 
-  ProjectSearch search({List<String>? opened}) => ProjectSearch(
-    project: project,
-    models: models,
-    workflows: workflows,
-    onOpenModel: (a) => opened?.add('model ${a.id}'),
-    onOpenNotebook: (path) => opened?.add('notebook $path'),
-    onOpenWorkflow: (name) => opened?.add('workflow $name'),
-  );
-
-  group('searching the project', () {
-    test('finds items by name, split by what they are, and nothing for a blank query', () {
-      final s = search();
-      expect(s.search('  '), isEmpty);
-      final hits = s.search('RES');
-      expect(hits.map((h) => (h.group, h.title)).toSet(), {
-        ('Models', 'resnet.onnx'),
-        ('Workflows', 'nightly'), // its step trains resnet18
-      });
-      expect(s.search('best').single.group, 'Weights');
-    });
-
-    test('looks inside notebooks and workflows, and says what matched', () {
-      final s = search();
-      final inNotebook = s.search('load_pets').single;
-      expect(inNotebook.group, 'Notebooks');
-      expect(inNotebook.title, 'Study');
-      expect(inNotebook.detail, 'x = load_pets()');
-      final inWorkflow = s.search('resnet18').single;
-      expect(inWorkflow.detail, 'step fit: model = resnet18');
-      expect(s.search('fit').single.detail, 'step fit');
-      expect(s.search('nothing like this'), isEmpty);
-    });
-
-    test('a hit opens what it found', () {
-      final opened = <String>[];
-      final s = search(opened: opened);
-      s.search('resnet.onnx').single.open();
-      s.search('Study').single.open();
-      s.search('nightly').single.open();
-      expect(opened, [
-        'model a1',
-        'notebook ${root.path}/notebooks/Study.ipynb',
-        'workflow nightly',
-      ]);
-    });
-  });
-
   group('the screens', () {
     Future<void> pump(WidgetTester tester, Widget child) async {
       tester.view.physicalSize = const Size(500, 900);
@@ -197,22 +149,6 @@ void main() {
       );
       await tester.pumpAndSettle();
     }
-
-    testWidgets('Find lists hits by group and opens the one that is clicked', (
-      tester,
-    ) async {
-      final opened = <String>[];
-      await pump(tester, FindNavigator(search: search(opened: opened)));
-      expect(find.textContaining('Type to search'), findsOneWidget);
-      await tester.enterText(find.byKey(const ValueKey('find-field')), 'study');
-      await tester.pump();
-      expect(find.text('NOTEBOOKS  1'), findsOneWidget);
-      await tester.tap(find.text('Study'));
-      expect(opened.single, startsWith('notebook '));
-      await tester.enterText(find.byKey(const ValueKey('find-field')), 'zzz');
-      await tester.pump();
-      expect(find.textContaining('Nothing found for “zzz”'), findsOneWidget);
-    });
 
     testWidgets('Runs lists every run newest first, whatever kind it is', (
       tester,
@@ -265,9 +201,9 @@ void main() {
           find.byKey(const ValueKey('navigator-runs-busy')),
           findsOneWidget,
         );
-        await tester.tap(find.byKey(const ValueKey('navigator-find')));
+        await tester.tap(find.byKey(const ValueKey('navigator-runs')));
         await tester.pump();
-        expect(picked, NavigatorTab.find);
+        expect(picked, NavigatorTab.runs);
       },
     );
 
@@ -324,38 +260,7 @@ void main() {
       },
     );
 
-    testWidgets(
-      'a run list can be narrowed to what it is about, and says so when that is nothing',
-      (tester) async {
-        await pump(
-          tester,
-          RunsNavigator(
-            project: project,
-            workflows: workflows,
-            about: 'NIGHTLY',
-          ),
-        );
-        expect(find.byKey(const ValueKey('run-workflow-wr1')), findsOneWidget);
-        await pump(
-          tester,
-          RunsNavigator(
-            project: project,
-            workflows: workflows,
-            about: 'resnet',
-            emptyNote: 'Nothing has been run on “resnet” yet.',
-          ),
-        );
-        expect(find.byKey(const ValueKey('run-workflow-wr1')), findsNothing);
-        expect(
-          find.textContaining('Nothing has been run on “resnet”'),
-          findsOneWidget,
-        );
-      },
-    );
-
-    testWidgets('the inspector strip picks Details, Help or History', (
-      tester,
-    ) async {
+    testWidgets('the inspector strip picks Details or Help', (tester) async {
       var picked = InspectorTab.details;
       await pump(
         tester,
@@ -368,8 +273,6 @@ void main() {
       );
       await tester.tap(find.byKey(const ValueKey('inspector-help')));
       expect(picked, InspectorTab.help);
-      await tester.tap(find.byKey(const ValueKey('inspector-history')));
-      expect(picked, InspectorTab.history);
     });
 
     testWidgets('help says what the open editor is for', (tester) async {

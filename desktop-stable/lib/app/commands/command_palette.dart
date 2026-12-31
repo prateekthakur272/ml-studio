@@ -29,7 +29,19 @@ class PaletteEntry {
 }
 
 /// Orders categories the way the menus do.
-const _categoryOrder = ['File', 'View', 'Runtime', 'Projects', 'Help'];
+const _categoryOrder = [
+  'File',
+  'Go',
+  'View',
+  'Runtime',
+  'Models',
+  'Datasets',
+  'Experiments',
+  'Automations',
+  'Notebooks',
+  'Projects',
+  'Help',
+];
 
 /// Fuzzy score of [query] against [text]; negative when it does not match.
 /// Consecutive letters and word starts score higher.
@@ -74,10 +86,13 @@ List<PaletteEntry> rankEntries(List<PaletteEntry> entries, String query) {
       return index < 0 ? _categoryOrder.length : index;
     }
 
-    return [...entries]..sort((a, b) {
-      final byCategory = rank(a.category).compareTo(rank(b.category));
-      return byCategory != 0 ? byCategory : 0;
-    });
+    final order = [for (var i = 0; i < entries.length; i++) i]
+      ..sort((a, b) {
+        final byCategory = rank(entries[a].category)
+            .compareTo(rank(entries[b].category));
+        return byCategory != 0 ? byCategory : a.compareTo(b);
+      });
+    return [for (final i in order) entries[i]];
   }
   final scored = <(PaletteEntry, int)>[];
   for (final entry in entries) {
@@ -106,8 +121,9 @@ Future<void> showCommandPalette(
       barrierLabel: 'Close command palette',
       barrierColor: Colors.black.withValues(alpha: 0.28),
       transitionDuration: const Duration(milliseconds: 90),
-      pageBuilder: (context, _, _) =>
-          CommandPalette(entries: [...commandEntries(host), ...extras()]),
+      pageBuilder: (context, _, _) => CommandPalette(
+        entries: [...commandEntries(host), ...host.paletteItems(), ...extras()],
+      ),
       transitionBuilder: (context, animation, _, child) =>
           FadeTransition(opacity: animation, child: child),
     );
@@ -176,12 +192,13 @@ class _CommandPaletteState extends State<CommandPalette> {
       child: Material(
         color: Colors.transparent,
         child: Container(
+          clipBehavior: Clip.antiAlias,
           width: 640,
           constraints: const BoxConstraints(maxWidth: 640),
           margin: const EdgeInsets.symmetric(horizontal: 24),
           decoration: BoxDecoration(
-            color: p.panel,
-            borderRadius: BorderRadius.circular(4),
+            color: p.container,
+            borderRadius: BorderRadius.circular(14),
             border: Border.all(color: p.border),
             boxShadow: [
               BoxShadow(
@@ -219,7 +236,7 @@ class _CommandPaletteState extends State<CommandPalette> {
                           autofocus: true,
                           style: TextStyle(fontSize: 14, color: p.text),
                           decoration: InputDecoration(
-                            hintText: 'Type a command or project name',
+                            hintText: 'Type a command, project, or action…',
                             hintStyle: TextStyle(color: p.muted),
                             border: InputBorder.none,
                             enabledBorder: InputBorder.none,
@@ -231,6 +248,8 @@ class _CommandPaletteState extends State<CommandPalette> {
                           },
                         ),
                       ),
+                      const SizedBox(width: 10),
+                      _Chip(text: 'esc'),
                     ],
                   ),
                 ),
@@ -270,32 +289,32 @@ class _CommandPaletteState extends State<CommandPalette> {
                         ),
                       ),
               ),
-              Divider(height: 1, color: p.border),
-              Padding(
-                padding: const EdgeInsets.symmetric(
-                  horizontal: 14,
-                  vertical: 7,
-                ),
-                child: Row(
-                  children: [
-                    T('↑↓ navigate', size: 10.5, color: p.muted),
-                    const SizedBox(width: 14),
-                    T('↵ run', size: 10.5, color: p.muted),
-                    const SizedBox(width: 14),
-                    T('esc close', size: 10.5, color: p.muted),
-                    const Spacer(),
-                    T(
-                      '${results.length} result${results.length == 1 ? '' : 's'}',
-                      size: 10.5,
-                      color: p.muted,
-                    ),
-                  ],
-                ),
-              ),
+              const SizedBox(height: 6),
             ],
           ),
         ),
       ),
+    );
+  }
+}
+
+/// A small key or shortcut label.
+class _Chip extends StatelessWidget {
+  const _Chip({required this.text});
+
+  final String text;
+
+  @override
+  Widget build(BuildContext context) {
+    final p = context.pal;
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+      decoration: BoxDecoration(
+        color: p.field,
+        borderRadius: BorderRadius.circular(4),
+        border: Border.all(color: p.border, width: 0.5),
+      ),
+      child: T(text, size: 10.5, color: p.muted, weight: FontWeight.w600),
     );
   }
 }
@@ -321,8 +340,12 @@ class _Row extends StatelessWidget {
       child: ClickableNoRipple(
         onClick: onTap,
         child: Container(
-          color: selected ? p.selected : Colors.transparent,
-          padding: const EdgeInsets.symmetric(horizontal: 14),
+          margin: const EdgeInsets.symmetric(horizontal: 6),
+          decoration: BoxDecoration(
+            color: selected ? p.selected : Colors.transparent,
+            borderRadius: BorderRadius.circular(kRadiusControl),
+          ),
+          padding: const EdgeInsets.symmetric(horizontal: 10),
           child: Row(
             children: [
               Icon(entry.icon, size: 16, color: selected ? p.accent : p.muted),
@@ -332,28 +355,23 @@ class _Row extends StatelessWidget {
                   mainAxisAlignment: MainAxisAlignment.center,
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    T(entry.title, size: 13, maxLines: 1),
+                    T(
+                      entry.title,
+                      size: 13,
+                      color: selected ? p.selectedText : p.text,
+                      maxLines: 1,
+                    ),
                     if (entry.subtitle.isNotEmpty)
                       T(entry.subtitle, size: 11, color: p.muted, maxLines: 1),
                   ],
                 ),
               ),
               const SizedBox(width: 10),
-              if (entry.shortcut != null)
-                Container(
-                  padding: const EdgeInsets.symmetric(
-                    horizontal: 6,
-                    vertical: 2,
-                  ),
-                  decoration: BoxDecoration(
-                    color: p.field,
-                    borderRadius: BorderRadius.circular(4),
-                    border: Border.all(color: p.border),
-                  ),
-                  child: T(entry.shortcut!, size: 10.5, color: p.muted),
-                )
-              else
-                T(entry.category, size: 10.5, color: p.muted),
+              if (entry.shortcut != null) ...[
+                _Chip(text: entry.shortcut!),
+                const SizedBox(width: 8),
+              ],
+              T(entry.category, size: 10.5, color: p.muted),
             ],
           ),
         ),

@@ -70,6 +70,10 @@ class _TrainBackend implements TrainingBackend {
       const Stream.empty();
   @override
   Future<void> cancel(String taskId) async {}
+  @override
+  Future<String?> folderOf(String project, String appTask) async => null;
+  @override
+  Future<void> discard(String project, String appTask) async {}
 }
 
 /// Eight epochs of a run that learns, then flattens.

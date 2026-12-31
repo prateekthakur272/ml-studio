@@ -249,7 +249,11 @@ class PackagesController extends ChangeNotifier {
     state.searching = true;
     notifyListeners();
     try {
-      final details = await _finish(project, envSearch, {'query': text});
+      final details = await _finish(
+        project,
+        envSearch,
+        _config(project, {'query': text}),
+      );
       if (_searchGeneration[project.id] != generation) return;
       state
         ..results = [

@@ -1,6 +1,7 @@
 import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 
+import '../../components/chips.dart';
 import '../../components/buttons.dart';
 import '../../components/layout.dart';
 import '../../components/modifiers.dart';
@@ -140,6 +141,7 @@ class _ChatViewState extends State<ChatView> {
             ],
             const Spacer(),
             Segmented<ChatMode>(
+              tint: true,
               value: c.mode,
               onChanged: c.generating
                   ? (_) {}
@@ -284,18 +286,28 @@ class _ChatViewState extends State<ChatView> {
                         control: true,
                       ): _send,
                     },
-                    child: TextField(
-                      key: const ValueKey('chat-input'),
-                      controller: _input,
-                      minLines: 2,
-                      maxLines: 6,
-                      style: TextStyle(color: p.text, fontSize: 13),
-                      decoration: InputDecoration(
-                        hintText: c.mode == ChatMode.chat
-                            ? 'Message (Cmd or Ctrl + Enter to send)'
-                            : 'Text to continue (Cmd or Ctrl + Enter)',
-                        hintStyle: TextStyle(color: p.muted, fontSize: 13),
-                        border: InputBorder.none,
+                    child: FocusBuilder(
+                      builder: (context, focused) => Container(
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 12,
+                          vertical: 8,
+                        ),
+                        decoration: fieldDecoration(p, focused: focused),
+                        child: TextField(
+                          key: const ValueKey('chat-input'),
+                          controller: _input,
+                          minLines: 2,
+                          maxLines: 6,
+                          style: TextStyle(color: p.text, fontSize: 13),
+                          decoration: InputDecoration(
+                            isCollapsed: true,
+                            hintText: c.mode == ChatMode.chat
+                                ? 'Message (Cmd or Ctrl + Enter to send)'
+                                : 'Text to continue (Cmd or Ctrl + Enter)',
+                            hintStyle: TextStyle(color: p.muted, fontSize: 13),
+                            border: InputBorder.none,
+                          ),
+                        ),
                       ),
                     ),
                   ),
@@ -344,20 +356,7 @@ class _Idea extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final p = context.pal;
-    return InkWell(
-      onTap: onTap,
-      borderRadius: BorderRadius.circular(16),
-      child: Container(
-        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 7),
-        decoration: BoxDecoration(
-          borderRadius: BorderRadius.circular(16),
-          border: Border.all(color: p.border),
-          color: p.panel,
-        ),
-        child: T(text, size: 12, maxLines: 2),
-      ),
-    );
+    return AppChip(label: text, onTap: onTap, maxLines: 2, height: 32);
   }
 }
 

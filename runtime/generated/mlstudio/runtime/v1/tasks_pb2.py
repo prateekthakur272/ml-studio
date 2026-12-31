@@ -24,15 +24,15 @@ _sym_db = _symbol_database.Default()
 
 
 
-DESCRIPTOR = _descriptor_pool.Default().AddSerializedFile(b'\n\x1fmlstudio/runtime/v1/tasks.proto\x12\x13mlstudio.runtime.v1\"\xe7\x02\n\x08TaskSpec\x12\x32\n\tself_test\x18\x01 \x01(\x0b\x32\x1d.mlstudio.runtime.v1.SelfTestH\x00\x12\x35\n\x05train\x18\x02 \x01(\x0b\x32$.mlstudio.runtime.v1.TrainClassifierH\x00\x12\x36\n\x08\x65valuate\x18\x03 \x01(\x0b\x32\".mlstudio.runtime.v1.EvaluateModelH\x00\x12:\n\rconvert_model\x18\x04 \x01(\x0b\x32!.mlstudio.runtime.v1.ConvertModelH\x00\x12>\n\x0f\x63onvert_weights\x18\x05 \x01(\x0b\x32#.mlstudio.runtime.v1.ConvertWeightsH\x00\x12\x34\n\nload_model\x18\x06 \x01(\x0b\x32\x1e.mlstudio.runtime.v1.LoadModelH\x00\x42\x06\n\x04task\"T\n\x08SelfTest\x12\x12\n\x05steps\x18\x01 \x01(\x05H\x00\x88\x01\x01\x12\x19\n\x0cstep_seconds\x18\x02 \x01(\x01H\x01\x88\x01\x01\x42\x08\n\x06_stepsB\x0f\n\r_step_seconds\"\xb9\x04\n\x0fTrainClassifier\x12\x0f\n\x07project\x18\x01 \x01(\t\x12\x0f\n\x07\x64\x61taset\x18\x02 \x01(\t\x12\x17\n\x0f\x64\x61taset_options\x18\x03 \x01(\t\x12\x0f\n\x07run_dir\x18\x04 \x01(\t\x12\x12\n\noutput_dir\x18\x05 \x01(\t\x12\x0e\n\x06python\x18\x06 \x01(\t\x12\x0f\n\x07weights\x18\x07 \x01(\t\x12\x0c\n\x04name\x18\x08 \x01(\t\x12\x12\n\x05model\x18\t \x01(\tH\x00\x88\x01\x01\x12\x16\n\toptimizer\x18\n \x01(\tH\x01\x88\x01\x01\x12\x13\n\x06\x64\x65vice\x18\x0b \x01(\tH\x02\x88\x01\x01\x12\x13\n\x06\x65pochs\x18\x0c \x01(\x05H\x03\x88\x01\x01\x12\x17\n\nbatch_size\x18\r \x01(\x05H\x04\x88\x01\x01\x12\x17\n\nimage_size\x18\x0e \x01(\x05H\x05\x88\x01\x01\x12\x0f\n\x02lr\x18\x0f \x01(\x01H\x06\x88\x01\x01\x12\x19\n\x0cweight_decay\x18\x10 \x01(\x01H\x07\x88\x01\x01\x12\x11\n\x04seed\x18\x11 \x01(\x05H\x08\x88\x01\x01\x12\x13\n\x06resume\x18\x12 \x01(\x08H\t\x88\x01\x01\x12\x37\n\x07\x61ugment\x18\x13 \x01(\x0b\x32!.mlstudio.runtime.v1.AugmentationH\n\x88\x01\x01\x42\x08\n\x06_modelB\x0c\n\n_optimizerB\t\n\x07_deviceB\t\n\x07_epochsB\r\n\x0b_batch_sizeB\r\n\x0b_image_sizeB\x05\n\x03_lrB\x0f\n\r_weight_decayB\x07\n\x05_seedB\t\n\x07_resumeB\n\n\x08_augment\"f\n\x0c\x41ugmentation\x12\x11\n\x04\x66lip\x18\x01 \x01(\x08H\x00\x88\x01\x01\x12\x12\n\x05\x63olor\x18\x02 \x01(\x08H\x01\x88\x01\x01\x12\x12\n\x05shift\x18\x03 \x01(\x05H\x02\x88\x01\x01\x42\x07\n\x05_flipB\x08\n\x06_colorB\x08\n\x06_shift\"\xe3\x01\n\rEvaluateModel\x12\x0f\n\x07project\x18\x01 \x01(\t\x12\x0e\n\x06python\x18\x02 \x01(\t\x12\r\n\x05model\x18\x03 \x01(\t\x12\x0f\n\x07\x64\x61taset\x18\x04 \x01(\t\x12\x17\n\x0f\x64\x61taset_options\x18\x05 \x01(\t\x12\x0e\n\x06output\x18\x06 \x01(\t\x12\r\n\x05split\x18\x07 \x01(\t\x12\x0f\n\x07mapping\x18\x08 \x03(\x05\x12\x17\n\nconfidence\x18\t \x01(\x01H\x00\x88\x01\x01\x12\x14\n\x07overlap\x18\n \x01(\x01H\x01\x88\x01\x01\x42\r\n\x0b_confidenceB\n\n\x08_overlap\"\x86\x01\n\x0c\x43onvertModel\x12\x0f\n\x07project\x18\x01 \x01(\t\x12\x0e\n\x06python\x18\x02 \x01(\t\x12\x0e\n\x06source\x18\x03 \x01(\t\x12\x12\n\noutput_dir\x18\x04 \x01(\t\x12\x1c\n\x14\x61llow_code_execution\x18\x05 \x01(\x08\x12\x13\n\x0binput_shape\x18\x06 \x03(\x05\"\xca\x01\n\x0e\x43onvertWeights\x12\x0f\n\x07project\x18\x01 \x01(\t\x12\x0e\n\x06python\x18\x02 \x01(\t\x12\x0e\n\x06source\x18\x03 \x01(\t\x12\x12\n\noutput_dir\x18\x04 \x01(\t\x12\x14\n\x0c\x61rchitecture\x18\x05 \x01(\t\x12\x14\n\x07\x63lasses\x18\x06 \x01(\x05H\x00\x88\x01\x01\x12\x13\n\x0b\x63lass_names\x18\x07 \x03(\t\x12\x17\n\nimage_size\x18\x08 \x01(\x05H\x01\x88\x01\x01\x42\n\n\x08_classesB\r\n\x0b_image_size\"n\n\tLoadModel\x12\x0f\n\x07project\x18\x01 \x01(\t\x12\x0e\n\x06python\x18\x02 \x01(\t\x12\x0e\n\x06source\x18\x03 \x01(\t\x12\x12\n\noutput_dir\x18\x04 \x01(\t\x12\x1c\n\x14\x61llow_code_execution\x18\x05 \x01(\x08\"d\n\x10StartTaskRequest\x12\x12\n\nrequest_id\x18\x01 \x01(\t\x12\x0f\n\x07task_id\x18\x02 \x01(\t\x12+\n\x04spec\x18\x03 \x01(\x0b\x32\x1d.mlstudio.runtime.v1.TaskSpec\"4\n\x11StartTaskResponse\x12\x0f\n\x07task_id\x18\x01 \x01(\t\x12\x0e\n\x06status\x18\x02 \x01(\t\"8\n\x11\x43\x61ncelTaskRequest\x12\x12\n\nrequest_id\x18\x01 \x01(\t\x12\x0f\n\x07task_id\x18\x02 \x01(\t\"&\n\x12\x43\x61ncelTaskResponse\x12\x10\n\x08\x61\x63\x63\x65pted\x18\x01 \x01(\x08\"*\n\x17StreamTaskEventsRequest\x12\x0f\n\x07task_id\x18\x01 \x01(\t\"\x89\x02\n\tTaskEvent\x12\x0f\n\x07task_id\x18\x01 \x01(\t\x12\x19\n\x11timestamp_unix_ms\x18\x02 \x01(\x03\x12\x31\n\x05state\x18\x03 \x01(\x0b\x32 .mlstudio.runtime.v1.StateChangeH\x00\x12\x31\n\x08progress\x18\x04 \x01(\x0b\x32\x1d.mlstudio.runtime.v1.ProgressH\x00\x12+\n\x03log\x18\x05 \x01(\x0b\x32\x1c.mlstudio.runtime.v1.LogLineH\x00\x12\x34\n\x07metrics\x18\x06 \x01(\x0b\x32!.mlstudio.runtime.v1.EpochMetricsH\x00\x42\x07\n\x05\x65vent\"\x98\x01\n\x0bStateChange\x12-\n\x05state\x18\x01 \x01(\x0e\x32\x1e.mlstudio.runtime.v1.TaskState\x12\x0e\n\x06output\x18\x02 \x01(\t\x12\r\n\x05\x65rror\x18\x03 \x01(\t\x12\x31\n\x05train\x18\n \x01(\x0b\x32 .mlstudio.runtime.v1.TrainResultH\x00\x42\x08\n\x06result\"\x19\n\x08Progress\x12\r\n\x05value\x18\x01 \x01(\x01\"\x17\n\x07LogLine\x12\x0c\n\x04text\x18\x01 \x01(\t\"\x94\x01\n\x0c\x45pochMetrics\x12\r\n\x05\x65poch\x18\x01 \x01(\x05\x12\x0e\n\x06\x65pochs\x18\x02 \x01(\x05\x12\x12\n\ntrain_loss\x18\x03 \x01(\x01\x12\x11\n\ttrain_acc\x18\x04 \x01(\x01\x12\x10\n\x08val_loss\x18\x05 \x01(\x01\x12\x0f\n\x07val_acc\x18\x06 \x01(\x01\x12\n\n\x02lr\x18\x07 \x01(\x01\x12\x0f\n\x07seconds\x18\x08 \x01(\x01\"p\n\x0bTrainResult\x12\x12\n\nbest_epoch\x18\x01 \x01(\x05\x12\x14\n\x0c\x62\x65st_val_acc\x18\x02 \x01(\x01\x12\x0e\n\x06\x64\x65vice\x18\x03 \x01(\t\x12\x0f\n\x07\x63lasses\x18\x04 \x03(\t\x12\x16\n\x0esplit_fallback\x18\x05 \x01(\x08\"F\n\x17TaskRequirementsRequest\x12+\n\x04spec\x18\x01 \x01(\x0b\x32\x1d.mlstudio.runtime.v1.TaskSpec\",\n\x18TaskRequirementsResponse\x12\x10\n\x08packages\x18\x01 \x03(\t*\xa5\x01\n\tTaskState\x12\x1a\n\x16TASK_STATE_UNSPECIFIED\x10\x00\x12\x16\n\x12TASK_STATE_RUNNING\x10\x01\x12\x19\n\x15TASK_STATE_CANCELLING\x10\x02\x12\x18\n\x14TASK_STATE_COMPLETED\x10\x03\x12\x15\n\x11TASK_STATE_FAILED\x10\x04\x12\x18\n\x14TASK_STATE_CANCELLED\x10\x05\x32\xa0\x03\n\x0bTaskService\x12Z\n\tStartTask\x12%.mlstudio.runtime.v1.StartTaskRequest\x1a&.mlstudio.runtime.v1.StartTaskResponse\x12]\n\nCancelTask\x12&.mlstudio.runtime.v1.CancelTaskRequest\x1a\'.mlstudio.runtime.v1.CancelTaskResponse\x12\x62\n\x10StreamTaskEvents\x12,.mlstudio.runtime.v1.StreamTaskEventsRequest\x1a\x1e.mlstudio.runtime.v1.TaskEvent0\x01\x12r\n\x13GetTaskRequirements\x12,.mlstudio.runtime.v1.TaskRequirementsRequest\x1a-.mlstudio.runtime.v1.TaskRequirementsResponseb\x06proto3')
+DESCRIPTOR = _descriptor_pool.Default().AddSerializedFile(b'\n\x1fmlstudio/runtime/v1/tasks.proto\x12\x13mlstudio.runtime.v1\"\xe7\x02\n\x08TaskSpec\x12\x32\n\tself_test\x18\x01 \x01(\x0b\x32\x1d.mlstudio.runtime.v1.SelfTestH\x00\x12\x35\n\x05train\x18\x02 \x01(\x0b\x32$.mlstudio.runtime.v1.TrainClassifierH\x00\x12\x36\n\x08\x65valuate\x18\x03 \x01(\x0b\x32\".mlstudio.runtime.v1.EvaluateModelH\x00\x12:\n\rconvert_model\x18\x04 \x01(\x0b\x32!.mlstudio.runtime.v1.ConvertModelH\x00\x12>\n\x0f\x63onvert_weights\x18\x05 \x01(\x0b\x32#.mlstudio.runtime.v1.ConvertWeightsH\x00\x12\x34\n\nload_model\x18\x06 \x01(\x0b\x32\x1e.mlstudio.runtime.v1.LoadModelH\x00\x42\x06\n\x04task\"T\n\x08SelfTest\x12\x12\n\x05steps\x18\x01 \x01(\x05H\x00\x88\x01\x01\x12\x19\n\x0cstep_seconds\x18\x02 \x01(\x01H\x01\x88\x01\x01\x42\x08\n\x06_stepsB\x0f\n\r_step_seconds\"\xb9\x04\n\x0fTrainClassifier\x12\x0f\n\x07project\x18\x01 \x01(\t\x12\x0f\n\x07\x64\x61taset\x18\x02 \x01(\t\x12\x17\n\x0f\x64\x61taset_options\x18\x03 \x01(\t\x12\x0f\n\x07run_dir\x18\x04 \x01(\t\x12\x12\n\noutput_dir\x18\x05 \x01(\t\x12\x0e\n\x06python\x18\x06 \x01(\t\x12\x0f\n\x07weights\x18\x07 \x01(\t\x12\x0c\n\x04name\x18\x08 \x01(\t\x12\x12\n\x05model\x18\t \x01(\tH\x00\x88\x01\x01\x12\x16\n\toptimizer\x18\n \x01(\tH\x01\x88\x01\x01\x12\x13\n\x06\x64\x65vice\x18\x0b \x01(\tH\x02\x88\x01\x01\x12\x13\n\x06\x65pochs\x18\x0c \x01(\x05H\x03\x88\x01\x01\x12\x17\n\nbatch_size\x18\r \x01(\x05H\x04\x88\x01\x01\x12\x17\n\nimage_size\x18\x0e \x01(\x05H\x05\x88\x01\x01\x12\x0f\n\x02lr\x18\x0f \x01(\x01H\x06\x88\x01\x01\x12\x19\n\x0cweight_decay\x18\x10 \x01(\x01H\x07\x88\x01\x01\x12\x11\n\x04seed\x18\x11 \x01(\x05H\x08\x88\x01\x01\x12\x13\n\x06resume\x18\x12 \x01(\x08H\t\x88\x01\x01\x12\x37\n\x07\x61ugment\x18\x13 \x01(\x0b\x32!.mlstudio.runtime.v1.AugmentationH\n\x88\x01\x01\x42\x08\n\x06_modelB\x0c\n\n_optimizerB\t\n\x07_deviceB\t\n\x07_epochsB\r\n\x0b_batch_sizeB\r\n\x0b_image_sizeB\x05\n\x03_lrB\x0f\n\r_weight_decayB\x07\n\x05_seedB\t\n\x07_resumeB\n\n\x08_augment\"f\n\x0c\x41ugmentation\x12\x11\n\x04\x66lip\x18\x01 \x01(\x08H\x00\x88\x01\x01\x12\x12\n\x05\x63olor\x18\x02 \x01(\x08H\x01\x88\x01\x01\x12\x12\n\x05shift\x18\x03 \x01(\x05H\x02\x88\x01\x01\x42\x07\n\x05_flipB\x08\n\x06_colorB\x08\n\x06_shift\"\xf4\x01\n\rEvaluateModel\x12\x0f\n\x07project\x18\x01 \x01(\t\x12\x0e\n\x06python\x18\x02 \x01(\t\x12\r\n\x05model\x18\x03 \x01(\t\x12\x0f\n\x07\x64\x61taset\x18\x04 \x01(\t\x12\x17\n\x0f\x64\x61taset_options\x18\x05 \x01(\t\x12\x0e\n\x06output\x18\x06 \x01(\t\x12\r\n\x05split\x18\x07 \x01(\t\x12\x0f\n\x07mapping\x18\x08 \x03(\x05\x12\x17\n\nconfidence\x18\t \x01(\x01H\x00\x88\x01\x01\x12\x14\n\x07overlap\x18\n \x01(\x01H\x01\x88\x01\x01\x12\x0f\n\x07options\x18\x0b \x01(\tB\r\n\x0b_confidenceB\n\n\x08_overlap\"\x86\x01\n\x0c\x43onvertModel\x12\x0f\n\x07project\x18\x01 \x01(\t\x12\x0e\n\x06python\x18\x02 \x01(\t\x12\x0e\n\x06source\x18\x03 \x01(\t\x12\x12\n\noutput_dir\x18\x04 \x01(\t\x12\x1c\n\x14\x61llow_code_execution\x18\x05 \x01(\x08\x12\x13\n\x0binput_shape\x18\x06 \x03(\x05\"\xca\x01\n\x0e\x43onvertWeights\x12\x0f\n\x07project\x18\x01 \x01(\t\x12\x0e\n\x06python\x18\x02 \x01(\t\x12\x0e\n\x06source\x18\x03 \x01(\t\x12\x12\n\noutput_dir\x18\x04 \x01(\t\x12\x14\n\x0c\x61rchitecture\x18\x05 \x01(\t\x12\x14\n\x07\x63lasses\x18\x06 \x01(\x05H\x00\x88\x01\x01\x12\x13\n\x0b\x63lass_names\x18\x07 \x03(\t\x12\x17\n\nimage_size\x18\x08 \x01(\x05H\x01\x88\x01\x01\x42\n\n\x08_classesB\r\n\x0b_image_size\"n\n\tLoadModel\x12\x0f\n\x07project\x18\x01 \x01(\t\x12\x0e\n\x06python\x18\x02 \x01(\t\x12\x0e\n\x06source\x18\x03 \x01(\t\x12\x12\n\noutput_dir\x18\x04 \x01(\t\x12\x1c\n\x14\x61llow_code_execution\x18\x05 \x01(\x08\"d\n\x10StartTaskRequest\x12\x12\n\nrequest_id\x18\x01 \x01(\t\x12\x0f\n\x07task_id\x18\x02 \x01(\t\x12+\n\x04spec\x18\x03 \x01(\x0b\x32\x1d.mlstudio.runtime.v1.TaskSpec\"4\n\x11StartTaskResponse\x12\x0f\n\x07task_id\x18\x01 \x01(\t\x12\x0e\n\x06status\x18\x02 \x01(\t\"8\n\x11\x43\x61ncelTaskRequest\x12\x12\n\nrequest_id\x18\x01 \x01(\t\x12\x0f\n\x07task_id\x18\x02 \x01(\t\"&\n\x12\x43\x61ncelTaskResponse\x12\x10\n\x08\x61\x63\x63\x65pted\x18\x01 \x01(\x08\"*\n\x17StreamTaskEventsRequest\x12\x0f\n\x07task_id\x18\x01 \x01(\t\"\x89\x02\n\tTaskEvent\x12\x0f\n\x07task_id\x18\x01 \x01(\t\x12\x19\n\x11timestamp_unix_ms\x18\x02 \x01(\x03\x12\x31\n\x05state\x18\x03 \x01(\x0b\x32 .mlstudio.runtime.v1.StateChangeH\x00\x12\x31\n\x08progress\x18\x04 \x01(\x0b\x32\x1d.mlstudio.runtime.v1.ProgressH\x00\x12+\n\x03log\x18\x05 \x01(\x0b\x32\x1c.mlstudio.runtime.v1.LogLineH\x00\x12\x34\n\x07metrics\x18\x06 \x01(\x0b\x32!.mlstudio.runtime.v1.EpochMetricsH\x00\x42\x07\n\x05\x65vent\"\x98\x01\n\x0bStateChange\x12-\n\x05state\x18\x01 \x01(\x0e\x32\x1e.mlstudio.runtime.v1.TaskState\x12\x0e\n\x06output\x18\x02 \x01(\t\x12\r\n\x05\x65rror\x18\x03 \x01(\t\x12\x31\n\x05train\x18\n \x01(\x0b\x32 .mlstudio.runtime.v1.TrainResultH\x00\x42\x08\n\x06result\"\x19\n\x08Progress\x12\r\n\x05value\x18\x01 \x01(\x01\"\x17\n\x07LogLine\x12\x0c\n\x04text\x18\x01 \x01(\t\"\x94\x01\n\x0c\x45pochMetrics\x12\r\n\x05\x65poch\x18\x01 \x01(\x05\x12\x0e\n\x06\x65pochs\x18\x02 \x01(\x05\x12\x12\n\ntrain_loss\x18\x03 \x01(\x01\x12\x11\n\ttrain_acc\x18\x04 \x01(\x01\x12\x10\n\x08val_loss\x18\x05 \x01(\x01\x12\x0f\n\x07val_acc\x18\x06 \x01(\x01\x12\n\n\x02lr\x18\x07 \x01(\x01\x12\x0f\n\x07seconds\x18\x08 \x01(\x01\"p\n\x0bTrainResult\x12\x12\n\nbest_epoch\x18\x01 \x01(\x05\x12\x14\n\x0c\x62\x65st_val_acc\x18\x02 \x01(\x01\x12\x0e\n\x06\x64\x65vice\x18\x03 \x01(\t\x12\x0f\n\x07\x63lasses\x18\x04 \x03(\t\x12\x16\n\x0esplit_fallback\x18\x05 \x01(\x08\"F\n\x17TaskRequirementsRequest\x12+\n\x04spec\x18\x01 \x01(\x0b\x32\x1d.mlstudio.runtime.v1.TaskSpec\",\n\x18TaskRequirementsResponse\x12\x10\n\x08packages\x18\x01 \x03(\t*\xa5\x01\n\tTaskState\x12\x1a\n\x16TASK_STATE_UNSPECIFIED\x10\x00\x12\x16\n\x12TASK_STATE_RUNNING\x10\x01\x12\x19\n\x15TASK_STATE_CANCELLING\x10\x02\x12\x18\n\x14TASK_STATE_COMPLETED\x10\x03\x12\x15\n\x11TASK_STATE_FAILED\x10\x04\x12\x18\n\x14TASK_STATE_CANCELLED\x10\x05\x32\xa0\x03\n\x0bTaskService\x12Z\n\tStartTask\x12%.mlstudio.runtime.v1.StartTaskRequest\x1a&.mlstudio.runtime.v1.StartTaskResponse\x12]\n\nCancelTask\x12&.mlstudio.runtime.v1.CancelTaskRequest\x1a\'.mlstudio.runtime.v1.CancelTaskResponse\x12\x62\n\x10StreamTaskEvents\x12,.mlstudio.runtime.v1.StreamTaskEventsRequest\x1a\x1e.mlstudio.runtime.v1.TaskEvent0\x01\x12r\n\x13GetTaskRequirements\x12,.mlstudio.runtime.v1.TaskRequirementsRequest\x1a-.mlstudio.runtime.v1.TaskRequirementsResponseb\x06proto3')
 
 _globals = globals()
 _builder.BuildMessageAndEnumDescriptors(DESCRIPTOR, _globals)
 _builder.BuildTopDescriptorsAndMessages(DESCRIPTOR, 'mlstudio.runtime.v1.tasks_pb2', _globals)
 if not _descriptor._USE_C_DESCRIPTORS:
   DESCRIPTOR._loaded_options = None
-  _globals['_TASKSTATE']._serialized_start=3021
-  _globals['_TASKSTATE']._serialized_end=3186
+  _globals['_TASKSTATE']._serialized_start=3038
+  _globals['_TASKSTATE']._serialized_end=3203
   _globals['_TASKSPEC']._serialized_start=57
   _globals['_TASKSPEC']._serialized_end=416
   _globals['_SELFTEST']._serialized_start=418
@@ -42,39 +42,39 @@ if not _descriptor._USE_C_DESCRIPTORS:
   _globals['_AUGMENTATION']._serialized_start=1076
   _globals['_AUGMENTATION']._serialized_end=1178
   _globals['_EVALUATEMODEL']._serialized_start=1181
-  _globals['_EVALUATEMODEL']._serialized_end=1408
-  _globals['_CONVERTMODEL']._serialized_start=1411
-  _globals['_CONVERTMODEL']._serialized_end=1545
-  _globals['_CONVERTWEIGHTS']._serialized_start=1548
-  _globals['_CONVERTWEIGHTS']._serialized_end=1750
-  _globals['_LOADMODEL']._serialized_start=1752
-  _globals['_LOADMODEL']._serialized_end=1862
-  _globals['_STARTTASKREQUEST']._serialized_start=1864
-  _globals['_STARTTASKREQUEST']._serialized_end=1964
-  _globals['_STARTTASKRESPONSE']._serialized_start=1966
-  _globals['_STARTTASKRESPONSE']._serialized_end=2018
-  _globals['_CANCELTASKREQUEST']._serialized_start=2020
-  _globals['_CANCELTASKREQUEST']._serialized_end=2076
-  _globals['_CANCELTASKRESPONSE']._serialized_start=2078
-  _globals['_CANCELTASKRESPONSE']._serialized_end=2116
-  _globals['_STREAMTASKEVENTSREQUEST']._serialized_start=2118
-  _globals['_STREAMTASKEVENTSREQUEST']._serialized_end=2160
-  _globals['_TASKEVENT']._serialized_start=2163
-  _globals['_TASKEVENT']._serialized_end=2428
-  _globals['_STATECHANGE']._serialized_start=2431
-  _globals['_STATECHANGE']._serialized_end=2583
-  _globals['_PROGRESS']._serialized_start=2585
-  _globals['_PROGRESS']._serialized_end=2610
-  _globals['_LOGLINE']._serialized_start=2612
-  _globals['_LOGLINE']._serialized_end=2635
-  _globals['_EPOCHMETRICS']._serialized_start=2638
-  _globals['_EPOCHMETRICS']._serialized_end=2786
-  _globals['_TRAINRESULT']._serialized_start=2788
-  _globals['_TRAINRESULT']._serialized_end=2900
-  _globals['_TASKREQUIREMENTSREQUEST']._serialized_start=2902
-  _globals['_TASKREQUIREMENTSREQUEST']._serialized_end=2972
-  _globals['_TASKREQUIREMENTSRESPONSE']._serialized_start=2974
-  _globals['_TASKREQUIREMENTSRESPONSE']._serialized_end=3018
-  _globals['_TASKSERVICE']._serialized_start=3189
-  _globals['_TASKSERVICE']._serialized_end=3605
+  _globals['_EVALUATEMODEL']._serialized_end=1425
+  _globals['_CONVERTMODEL']._serialized_start=1428
+  _globals['_CONVERTMODEL']._serialized_end=1562
+  _globals['_CONVERTWEIGHTS']._serialized_start=1565
+  _globals['_CONVERTWEIGHTS']._serialized_end=1767
+  _globals['_LOADMODEL']._serialized_start=1769
+  _globals['_LOADMODEL']._serialized_end=1879
+  _globals['_STARTTASKREQUEST']._serialized_start=1881
+  _globals['_STARTTASKREQUEST']._serialized_end=1981
+  _globals['_STARTTASKRESPONSE']._serialized_start=1983
+  _globals['_STARTTASKRESPONSE']._serialized_end=2035
+  _globals['_CANCELTASKREQUEST']._serialized_start=2037
+  _globals['_CANCELTASKREQUEST']._serialized_end=2093
+  _globals['_CANCELTASKRESPONSE']._serialized_start=2095
+  _globals['_CANCELTASKRESPONSE']._serialized_end=2133
+  _globals['_STREAMTASKEVENTSREQUEST']._serialized_start=2135
+  _globals['_STREAMTASKEVENTSREQUEST']._serialized_end=2177
+  _globals['_TASKEVENT']._serialized_start=2180
+  _globals['_TASKEVENT']._serialized_end=2445
+  _globals['_STATECHANGE']._serialized_start=2448
+  _globals['_STATECHANGE']._serialized_end=2600
+  _globals['_PROGRESS']._serialized_start=2602
+  _globals['_PROGRESS']._serialized_end=2627
+  _globals['_LOGLINE']._serialized_start=2629
+  _globals['_LOGLINE']._serialized_end=2652
+  _globals['_EPOCHMETRICS']._serialized_start=2655
+  _globals['_EPOCHMETRICS']._serialized_end=2803
+  _globals['_TRAINRESULT']._serialized_start=2805
+  _globals['_TRAINRESULT']._serialized_end=2917
+  _globals['_TASKREQUIREMENTSREQUEST']._serialized_start=2919
+  _globals['_TASKREQUIREMENTSREQUEST']._serialized_end=2989
+  _globals['_TASKREQUIREMENTSRESPONSE']._serialized_start=2991
+  _globals['_TASKREQUIREMENTSRESPONSE']._serialized_end=3035
+  _globals['_TASKSERVICE']._serialized_start=3206
+  _globals['_TASKSERVICE']._serialized_end=3622
 # @@protoc_insertion_point(module_scope)

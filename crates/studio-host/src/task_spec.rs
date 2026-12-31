@@ -23,7 +23,9 @@ fn text(config: &Value, key: &str) -> Result<String> {
     match config.get(key) {
         None | Some(Value::Null) => Ok(String::new()),
         Some(Value::String(s)) => Ok(s.clone()),
-        Some(Value::Object(_)) if key == "dataset_options" => Ok(config[key].to_string()),
+        Some(Value::Object(_)) if matches!(key, "dataset_options" | "options") => {
+            Ok(config[key].to_string())
+        }
         Some(_) => Err(wrong(key, "text")),
     }
 }
@@ -132,6 +134,7 @@ pub(crate) fn spec_of(task_type: &str, config: &Value) -> Result<TaskSpec> {
             })?,
             confidence: opt_number(config, "confidence")?,
             overlap: opt_number(config, "overlap")?,
+            options: text(config, "options")?,
         }),
         "convert.pytorch_to_onnx" => Task::ConvertModel(ConvertModel {
             project: text(config, "project")?,
@@ -226,13 +229,15 @@ mod tests {
     fn each_kind_of_run_becomes_its_message() {
         let eval = spec_of(
             "evaluate.model",
-            &json!({"model": "/m.onnx", "mapping": [0, null, 2], "confidence": 0.5}),
+            &json!({"model": "/m.onnx", "mapping": [0, null, 2], "confidence": 0.5,
+                    "options": {"resize": "letterbox"}}),
         )
         .unwrap();
         match eval.task {
             Some(Task::Evaluate(e)) => {
                 assert_eq!(e.mapping, [0, -1, 2]);
                 assert_eq!(e.confidence, Some(0.5));
+                assert_eq!(e.options, r#"{"resize":"letterbox"}"#);
             }
             other => panic!("{other:?}"),
         }

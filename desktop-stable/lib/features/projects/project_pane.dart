@@ -4,6 +4,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:ml_studio_domain/ml_studio_domain.dart';
 import 'package:path/path.dart' as p;
 
+import '../../components/fields.dart';
 import '../../app/app_services.dart';
 import '../../components/buttons.dart';
 import '../../components/context_menu.dart';
@@ -237,53 +238,12 @@ class _ProjectPaneState extends State<ProjectPane> {
   }
 
   Widget _filterBox(BuildContext context) {
-    final pal = context.pal;
     return Padding(
       padding: const EdgeInsets.fromLTRB(8, 8, 8, 2),
-      child: Container(
-        height: 26,
-        decoration: BoxDecoration(
-          color: pal.field,
-          borderRadius: BorderRadius.circular(3),
-          border: Border.all(
-            color: _filter.isNotEmpty
-                ? pal.accent.withValues(alpha: 0.5)
-                : pal.border,
-          ),
-        ),
-        child: Row(
-          children: [
-            const SizedBox(width: 7),
-            Icon(Icons.search_rounded, size: 12.5, color: pal.muted),
-            const SizedBox(width: 5),
-            Expanded(
-              child: TextField(
-                controller: _filterController,
-                style: TextStyle(fontSize: 11.5, color: pal.text),
-                onChanged: (v) =>
-                    setState(() => _filter = v.trim().toLowerCase()),
-                decoration: InputDecoration(
-                  isDense: true,
-                  hintText: 'Filter project…',
-                  hintStyle: TextStyle(fontSize: 11.5, color: pal.muted),
-                  border: InputBorder.none,
-                  contentPadding: EdgeInsets.zero,
-                ),
-              ),
-            ),
-            if (_filter.isNotEmpty)
-              IconBtn(
-                tooltip: 'Clear filter',
-                icon: Icons.close_rounded,
-                size: 20,
-                iconSize: 11,
-                onClick: () {
-                  _filterController.clear();
-                  setState(() => _filter = '');
-                },
-              ),
-          ],
-        ),
+      child: SearchField(
+        controller: _filterController,
+        hint: 'Filter project…',
+        onChanged: (v) => setState(() => _filter = v.trim().toLowerCase()),
       ),
     );
   }
@@ -380,8 +340,7 @@ class _ProjectPaneState extends State<ProjectPane> {
         margin: const EdgeInsets.fromLTRB(8, 8, 8, 0),
         decoration: BoxDecoration(
           color: pal.field,
-          borderRadius: BorderRadius.circular(4),
-          border: Border.all(color: pal.border),
+          borderRadius: BorderRadius.circular(kRadiusSurface),
         ),
         child: Column(children: items),
       ),
@@ -610,6 +569,8 @@ class _ProjectPaneState extends State<ProjectPane> {
     final format = formatName(artifact.format);
     final subtitle = missing
         ? 'File missing'
+        : weights && artifact.format == 'gguf'
+        ? '$format · weights, no graph'
         : weights
         ? '$format · weights, not runnable yet'
         : [
@@ -968,31 +929,44 @@ class _Row extends StatelessWidget {
             ),
       builder: (context, hovered) {
         final bg = active
-            ? pal.accent.withValues(alpha: pal.dark ? 0.22 : 0.13)
+            ? pal.selected
             : hovered && onTap != null
-            ? pal.hover.withValues(alpha: 0.7)
+            ? pal.hover
             : Colors.transparent;
+        // A two-line row has its icon on a small tile: tonal, and the accent itself while it is the chosen one.
+        final tile = !dense && subtitle != null;
         final glyph = Icon(
           icon,
-          size: 15,
-          color: iconColor ?? (active ? pal.accent : pal.muted),
+          size: tile ? 16 : 15,
+          color:
+              iconColor ??
+              (tile
+                  ? (active ? pal.onAccent : pal.onTonal)
+                  : (active ? pal.selectedText : pal.muted)),
         );
         return Container(
-          constraints: BoxConstraints(minHeight: twoLines ? 40 : 28),
-          padding: const EdgeInsets.fromLTRB(10, 4, 10, 4),
+          margin: const EdgeInsets.symmetric(horizontal: 6, vertical: 1),
+          constraints: BoxConstraints(minHeight: twoLines ? 44 : 28),
+          padding: EdgeInsets.fromLTRB(tile ? 8 : 10, 4, 10, 4),
           decoration: BoxDecoration(
             color: bg,
-            border: Border(
-              left: BorderSide(
-                color: active ? pal.accent : Colors.transparent,
-                width: 2,
-              ),
-            ),
+            borderRadius: BorderRadius.circular(kRadiusControl),
           ),
           child: Row(
             children: [
-              SizedBox(width: 20, child: spin ? _Spin(child: glyph) : glyph),
-              const SizedBox(width: 8),
+              if (tile)
+                Container(
+                  width: 28,
+                  height: 28,
+                  decoration: BoxDecoration(
+                    color: active ? pal.accent : pal.tonal,
+                    borderRadius: BorderRadius.circular(kRadiusControl),
+                  ),
+                  child: Center(child: spin ? _Spin(child: glyph) : glyph),
+                )
+              else
+                SizedBox(width: 20, child: spin ? _Spin(child: glyph) : glyph),
+              SizedBox(width: tile ? 10 : 8),
               Expanded(
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
@@ -1001,8 +975,12 @@ class _Row extends StatelessWidget {
                     T(
                       title,
                       size: 12.5,
-                      weight: active ? FontWeight.w600 : FontWeight.w500,
-                      color: muted ? pal.muted : pal.text,
+                      weight: FontWeight.w500,
+                      color: muted
+                          ? pal.muted
+                          : active
+                          ? pal.selectedText
+                          : pal.text,
                       maxLines: 1,
                     ),
                     if (progress != null)
@@ -1013,8 +991,6 @@ class _Row extends StatelessWidget {
                           child: LinearProgressIndicator(
                             value: progress!.clamp(0.0, 1.0),
                             minHeight: 3,
-                            color: pal.accent,
-                            backgroundColor: pal.border,
                           ),
                         ),
                       )
@@ -1022,7 +998,11 @@ class _Row extends StatelessWidget {
                       T(
                         subtitle!,
                         size: 11,
-                        color: subtitleColor ?? pal.muted,
+                        color:
+                            subtitleColor ??
+                            (active
+                                ? pal.selectedText.withValues(alpha: 0.8)
+                                : pal.muted),
                         maxLines: 1,
                       ),
                   ],

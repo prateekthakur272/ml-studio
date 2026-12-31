@@ -208,8 +208,6 @@ class _Body extends StatelessWidget {
                 key: const ValueKey('train-progress'),
                 value: (state?.progress ?? 0).clamp(0.0, 1.0),
                 minHeight: 5,
-                backgroundColor: p.border,
-                color: p.accent,
               ),
             ),
             const SizedBox(height: 4),

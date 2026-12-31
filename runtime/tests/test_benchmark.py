@@ -131,3 +131,11 @@ def test_benchmark_reports_a_bad_request_as_an_error(stub):  # noqa: F811
     with pytest.raises(grpc.RpcError) as error:
         bench(stub, NCHW, mode="nonsense", options_json=b"{}", iterations=2)
     assert error.value.code() == grpc.StatusCode.INVALID_ARGUMENT
+
+
+def test_the_summary_names_the_provider_that_really_ran():
+    answer = {"provider": "CPUExecutionProvider", "notes": ["CoreML could not start."]}
+    events = list(benchmark.measure(lambda: answer, warmup=1, iterations=3, max_seconds=0))
+    summary = events[-1]["summary"]
+    assert summary["provider"] == "CPUExecutionProvider"
+    assert summary["notes"] == ["CoreML could not start."]

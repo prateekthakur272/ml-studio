@@ -173,12 +173,7 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.byKey(const ValueKey('tab-play:a1')), findsOneWidget);
 
-    final closeButtons = find.descendant(
-      of: find.byKey(const ValueKey('tab-model:a1')),
-      matching: find.byTooltip('Close tab'),
-    );
-    await tester.tap(closeButtons);
-    await tester.pumpAndSettle();
+    await closeTabOf(tester, find.byKey(const ValueKey('tab-model:a1')));
     expect(find.byKey(const ValueKey('tab-model:a1')), findsNothing);
     expect(find.byKey(const ValueKey('tab-play:a1')), findsNothing);
     expect(find.byType(PlaygroundView), findsNothing);

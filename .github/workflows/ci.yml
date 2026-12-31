@@ -1,140 +1,77 @@
 name: ci
-on: [push, pull_request]
 
-# Each component is a separate project, checked out with only what it declares it depends on
-# (scripts/check_boundaries.py).
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+# A newer push to the same branch or pull request makes the older run pointless.
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+# Two jobs, both driven by scripts/dev.py (the one place that knows each project's commands):
+#   checks - formatting, lint, the boundaries between components, and that generated files are current (one machine)
+#   test   - every project's tests on macOS, Linux and Windows, and the runtime's build
+env:
+  PNPM_VERSION: 10
+  NODE_VERSION: 24
+
 jobs:
-  boundaries:
+  checks:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
-      - run: python3 scripts/check_boundaries.py
-
-  runtime:
-    strategy:
-      fail-fast: false
-      matrix:
-        os: [macos-latest, ubuntu-latest, windows-latest]
-    runs-on: ${{ matrix.os }}
-    steps:
-      - uses: actions/checkout@v4
-        with:
-          sparse-checkout: |
-            contracts
-            runtime
-            desktop-experimental/src-tauri/resources
-            scripts
-      - if: runner.os == 'Windows'
-        uses: ilammy/msvc-dev-cmd@v1
-      - uses: astral-sh/setup-uv@v5
-      - uses: actions/setup-python@v5
-        with:
-          python-version: '3.12'
-      - run: python scripts/dev.py setup runtime
-      - run: python scripts/dev.py gen runtime
-      - name: Generated bindings are up to date
-        run: git diff --exit-code -- runtime/generated desktop-experimental/src-tauri/resources
-      - run: python scripts/dev.py lint runtime
-      - run: python scripts/dev.py test runtime
-      - run: python scripts/dev.py build runtime
-
-  crates:
-    strategy:
-      fail-fast: false
-      matrix:
-        project:
-          - crates/supervisor
-          - crates/studio-core
-          - crates/workers
-          - crates/files
-          - crates/monitor
-          - crates/workflows
-          - crates/registry
-          - crates/projectfile
-          - crates/sandbox
-          - crates/studio-host
-          - crates/studio-bridge
-          - integrations/runtime-manager
-          - integrations/git
-          - integrations/devtools
-          - integrations/jupyter
-        os: [macos-latest, ubuntu-latest, windows-latest]
-    runs-on: ${{ matrix.os }}
-    steps:
-      - uses: actions/checkout@v4
-        with:
-          sparse-checkout: |
-            ${{ matrix.project }}
-            crates/supervisor
-            packages/shared-types
-            scripts
-      - uses: dtolnay/rust-toolchain@stable
-        with:
-          components: clippy, rustfmt
-      - uses: actions/setup-python@v5
-        with:
-          python-version: '3.12'
-      - run: python scripts/dev.py lint ${{ matrix.project }}
-      - run: python scripts/dev.py test ${{ matrix.project }}
-
-  shared-types:
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@v4
-        with:
-          sparse-checkout: |
-            packages/shared-types
-            crates
-            integrations
-            scripts
-      - uses: dtolnay/rust-toolchain@stable
-      - uses: pnpm/action-setup@v4
-        with:
-          package_json_file: packages/shared-types/package.json
-      - uses: actions/setup-python@v5
-        with:
-          python-version: '3.12'
-      - name: Generated types are up to date
-        run: |
-          python scripts/dev.py gen crates/supervisor crates/studio-core crates/workers crates/files crates/monitor crates/workflows crates/registry crates/projectfile crates/sandbox crates/studio-host integrations/runtime-manager integrations/git integrations/devtools integrations/jupyter
-          git diff --exit-code -- packages/shared-types/src/generated
-      - run: python scripts/dev.py setup packages/shared-types
-      - run: python scripts/dev.py test packages/shared-types
-
-  desktop-experimental:
-    strategy:
-      fail-fast: false
-      matrix:
-        os: [macos-latest, ubuntu-latest, windows-latest]
-    runs-on: ${{ matrix.os }}
-    steps:
-      - uses: actions/checkout@v4
-        with:
-          sparse-checkout: |
-            contracts
-            desktop-experimental
-            crates
-            integrations
-            packages/shared-types
-            scripts
-      - if: runner.os == 'Linux'
+      - name: System libraries for the Tauri app
         run: |
           sudo apt-get update
           sudo apt-get install -y libwebkit2gtk-4.1-dev libgtk-3-dev libayatana-appindicator3-dev librsvg2-dev
       - uses: dtolnay/rust-toolchain@stable
         with:
           components: clippy, rustfmt
-      - uses: pnpm/action-setup@v4
-        with:
-          package_json_file: desktop-experimental/package.json
-      - uses: actions/setup-node@v4
-        with:
-          node-version: 24
-          cache: pnpm
-          cache-dependency-path: desktop-experimental/pnpm-lock.yaml
+      - uses: astral-sh/setup-uv@v5
       - uses: actions/setup-python@v5
         with:
           python-version: '3.12'
-      - run: python scripts/dev.py setup desktop-experimental
-      - run: python scripts/dev.py lint desktop-experimental
-      - run: python scripts/dev.py test desktop-experimental
+      - uses: pnpm/action-setup@v4
+        with:
+          version: ${{ env.PNPM_VERSION }}
+      - uses: actions/setup-node@v4
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+      - run: python scripts/dev.py setup
+      - run: python scripts/dev.py lint
+      - run: python scripts/dev.py gen
+      - name: Generated files are up to date
+        run: git diff --exit-code -- runtime/generated desktop-experimental/src-tauri/resources packages/shared-types/src/generated
+
+  test:
+    needs: checks
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [macos-latest, ubuntu-latest, windows-latest]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+      - if: runner.os == 'Linux'
+        name: System libraries for the Tauri app
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libwebkit2gtk-4.1-dev libgtk-3-dev libayatana-appindicator3-dev librsvg2-dev
+      - if: runner.os == 'Windows'
+        uses: ilammy/msvc-dev-cmd@v1
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: astral-sh/setup-uv@v5
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - uses: pnpm/action-setup@v4
+        with:
+          version: ${{ env.PNPM_VERSION }}
+      - uses: actions/setup-node@v4
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+      - run: python scripts/dev.py setup
+      - run: python scripts/dev.py test
+      - run: python scripts/dev.py build runtime

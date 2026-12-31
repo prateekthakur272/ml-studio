@@ -1,6 +1,6 @@
 #include "../../Flutter/Flutter-Release.xcconfig"
 #include "Warnings.xcconfig"
 
-// The packaged Python and host library are for one architecture (docs/rewrite/packaging.md): build for the one this machine has.
+// The packaged Python and host library are for one architecture (docs/building-and-releasing.md): build for the one this machine has.
 ARCHS = $(NATIVE_ARCH_ACTUAL)
 ONLY_ACTIVE_ARCH = YES

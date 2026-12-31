@@ -2,6 +2,7 @@ import 'dart:async';
 
 import 'package:material_ui/material_ui.dart';
 
+import '../../components/card.dart';
 import '../../app/app_services.dart';
 import '../../components/buttons.dart';
 import '../../components/layout.dart';
@@ -39,13 +40,9 @@ class DeveloperDialog extends StatelessWidget {
         mainAxisSize: MainAxisSize.min,
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          Container(
+          AppCard(
             padding: const EdgeInsets.all(14),
-            decoration: BoxDecoration(
-              color: p.field,
-              borderRadius: BorderRadius.circular(4),
-              border: Border.all(color: p.border),
-            ),
+            field: true,
             child: Row(
               children: [
                 Container(
@@ -76,10 +73,9 @@ class DeveloperDialog extends StatelessWidget {
                           HoverBuilder(
                             cursor: SystemMouseCursors.click,
                             onTap: () => open(AppConfig.developerUrl),
-                            builder: (context, hovered) => _Pill(
+                            builder: (context, hovered) => StatusPill(
                               label: '@${AppConfig.developerHandle}',
                               color: p.accent,
-                              strong: hovered,
                             ),
                           ),
                         ],
@@ -95,12 +91,12 @@ class DeveloperDialog extends StatelessWidget {
                         spacing: 6,
                         runSpacing: 4,
                         children: [
-                          _Pill(
+                          StatusPill(
                             label: 'v${AppMetadata.version}',
                             color: p.accent,
                           ),
-                          _Pill(label: 'Flutter + Python', color: p.warn),
-                          _Pill(label: 'Open source', color: p.ok),
+                          StatusPill(label: 'Flutter + Python', color: p.warn),
+                          StatusPill(label: 'Open source', color: p.ok),
                         ],
                       ),
                     ],
@@ -162,13 +158,8 @@ class DeveloperDialog extends StatelessWidget {
           const SizedBox(height: 8),
           _LinkCard(label: 'MORE APPS', url: AppConfig.moreAppsUrl),
           const SizedBox(height: 14),
-          Container(
+          AppCard(
             padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
-            decoration: BoxDecoration(
-              color: p.panel,
-              borderRadius: BorderRadius.circular(4),
-              border: Border.all(color: p.border),
-            ),
             child: Row(
               children: [
                 const Icon(
@@ -196,25 +187,6 @@ class DeveloperDialog extends StatelessWidget {
   }
 }
 
-class _Pill extends StatelessWidget {
-  const _Pill({required this.label, required this.color, this.strong = false});
-
-  final String label;
-  final Color color;
-  final bool strong;
-
-  @override
-  Widget build(BuildContext context) => Container(
-    padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 2),
-    decoration: BoxDecoration(
-      color: color.withValues(alpha: strong ? 0.2 : 0.12),
-      borderRadius: BorderRadius.circular(4),
-      border: Border.all(color: color.withValues(alpha: strong ? 1 : 0.3)),
-    ),
-    child: T(label, size: 10.5, weight: FontWeight.w600, color: color),
-  );
-}
-
 class _ActionTile extends StatelessWidget {
   const _ActionTile({
     required this.icon,
@@ -233,19 +205,10 @@ class _ActionTile extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final p = context.pal;
-    return HoverBuilder(
-      cursor: SystemMouseCursors.click,
+    return RowTap(
       onTap: onClick,
-      builder: (context, hovered) => AnimatedContainer(
-        duration: const Duration(milliseconds: 140),
-        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
-        decoration: BoxDecoration(
-          color: hovered ? p.hover : p.field,
-          borderRadius: BorderRadius.circular(4),
-          border: Border.all(
-            color: hovered ? color.withValues(alpha: 0.6) : p.border,
-          ),
-        ),
+      child: Padding(
+        padding: const EdgeInsets.all(8),
         child: Row(
           children: [
             Container(
@@ -253,8 +216,8 @@ class _ActionTile extends StatelessWidget {
               height: 32,
               alignment: Alignment.center,
               decoration: BoxDecoration(
-                color: color.withValues(alpha: hovered ? 0.2 : 0.12),
-                borderRadius: BorderRadius.circular(4),
+                color: color.withValues(alpha: 0.16),
+                borderRadius: BorderRadius.circular(kRadiusControl),
               ),
               child: Icon(icon, size: 16, color: color),
             ),
@@ -263,9 +226,9 @@ class _ActionTile extends StatelessWidget {
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  T(title, size: 12.5, weight: FontWeight.w600, maxLines: 1),
+                  T(title, size: 12.5, weight: FontWeight.w500, maxLines: 1),
                   const SizedBox(height: 2),
-                  T(subtitle, size: 10.5, color: p.muted, maxLines: 1),
+                  T(subtitle, size: 11, color: p.muted, maxLines: 1),
                 ],
               ),
             ),
@@ -310,29 +273,20 @@ class _LinkCardState extends State<_LinkCard> {
   Widget build(BuildContext context) {
     final p = context.pal;
     final services = AppServices.of(context);
-    return Container(
+    return AppCard(
       padding: const EdgeInsets.all(10),
-      decoration: BoxDecoration(
-        color: p.field,
-        borderRadius: BorderRadius.circular(4),
-        border: Border.all(color: p.border),
-      ),
+      field: true,
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           T(widget.label, color: p.muted, size: 10.5, weight: FontWeight.w600),
           const SizedBox(height: 6),
-          Container(
+          AppCard(
             padding: const EdgeInsets.only(
               left: 10,
               top: 4,
               bottom: 4,
               right: 4,
-            ),
-            decoration: BoxDecoration(
-              color: p.panel,
-              borderRadius: BorderRadius.circular(4),
-              border: Border.all(color: p.border),
             ),
             child: Row(
               children: [

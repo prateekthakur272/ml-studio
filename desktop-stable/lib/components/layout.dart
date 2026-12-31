@@ -35,7 +35,69 @@ class SectionTitle extends StatelessWidget {
   }
 }
 
-/// Tinted pill badge matching DevSpace's status and count chips.
+/// Tells its child whether anything inside it has the keyboard focus, so a field can draw the accent ring.
+class FocusBuilder extends StatefulWidget {
+  const FocusBuilder({super.key, required this.builder});
+
+  final Widget Function(BuildContext context, bool focused) builder;
+
+  @override
+  State<FocusBuilder> createState() => _FocusBuilderState();
+}
+
+class _FocusBuilderState extends State<FocusBuilder> {
+  bool _focused = false;
+
+  @override
+  Widget build(BuildContext context) => Focus(
+    canRequestFocus: false,
+    skipTraversal: true,
+    onFocusChange: (focused) => setState(() => _focused = focused),
+    child: widget.builder(context, _focused),
+  );
+}
+
+/// A row that keeps at least [minWidth]: when its place is narrower it scrolls sideways instead of overflowing, and when
+/// it is wider it fills it (so an Expanded or a Spacer inside still works).
+class MinWidthScroll extends StatelessWidget {
+  const MinWidthScroll({
+    super.key,
+    required this.minWidth,
+    required this.child,
+  });
+
+  final double minWidth;
+  final Widget child;
+
+  @override
+  Widget build(BuildContext context) => LayoutBuilder(
+    builder: (context, constraints) => SingleChildScrollView(
+      scrollDirection: Axis.horizontal,
+      child: SizedBox(
+        width: constraints.maxWidth > minWidth
+            ? constraints.maxWidth
+            : minWidth,
+        child: child,
+      ),
+    ),
+  );
+}
+
+/// The decoration of a field in the catalogue: a tonal fill, no outline until it has focus, then the accent ring.
+BoxDecoration fieldDecoration(
+  Pal p, {
+  required bool focused,
+  bool enabled = true,
+}) => BoxDecoration(
+  color: focused ? p.bg : (enabled ? p.field : p.field.withValues(alpha: 0.5)),
+  borderRadius: BorderRadius.circular(kRadiusControl),
+  border: Border.all(
+    color: focused ? p.accent : Colors.transparent,
+    width: 1.5,
+  ),
+);
+
+/// A tinted badge for status and counts.
 class StatusPill extends StatelessWidget {
   const StatusPill({
     super.key,
@@ -53,11 +115,10 @@ class StatusPill extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 2),
+      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
       decoration: BoxDecoration(
-        color: color.withValues(alpha: 0.14),
-        borderRadius: BorderRadius.circular(4),
-        border: Border.all(color: color.withValues(alpha: 0.35), width: 0.5),
+        color: color.withValues(alpha: 0.16),
+        borderRadius: BorderRadius.circular(6),
       ),
       child: Row(
         mainAxisSize: MainAxisSize.min,
@@ -175,10 +236,10 @@ class CountBadge extends StatelessWidget {
     final p = context.pal;
     final c = color ?? (active ? p.accent : p.muted);
     return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+      padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 1),
       decoration: BoxDecoration(
-        color: c.withValues(alpha: 0.12),
-        borderRadius: BorderRadius.circular(4),
+        color: c.withValues(alpha: 0.18),
+        borderRadius: BorderRadius.circular(8),
       ),
       child: T('$count', size: 10.5, weight: FontWeight.w600, color: c),
     );
@@ -197,7 +258,7 @@ class CompactTextField extends StatelessWidget {
     this.autofocus = false,
     this.onChanged,
     this.onSubmitted,
-    this.height = 34,
+    this.height = 32,
   });
 
   final Key? fieldKey;
@@ -213,41 +274,39 @@ class CompactTextField extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final p = context.pal;
-    return Container(
-      height: height,
-      padding: const EdgeInsets.symmetric(horizontal: 10),
-      decoration: BoxDecoration(
-        color: p.field,
-        borderRadius: BorderRadius.circular(4),
-        border: Border.all(color: p.border, width: 1),
-      ),
-      child: Row(
-        crossAxisAlignment: CrossAxisAlignment.center,
-        children: [
-          if (prefixIcon != null) ...[
-            Icon(prefixIcon, size: 14, color: p.muted),
-            const SizedBox(width: 8),
-          ],
-          Expanded(
-            child: TextFormField(
-              key: fieldKey,
-              controller: controller,
-              initialValue: controller == null ? initialValue : null,
-              autofocus: autofocus,
-              onChanged: onChanged,
-              onFieldSubmitted: onSubmitted,
-              maxLines: 1,
-              cursorHeight: 15,
-              style: TextStyle(color: p.text, fontSize: 12.5),
-              decoration: InputDecoration(
-                isCollapsed: true,
-                border: InputBorder.none,
-                hintText: hintText,
-                hintStyle: TextStyle(color: p.muted, fontSize: 12.5),
+    return FocusBuilder(
+      builder: (context, focused) => Container(
+        height: height,
+        padding: const EdgeInsets.symmetric(horizontal: 10),
+        decoration: fieldDecoration(p, focused: focused),
+        child: Row(
+          crossAxisAlignment: CrossAxisAlignment.center,
+          children: [
+            if (prefixIcon != null) ...[
+              Icon(prefixIcon, size: 14, color: p.muted),
+              const SizedBox(width: 8),
+            ],
+            Expanded(
+              child: TextFormField(
+                key: fieldKey,
+                controller: controller,
+                initialValue: controller == null ? initialValue : null,
+                autofocus: autofocus,
+                onChanged: onChanged,
+                onFieldSubmitted: onSubmitted,
+                maxLines: 1,
+                cursorHeight: 15,
+                style: TextStyle(color: p.text, fontSize: 12.5),
+                decoration: InputDecoration(
+                  isCollapsed: true,
+                  border: InputBorder.none,
+                  hintText: hintText,
+                  hintStyle: TextStyle(color: p.muted, fontSize: 12.5),
+                ),
               ),
             ),
-          ),
-        ],
+          ],
+        ),
       ),
     );
   }
@@ -280,14 +339,15 @@ class ModalScaffold extends StatelessWidget {
       child: ConstrainedBox(
         constraints: BoxConstraints(maxWidth: width),
         child: Container(
+          clipBehavior: Clip.antiAlias,
           decoration: BoxDecoration(
-            color: p.panel,
-            borderRadius: BorderRadius.circular(4),
+            color: p.container,
+            borderRadius: BorderRadius.circular(kRadiusDialog),
             border: Border.all(color: p.border, width: 1),
             boxShadow: [
               BoxShadow(
                 color: Colors.black.withValues(alpha: 0.35),
-                blurRadius: 24,
+                blurRadius: 28,
                 offset: const Offset(0, 10),
               ),
             ],
@@ -311,8 +371,8 @@ class ModalScaffold extends StatelessWidget {
                       IconBtn(
                         icon: Icons.close_rounded,
                         onClick: onClose,
-                        size: 24,
-                        iconSize: 13,
+                        size: 26,
+                        iconSize: 14,
                       ),
                     ],
                   ),

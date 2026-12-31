@@ -19,6 +19,7 @@ COMPONENTS = (
     "crates/studio-core",
     "crates/studio-host",
     "crates/studio-bridge",
+    "crates/studio-mcp",
     "crates/supervisor",
     "integrations/runtime-manager",
     "crates/workers",
@@ -52,7 +53,8 @@ ALLOWED["crates/registry"] = {"packages/shared-types"}
 ALLOWED["crates/projectfile"] = {"packages/shared-types"}
 ALLOWED["crates/sandbox"] = set()
 ALLOWED["crates/studio-host"] = {"crates/studio-core", "crates/supervisor", "integrations/runtime-manager", "crates/workers", "crates/files", "crates/monitor", "crates/workflows", "crates/registry", "crates/projectfile", "crates/sandbox", "integrations/git", "integrations/devtools", "integrations/jupyter", "packages/shared-types"}
-ALLOWED["crates/studio-bridge"] = {"crates/studio-host"}
+ALLOWED["crates/studio-mcp"] = {"crates/studio-host"}
+ALLOWED["crates/studio-bridge"] = {"crates/studio-host", "crates/studio-mcp"}
 ALLOWED["integrations/git"] = {"crates/supervisor", "packages/shared-types"}
 ALLOWED["integrations/devtools"] = {"crates/supervisor"}
 ALLOWED["integrations/jupyter"] = {"crates/supervisor", "crates/sandbox"}

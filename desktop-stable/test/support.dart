@@ -1,14 +1,16 @@
 import 'dart:io';
 
+import 'package:flutter/gestures.dart' show PointerDeviceKind;
+import 'package:flutter_test/flutter_test.dart';
+
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:ml_studio_desktop/app/app_services.dart';
+import 'package:ml_studio_desktop/features/agents/agents_controller.dart';
 import 'package:ml_studio_desktop/core/storage/preferences.dart';
 import 'package:ml_studio_desktop/core/updates/update_checker.dart';
 import 'package:ml_studio_desktop/features/updates/update_controller.dart';
-
-import 'dart:async';
 
 import 'package:ml_studio_desktop/core/log.dart';
 import 'package:ml_studio_desktop/core/persistence/file_repositories.dart';
@@ -164,8 +166,10 @@ class FakeServices {
     Preferences? preferences,
     http.Client Function()? clientFactory,
     String version = '1.0.0',
+    AgentsController? agents,
   }) : preferences = preferences ?? Preferences.inMemory() {
     services = AppServices(
+      agents: agents,
       preferences: this.preferences,
       updates: UpdateController(
         checker: UpdateChecker(
@@ -207,3 +211,25 @@ Widget withServices(FakeServices fake, Widget child) => AppServicesScope(
     home: Scaffold(body: child),
   ),
 );
+
+/// Closes the tab shown by [pill]: the close button of a tab is there for the chosen tab and the one under the pointer,
+/// so the pointer goes over it first.
+Future<void> closeTabOf(WidgetTester tester, Finder pill) async {
+  final mouse = await tester.createGesture(kind: PointerDeviceKind.mouse);
+  await mouse.addPointer(location: Offset.zero);
+  await mouse.moveTo(tester.getCenter(pill));
+  await tester.pump();
+  await tester.tap(
+    find.descendant(of: pill, matching: find.byTooltip('Close tab')),
+  );
+  await mouse.removePointer();
+  await tester.pumpAndSettle();
+}
+
+/// The last tab of the strip.
+Finder lastTab() => find.byWidgetPredicate((w) {
+  final key = w.key;
+  if (key is! ValueKey) return false;
+  final name = '${key.value}';
+  return name.startsWith('tab-') && name != 'tab-list';
+}).last;

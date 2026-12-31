@@ -40,6 +40,17 @@ void main() {
     },
   );
 
+  test('the other model gets its own name for the one input', () async {
+    final c = await make(backend);
+    backend.signaturesByPath['/models/other.onnx'] = sampleSignature(
+      inputName: 'images',
+    );
+    await c.compare.chooseOther('/models/other.onnx');
+    await c.compare.start();
+    expect((backend.runs[0].options['inputs']! as Map).keys, ['input']);
+    expect((backend.runs[1].options['inputs']! as Map).keys, ['images']);
+  });
+
   test('camera input cannot be compared', () async {
     final c = await make(backend);
     c.setMode(PlaygroundMode.camera);

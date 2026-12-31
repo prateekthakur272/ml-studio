@@ -77,16 +77,16 @@ class InputKindPicker extends StatelessWidget {
           ),
           Container(
             key: const ValueKey('input-kind-picker'),
-            height: 40,
+            height: 48,
+            padding: const EdgeInsets.all(2),
             decoration: BoxDecoration(
               color: p.field,
-              borderRadius: BorderRadius.circular(4),
-              border: Border.all(color: p.border),
+              borderRadius: BorderRadius.circular(10),
             ),
             child: Row(
               children: [
                 for (final (i, m) in PlaygroundMode.values.indexed) ...[
-                  if (i > 0) Container(width: 1, color: p.border),
+                  if (i > 0) const SizedBox(width: 2),
                   Expanded(
                     child: _Kind(
                       key: ValueKey('kind-${m.name}'),
@@ -158,7 +158,7 @@ class _Kind extends StatelessWidget {
     final color = off
         ? p.muted.withValues(alpha: 0.45)
         : selected
-        ? p.accent
+        ? p.selectedText
         : p.text;
     return Tooltip(
       message: reason ?? mode.subtitle,
@@ -168,28 +168,18 @@ class _Kind extends StatelessWidget {
         builder: (context, hovered) => Container(
           decoration: BoxDecoration(
             color: selected
-                ? p.accent.withValues(alpha: 0.12)
+                ? p.selected
                 : hovered && enabled
                 ? p.hover
                 : null,
-            border: Border(
-              bottom: BorderSide(
-                color: selected ? p.accent : Colors.transparent,
-                width: 2,
-              ),
-            ),
+            borderRadius: BorderRadius.circular(8),
           ),
           child: Column(
             mainAxisAlignment: MainAxisAlignment.center,
             children: [
               Icon(kindIcon(mode), size: 15, color: color),
               const SizedBox(height: 2),
-              T(
-                mode.label,
-                size: 10.5,
-                weight: selected ? FontWeight.w600 : FontWeight.w400,
-                color: color,
-              ),
+              T(mode.label, size: 10.5, weight: FontWeight.w500, color: color),
             ],
           ),
         ),

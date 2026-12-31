@@ -50,7 +50,7 @@ class TrainingList extends StatelessWidget {
     );
     if (sure != true) return;
     onRemoved(run.id);
-    await training.remove(run);
+    await training.remove(project, run);
   }
 
   String _line(Pal p, TrainingRun run) {
@@ -123,7 +123,7 @@ class TrainingList extends StatelessWidget {
                 child: Row(
                   children: [
                     Expanded(
-                      child: InkWell(
+                      child: RowTap(
                         key: ValueKey('train-run-${run.id}'),
                         onTap: () => onOpen(run),
                         child: Column(
@@ -144,11 +144,10 @@ class TrainingList extends StatelessWidget {
                         onClick: () => training.cancel(run.id),
                       )
                     else
-                      IconButton(
+                      IconBtn(
                         tooltip: 'Delete run',
-                        iconSize: 16,
-                        icon: Icon(Icons.close_rounded, color: p.muted),
-                        onPressed: () => _remove(context, run),
+                        icon: Icons.close_rounded,
+                        onClick: () => _remove(context, run),
                       ),
                   ],
                 ),

@@ -40,9 +40,14 @@ class HostDatasetBackend implements DatasetBackend {
   @override
   bool get ready => true;
 
-  Future<T> _on<T>(String path, Future<T> Function(String projectId) go) async {
+  Future<T> _on<T>(
+    String path,
+    Future<T> Function(String projectId) go, {
+    bool remount = false,
+  }) async {
     try {
       final projectId = await projects.currentId();
+      if (remount) projects.forgetMount(projectId, path);
       await projects.mount(projectId, path);
       return await go(projectId);
     } on Object catch (error) {
@@ -65,6 +70,7 @@ class HostDatasetBackend implements DatasetBackend {
         'refresh': refresh,
       }),
     ),
+    remount: refresh,
   );
 
   @override

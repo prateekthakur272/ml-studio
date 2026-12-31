@@ -11,6 +11,13 @@ import 'playground_options.dart';
 class BenchmarkRun {
   BenchmarkRun(this.provider);
 
+  /// The provider that did the work: not the one asked for when that one could
+  /// not start.
+  String get ranOn =>
+      (summary?.provider ?? '').isEmpty ? provider : summary!.provider;
+
+  bool get fellBack => provider.isNotEmpty && ranOn != provider;
+
   final String provider;
   BenchmarkPhase phase = BenchmarkPhase.cold;
   int done = 0;
@@ -214,7 +221,7 @@ class BenchmarkController extends ChangeNotifier {
       b.writeln(
         [
           _csv(owner.modelName),
-          _csv(run.provider),
+          _csv(run.ranOn),
           owner.mode.wire,
           s.warmup,
           s.iterations,

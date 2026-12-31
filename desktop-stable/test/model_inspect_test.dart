@@ -15,7 +15,7 @@ Future<ModelViewController> pumpModel(
   String version = '1.1',
   bool docs = true,
 }) async {
-  tester.view.physicalSize = const Size(1500, 1000);
+  tester.view.physicalSize = const Size(1500, 1500);
   tester.view.devicePixelRatio = 1;
   addTearDown(tester.view.reset);
   final controller = ModelViewController(

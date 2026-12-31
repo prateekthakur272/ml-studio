@@ -2,7 +2,9 @@ import 'package:material_ui/material_ui.dart';
 import 'package:ml_studio_ipc/ml_studio_ipc.dart';
 
 import '../../app/app_services.dart';
+import '../../components/chips.dart';
 import '../../components/buttons.dart';
+import '../../components/card.dart';
 import '../../components/charts.dart';
 import '../../components/layout.dart';
 import '../../components/modifiers.dart';
@@ -128,9 +130,13 @@ class _Header extends StatelessWidget {
           Row(
             children: [
               Expanded(
-                child: Row(
+                child: Wrap(
+                  spacing: 8,
+                  runSpacing: 4,
+                  crossAxisAlignment: WrapCrossAlignment.center,
                   children: [
-                    Flexible(
+                    ConstrainedBox(
+                      constraints: const BoxConstraints(maxWidth: 360),
                       child: T(
                         c.dataset.name,
                         size: 18,
@@ -138,9 +144,7 @@ class _Header extends StatelessWidget {
                         maxLines: 1,
                       ),
                     ),
-                    const SizedBox(width: 10),
                     StatusPill(label: d.format.toUpperCase(), color: p.accent),
-                    const SizedBox(width: 6),
                     StatusPill(label: taskLabel(d.task), color: p.accent),
                   ],
                 ),
@@ -265,7 +269,7 @@ class _Tile extends StatelessWidget {
         padding: const EdgeInsets.symmetric(horizontal: 14),
         decoration: BoxDecoration(
           color: p.field,
-          borderRadius: BorderRadius.circular(4),
+          borderRadius: BorderRadius.circular(kRadiusSurface),
           border: Border.all(
             color: hovered && onTap != null ? p.accent : p.border,
           ),
@@ -308,7 +312,7 @@ class _SplitTile extends StatelessWidget {
       padding: const EdgeInsets.symmetric(horizontal: 14),
       decoration: BoxDecoration(
         color: p.field,
-        borderRadius: BorderRadius.circular(4),
+        borderRadius: BorderRadius.circular(kRadiusSurface),
         border: Border.all(color: p.border),
       ),
       child: Column(
@@ -373,6 +377,8 @@ class SplitBar extends StatelessWidget {
         child: shown.isEmpty
             ? ColoredBox(color: p.border)
             : Row(
+                // Stretched: a box with no child would otherwise shrink to nothing.
+                crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
                   for (final e in shown)
                     Expanded(
@@ -405,28 +411,28 @@ class _Tabs extends StatelessWidget {
       height: 48,
       padding: const EdgeInsets.symmetric(horizontal: 20),
       alignment: Alignment.centerLeft,
-      decoration: BoxDecoration(
-        color: p.panel,
-        border: Border(bottom: BorderSide(color: p.border)),
-      ),
-      child: _Segments(
-        segments: [
-          for (final section in DatasetSection.values)
-            _Segment(
-              key: ValueKey('dataset-tab-${section.name}'),
-              label: section.label,
-              icon: iconOf(section),
-              count: switch (section) {
-                DatasetSection.samples => d.sampleCount,
-                DatasetSection.problems => d.problemCount,
-                _ => null,
-              },
-              alert: section == DatasetSection.problems && d.problemCount > 0,
-              selected: c.section == section,
-              onTap: () => c.show(section),
-            ),
-        ],
-        wide: true,
+      color: p.panel,
+      child: SingleChildScrollView(
+        scrollDirection: Axis.horizontal,
+        child: _Segments(
+          segments: [
+            for (final section in DatasetSection.values)
+              _Segment(
+                key: ValueKey('dataset-tab-${section.name}'),
+                label: section.label,
+                icon: iconOf(section),
+                count: switch (section) {
+                  DatasetSection.samples => d.sampleCount,
+                  DatasetSection.problems => d.problemCount,
+                  _ => null,
+                },
+                alert: section == DatasetSection.problems && d.problemCount > 0,
+                selected: c.section == section,
+                onTap: () => c.show(section),
+              ),
+          ],
+          wide: true,
+        ),
       ),
     );
   }
@@ -478,139 +484,136 @@ class _SamplesState extends State<_Samples> {
             color: p.panel,
             border: Border(bottom: BorderSide(color: p.border)),
           ),
-          child: Row(
-            children: [
-              Expanded(
-                child: SingleChildScrollView(
-                  scrollDirection: Axis.horizontal,
-                  child: Row(
-                    children: [
-                      _Segments(
-                        segments: [
-                          _Segment(
-                            key: const ValueKey('split-all'),
-                            label: 'All',
-                            count: d.sampleCount,
-                            selected: c.split.isEmpty,
-                            onTap: () => c.filter(split: ''),
-                          ),
-                          for (final e in d.splits.entries)
+          child: MinWidthScroll(
+            minWidth: 520,
+            child: Row(
+              children: [
+                Expanded(
+                  child: SingleChildScrollView(
+                    scrollDirection: Axis.horizontal,
+                    child: Row(
+                      children: [
+                        _Segments(
+                          segments: [
                             _Segment(
-                              key: ValueKey('split-${e.key}'),
-                              label: e.key,
-                              count: e.value,
-                              dot: splitColor(p, e.key),
-                              selected: c.split == e.key,
-                              onTap: () => c.filter(split: e.key),
+                              key: const ValueKey('split-all'),
+                              label: 'All',
+                              count: d.sampleCount,
+                              selected: c.split.isEmpty,
+                              onTap: () => c.filter(split: ''),
                             ),
+                            for (final e in d.splits.entries)
+                              _Segment(
+                                key: ValueKey('split-${e.key}'),
+                                label: e.key,
+                                count: e.value,
+                                dot: splitColor(p, e.key),
+                                selected: c.split == e.key,
+                                onTap: () => c.filter(split: e.key),
+                              ),
+                          ],
+                        ),
+                        if (d.classes.isNotEmpty) ...[
+                          const SizedBox(width: 10),
+                          SizedBox(
+                            width: 190,
+                            child: DropdownField<int>(
+                              key: const ValueKey('class-filter'),
+                              value: c.classIndex ?? -1,
+                              items: [
+                                (-1, 'All classes'),
+                                for (final k in d.classes) (k.index, k.name),
+                              ],
+                              onChanged: (v) => c.filter(
+                                classIndex: v == -1 ? null : v,
+                                allClasses: v == -1,
+                              ),
+                            ),
+                          ),
                         ],
-                      ),
-                      if (d.classes.isNotEmpty) ...[
-                        const SizedBox(width: 10),
-                        SizedBox(
-                          width: 190,
-                          child: DropdownField<int>(
-                            key: const ValueKey('class-filter'),
-                            value: c.classIndex ?? -1,
-                            items: [
-                              (-1, 'All classes'),
-                              for (final k in d.classes) (k.index, k.name),
-                            ],
-                            onChanged: (v) => c.filter(
-                              classIndex: v == -1 ? null : v,
-                              allClasses: v == -1,
+                        if (d.problemCount > 0) ...[
+                          const SizedBox(width: 10),
+                          AppChip(
+                            key: const ValueKey('problems-only'),
+                            label: 'Problems only',
+                            dot: p.warn,
+                            height: 32,
+                            selected: c.problemsOnly,
+                            onTap: () =>
+                                c.filter(problemsOnly: !c.problemsOnly),
+                          ),
+                        ],
+                        if (d.boxCount > 0 || d.task == 'detection') ...[
+                          const SizedBox(width: 12),
+                          SizedBox(
+                            width: 150,
+                            child: CheckRow(
+                              key: const ValueKey('annotated'),
+                              label: 'Annotated',
+                              value: c.annotated,
+                              bottom: 0,
+                              onChanged: c.setAnnotated,
                             ),
                           ),
-                        ),
+                        ],
                       ],
-                      if (d.problemCount > 0) ...[
-                        const SizedBox(width: 10),
-                        _Chip(
-                          key: const ValueKey('problems-only'),
-                          label: 'Problems only',
-                          dot: p.warn,
-                          selected: c.problemsOnly,
-                          onTap: () => c.filter(problemsOnly: !c.problemsOnly),
-                        ),
-                      ],
-                      if (d.boxCount > 0 || d.task == 'detection') ...[
-                        const SizedBox(width: 12),
-                        Container(
-                          width: 160,
-                          height: 30,
-                          padding: const EdgeInsets.symmetric(horizontal: 9),
-                          alignment: Alignment.center,
-                          decoration: BoxDecoration(
-                            color: p.field,
-                            borderRadius: BorderRadius.circular(4),
-                            border: Border.all(color: p.border),
-                          ),
-                          child: CheckRow(
-                            key: const ValueKey('annotated'),
-                            label: 'Annotated',
-                            value: c.annotated,
-                            bottom: 0,
-                            onChanged: c.setAnnotated,
-                          ),
-                        ),
-                      ],
-                    ],
+                    ),
                   ),
                 ),
-              ),
-              const SizedBox(width: 12),
-              _Segments(
-                segments: [
-                  for (final s in _ThumbSize.values)
-                    _Segment(
-                      key: ValueKey('thumb-${s.name}'),
-                      label: s.label,
-                      tip: s.tip,
-                      selected: _size == s,
-                      onTap: () => c.setThumb(s.name),
-                    ),
+                const SizedBox(width: 12),
+                _Segments(
+                  segments: [
+                    for (final s in _ThumbSize.values)
+                      _Segment(
+                        key: ValueKey('thumb-${s.name}'),
+                        label: s.label,
+                        tip: s.tip,
+                        selected: _size == s,
+                        onTap: () => c.setThumb(s.name),
+                      ),
+                  ],
+                ),
+                if (page != null) ...[
+                  Container(
+                    width: 1,
+                    height: 20,
+                    margin: const EdgeInsets.symmetric(horizontal: 12),
+                    color: p.border,
+                  ),
+                  T(
+                    page.total == 0
+                        ? 'Nothing matches'
+                        : '${grouped(c.offset + 1)}–'
+                              '${grouped(c.offset + page.samples.length)} of '
+                              '${grouped(page.total)}',
+                    key: const ValueKey('page-range'),
+                    size: 12,
+                    color: p.muted,
+                  ),
+                  const SizedBox(width: 4),
+                  IconBtn(
+                    key: const ValueKey('page-previous'),
+                    icon: Icons.chevron_left_rounded,
+                    tooltip: 'Previous page',
+                    size: 30,
+                    iconSize: 18,
+                    onClick: c.offset == 0
+                        ? null
+                        : () => c.filter(offset: c.offset - size),
+                  ),
+                  IconBtn(
+                    key: const ValueKey('page-next'),
+                    icon: Icons.chevron_right_rounded,
+                    tooltip: 'Next page',
+                    size: 30,
+                    iconSize: 18,
+                    onClick: c.offset + size >= page.total
+                        ? null
+                        : () => c.filter(offset: c.offset + size),
+                  ),
                 ],
-              ),
-              if (page != null) ...[
-                Container(
-                  width: 1,
-                  height: 20,
-                  margin: const EdgeInsets.symmetric(horizontal: 12),
-                  color: p.border,
-                ),
-                T(
-                  page.total == 0
-                      ? 'Nothing matches'
-                      : '${grouped(c.offset + 1)}–'
-                            '${grouped(c.offset + page.samples.length)} of '
-                            '${grouped(page.total)}',
-                  key: const ValueKey('page-range'),
-                  size: 12,
-                  color: p.muted,
-                ),
-                const SizedBox(width: 4),
-                IconBtn(
-                  key: const ValueKey('page-previous'),
-                  icon: Icons.chevron_left_rounded,
-                  tooltip: 'Previous page',
-                  size: 30,
-                  iconSize: 18,
-                  onClick: c.offset == 0
-                      ? null
-                      : () => c.filter(offset: c.offset - size),
-                ),
-                IconBtn(
-                  key: const ValueKey('page-next'),
-                  icon: Icons.chevron_right_rounded,
-                  tooltip: 'Next page',
-                  size: 30,
-                  iconSize: 18,
-                  onClick: c.offset + size >= page.total
-                      ? null
-                      : () => c.filter(offset: c.offset + size),
-                ),
               ],
-            ],
+            ),
           ),
         ),
         Expanded(
@@ -670,36 +673,32 @@ class _Segment {
   final VoidCallback onTap;
 }
 
-/// Choices side by side in one bordered group, one of them on.
+/// Choices side by side in one tray, one of them raised (or, for the views of a page, filled with the accent's tone).
 class _Segments extends StatelessWidget {
   const _Segments({required this.segments, this.wide = false});
 
   final List<_Segment> segments;
 
-  /// Roomier choices, for the views of a page.
+  /// The views of a page: roomier, and the chosen one filled with the accent's container tone.
   final bool wide;
 
   @override
   Widget build(BuildContext context) {
     final p = context.pal;
     return Container(
-      height: 30,
+      padding: const EdgeInsets.all(2),
       decoration: BoxDecoration(
         color: p.field,
-        borderRadius: BorderRadius.circular(4),
-        border: Border.all(color: p.border),
+        borderRadius: BorderRadius.circular(10),
       ),
-      child: ClipRRect(
-        borderRadius: BorderRadius.circular(3),
-        child: Row(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            for (var i = 0; i < segments.length; i++) ...[
-              if (i > 0) Container(width: 1, color: p.border),
-              _SegmentButton(segments[i], wide: wide),
-            ],
+      child: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          for (var i = 0; i < segments.length; i++) ...[
+            if (i > 0) const SizedBox(width: 2),
+            _SegmentButton(segments[i], wide: wide),
           ],
-        ),
+        ],
       ),
     );
   }
@@ -718,125 +717,89 @@ class _SegmentButton extends StatelessWidget {
       key: s.key,
       cursor: SystemMouseCursors.click,
       onTap: s.onTap,
-      builder: (context, hovered) => Container(
-        padding: EdgeInsets.symmetric(horizontal: wide ? 16 : 11),
-        alignment: Alignment.center,
-        color: s.selected
-            ? p.accent.withValues(alpha: 0.18)
-            : hovered
-            ? p.hover
-            : null,
-        child: Row(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            if (s.icon != null) ...[
-              Icon(
-                s.icon,
-                size: 15,
-                color: s.selected
-                    ? p.accent
-                    : s.alert
-                    ? p.warn
-                    : p.muted,
-              ),
-              const SizedBox(width: 7),
-            ],
-            if (s.dot != null) ...[
-              Container(
-                width: 7,
-                height: 7,
-                decoration: BoxDecoration(color: s.dot, shape: BoxShape.circle),
-              ),
-              const SizedBox(width: 6),
-            ],
-            T(
-              s.label,
-              size: 12,
-              // One weight, so choosing never changes the width.
-              weight: FontWeight.w500,
-              color: s.selected ? p.accent : p.muted,
-            ),
-            if (s.count != null) ...[
-              const SizedBox(width: 6),
-              if (s.alert)
+      builder: (context, hovered) {
+        final fg = s.selected
+            ? (wide ? p.selectedText : p.text)
+            : (hovered ? p.text : (s.alert ? p.warn : p.muted));
+        return Container(
+          height: 28,
+          padding: EdgeInsets.symmetric(horizontal: wide ? 14 : 11),
+          alignment: Alignment.center,
+          decoration: BoxDecoration(
+            color: s.selected
+                ? (wide ? p.selected : p.bg)
+                : hovered
+                ? p.hover
+                : null,
+            borderRadius: BorderRadius.circular(8),
+            boxShadow: s.selected && !wide
+                ? [
+                    BoxShadow(
+                      color: Colors.black.withValues(
+                        alpha: p.dark ? 0.5 : 0.12,
+                      ),
+                      blurRadius: 2,
+                      offset: const Offset(0, 1),
+                    ),
+                  ]
+                : null,
+          ),
+          child: Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              if (s.icon != null) ...[
+                Icon(
+                  s.icon,
+                  size: 15,
+                  color: s.selected && wide ? p.accent : fg,
+                ),
+                const SizedBox(width: 7),
+              ],
+              if (s.dot != null) ...[
                 Container(
-                  padding: const EdgeInsets.symmetric(horizontal: 6),
+                  width: 7,
+                  height: 7,
                   decoration: BoxDecoration(
-                    color: p.warn.withValues(alpha: 0.2),
-                    borderRadius: BorderRadius.circular(3),
+                    color: s.dot,
+                    shape: BoxShape.circle,
                   ),
-                  child: T(
-                    grouped(s.count!),
-                    size: 10.5,
-                    weight: FontWeight.w600,
-                    color: p.warn,
-                  ),
-                )
-              else
-                T(grouped(s.count!), size: 11, color: p.muted),
+                ),
+                const SizedBox(width: 6),
+              ],
+              T(
+                s.label,
+                size: 12.5,
+                // One weight, so choosing never changes the width.
+                weight: FontWeight.w500,
+                color: fg,
+                maxLines: 1,
+              ),
+              if (s.count != null) ...[
+                const SizedBox(width: 6),
+                if (s.alert)
+                  Container(
+                    padding: const EdgeInsets.symmetric(horizontal: 6),
+                    decoration: BoxDecoration(
+                      color: p.err,
+                      borderRadius: BorderRadius.circular(8),
+                    ),
+                    child: T(
+                      grouped(s.count!),
+                      size: 10.5,
+                      weight: FontWeight.w600,
+                      color: p.bg,
+                    ),
+                  )
+                else
+                  T(grouped(s.count!), size: 11, color: p.muted),
+              ],
             ],
-          ],
-        ),
-      ),
+          ),
+        );
+      },
     );
     if (s.tip != null) body = Tooltip(message: s.tip!, child: body);
     return body;
-  }
-}
-
-class _Chip extends StatelessWidget {
-  const _Chip({
-    super.key,
-    required this.label,
-    required this.selected,
-    required this.onTap,
-    this.dot,
-  });
-
-  final String label;
-  final Color? dot;
-  final bool selected;
-  final VoidCallback onTap;
-
-  @override
-  Widget build(BuildContext context) {
-    final p = context.pal;
-    return HoverBuilder(
-      cursor: SystemMouseCursors.click,
-      onTap: onTap,
-      builder: (context, hovered) => Container(
-        height: 30,
-        padding: const EdgeInsets.symmetric(horizontal: 10),
-        decoration: BoxDecoration(
-          color: selected
-              ? p.accent.withValues(alpha: 0.16)
-              : hovered
-              ? p.hover
-              : null,
-          borderRadius: BorderRadius.circular(4),
-          border: Border.all(color: selected ? p.accent : p.border),
-        ),
-        child: Row(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            if (dot != null) ...[
-              Container(
-                width: 7,
-                height: 7,
-                decoration: BoxDecoration(color: dot, shape: BoxShape.circle),
-              ),
-              const SizedBox(width: 6),
-            ],
-            T(
-              label,
-              size: 12,
-              weight: selected ? FontWeight.w600 : FontWeight.w400,
-              color: selected ? p.text : p.muted,
-            ),
-          ],
-        ),
-      ),
-    );
   }
 }
 
@@ -875,12 +838,12 @@ class _SampleTile extends StatelessWidget {
       builder: (context, hovered) => Container(
         decoration: BoxDecoration(
           color: p.panel,
-          borderRadius: BorderRadius.circular(4),
+          borderRadius: BorderRadius.circular(kRadiusSurface),
           // The same width either way: only the colour changes, so nothing moves.
           border: Border.all(color: hovered ? p.accent : p.border),
         ),
         child: ClipRRect(
-          borderRadius: BorderRadius.circular(3),
+          borderRadius: BorderRadius.circular(kRadiusSurface - 1),
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
@@ -1111,24 +1074,28 @@ class _Statistics extends StatelessWidget {
                     SplitBar(splits: d.splits, height: 10),
                     const SizedBox(height: 10),
                     BarList(
+                      name: 'Split',
+                      count: 'Samples',
                       rows: [
                         for (final e in d.splits.entries) (e.key, e.value, ''),
                       ],
                     ),
                   ],
                 ),
-                height: 65 + 24.0 * d.splits.length,
+                height: 105 + 34.0 * d.splits.length,
               ),
             if (classes.isNotEmpty)
               _card(
                 context,
                 detection ? 'Boxes per class' : 'Samples per class',
                 BarList(
+                  name: 'Class',
+                  count: detection ? 'Boxes' : 'Samples',
                   rows: [
                     for (final c in classes) (c.name, c.count, bySplit(c)),
                   ],
                 ),
-                height: 62 + 22.0 * classes.length,
+                height: 90 + 34.0 * classes.length,
                 note: imbalance == null
                     ? null
                     : imbalance >= 5
@@ -1274,7 +1241,7 @@ class _Problems extends StatelessWidget {
               padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
               decoration: BoxDecoration(
                 color: hovered && problem.sample != null ? p.hover : p.panel,
-                borderRadius: BorderRadius.circular(4),
+                borderRadius: BorderRadius.circular(kRadiusControl),
                 border: Border.all(color: p.border),
               ),
               child: Row(
@@ -1371,76 +1338,93 @@ class _SplitState extends State<_Split> {
     final own = widget.c.dataset.splitJson == null;
     final shares = _shares();
     final total = widget.d.sampleCount;
+    Widget card(List<Widget> children) => Align(
+      alignment: Alignment.centerLeft,
+      child: ConstrainedBox(
+        constraints: const BoxConstraints(maxWidth: 560),
+        child: AppCard(
+          margin: const EdgeInsets.only(bottom: 12),
+          padding: const EdgeInsets.all(16),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: children,
+          ),
+        ),
+      ),
+    );
     return ListView(
       padding: const EdgeInsets.only(bottom: 16),
       children: [
-        T(
-          own
-              ? "Using the dataset's own splits."
-              : "Using this project's split.",
-          size: 13,
-          weight: FontWeight.w600,
-        ),
-        const SizedBox(height: 8),
-        SizedBox(
-          width: 460,
-          child: SplitBar(splits: widget.d.splits, height: 10),
-        ),
-        const SizedBox(height: 6),
-        T(
-          [
-            for (final e in widget.d.splits.entries)
-              '${e.key}: ${grouped(e.value)}',
-          ].join(' · '),
-          size: 12,
-          color: p.muted,
-        ),
-        const SizedBox(height: 18),
-        T('Split it differently', size: 13, weight: FontWeight.w600),
-        const SizedBox(height: 8),
-        Wrap(
-          spacing: 8,
-          children: [
-            _field('Train %', _train, (v) => _train = v),
-            _field('Val %', _val, (v) => _val = v),
-            _field('Test %', _test, (v) => _test = v),
-            _field('Seed', _seed, (v) => _seed = v),
-          ],
-        ),
-        if (shares != null)
-          Padding(
-            padding: const EdgeInsets.only(top: 4, bottom: 4),
-            child: T(
-              'That makes about ${grouped((total * shares[0]).round())} to train, '
-              '${grouped((total * shares[1]).round())} to validate and '
-              '${grouped((total * shares[2]).round())} to test.',
-              key: const ValueKey('split-preview'),
-              size: 12,
-              color: p.muted,
-              maxLines: 2,
-            ),
+        card([
+          T(
+            own
+                ? "Using the dataset's own splits."
+                : "Using this project's split.",
+            size: 13,
+            weight: FontWeight.w600,
           ),
-        if (_problem case final problem?)
-          NoteBox(problem, kind: NoteKind.warning),
-        const SizedBox(height: 8),
-        Row(
-          children: [
-            Btn(label: 'Apply split', primary: true, onClick: _apply),
-            const SizedBox(width: 8),
-            if (!own)
-              Btn(
-                label: "Use the dataset's own",
-                outlined: true,
-                onClick: () => widget.c.setSplit(null),
+          const SizedBox(height: 8),
+          SizedBox(
+            width: double.infinity,
+            child: SplitBar(splits: widget.d.splits, height: 10),
+          ),
+          const SizedBox(height: 6),
+          T(
+            [
+              for (final e in widget.d.splits.entries)
+                '${e.key}: ${grouped(e.value)}',
+            ].join(' · '),
+            size: 12,
+            color: p.muted,
+          ),
+        ]),
+        card([
+          T('Split it differently', size: 13, weight: FontWeight.w600),
+          const SizedBox(height: 8),
+          Wrap(
+            spacing: 8,
+            children: [
+              _field('Train %', _train, (v) => _train = v),
+              _field('Val %', _val, (v) => _val = v),
+              _field('Test %', _test, (v) => _test = v),
+              _field('Seed', _seed, (v) => _seed = v),
+            ],
+          ),
+          if (shares != null)
+            Padding(
+              padding: const EdgeInsets.only(top: 4, bottom: 4),
+              child: T(
+                'That makes about ${grouped((total * shares[0]).round())} to train, '
+                '${grouped((total * shares[1]).round())} to validate and '
+                '${grouped((total * shares[2]).round())} to test.',
+                key: const ValueKey('split-preview'),
+                size: 12,
+                color: p.muted,
+                maxLines: 2,
               ),
-          ],
-        ),
-        const SizedBox(height: 10),
-        T(
-          'The split is stored in the app, for this project. The dataset is not changed.',
-          size: 11.5,
-          color: p.muted,
-        ),
+            ),
+          if (_problem case final problem?)
+            NoteBox(problem, kind: NoteKind.warning),
+          const SizedBox(height: 8),
+          Row(
+            children: [
+              Btn(label: 'Apply split', primary: true, onClick: _apply),
+              const SizedBox(width: 8),
+              if (!own)
+                Btn(
+                  label: "Use the dataset's own",
+                  outlined: true,
+                  onClick: () => widget.c.setSplit(null),
+                ),
+            ],
+          ),
+          const SizedBox(height: 10),
+          T(
+            'The split is stored in the app, for this project. The dataset is not changed.',
+            size: 11.5,
+            color: p.muted,
+          ),
+        ]),
       ],
     );
   }

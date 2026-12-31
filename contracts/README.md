@@ -48,3 +48,9 @@ host and the runtime agree on them by convention. They are next.
 
 The task messages replaced the earlier `task_type` and `*_json` fields of `mlstudio.runtime.v1` rather than adding to them
 (nothing outside this repository speaks to the runtime yet); from the first release, changes are additive only.
+
+## What an agent is offered (`mcp/tools.json`)
+
+A third interface, between an AI agent and the app: the tools of the Model Context Protocol server in `crates/studio-mcp`,
+with their input schemas. It is written out from the server's table by its test (`UPDATE_CONTRACT=1 cargo test` in
+`crates/studio-mcp`), so it cannot drift. Names do not change once published; arguments are added, not changed.

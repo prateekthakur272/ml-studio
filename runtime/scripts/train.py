@@ -124,10 +124,20 @@ class Pictures:
     """Resized pictures as uint8 tensors, kept in memory when they fit."""
 
     def __init__(self, torch, items: list, size: int, cache: bool):
-        self.torch, self.items, self.size = torch, items, size
-        self.cache = None
-        if cache:
-            self.cache = [self._read(path) for path, _ in items]
+        self.torch, self.size = torch, size
+        self.items, self.skipped, pictures = [], [], []
+        # Every picture is read once before training, so a bad file is left out and named
+        # instead of ending the run part-way through an epoch.
+        for item in items:
+            try:
+                picture = self._read(item[0])
+            except Exception:  # Pillow raises many kinds for a damaged file
+                self.skipped.append(item[0])
+                continue
+            self.items.append(item)
+            if cache:
+                pictures.append(picture)
+        self.cache = pictures if cache else None
 
     def _read(self, path: str):
         import numpy as np
@@ -242,6 +252,15 @@ def run(config: dict) -> None:
     started = time.monotonic()
     train = Pictures(torch, train_items, size, cache)
     val = Pictures(torch, val_items, size, cache)
+    skipped = train.skipped + val.skipped
+    if skipped:
+        names = ", ".join(Path(p).name for p in skipped[:5])
+        emit(
+            event="note",
+            text=f"Skipped {len(skipped)} image(s) that could not be read: {names}",
+        )
+    if not len(train) or not len(val):
+        fail("No image in the train or the validation split could be read.")
     emit(event="note", text=f"Read {len(train)} training and {len(val)} validation images.")
 
     name = config.get("optimizer", "adamw")

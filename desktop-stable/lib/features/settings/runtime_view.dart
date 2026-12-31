@@ -7,6 +7,8 @@ import 'package:ml_studio_ipc/ml_studio_ipc.dart';
 
 import '../../app/app_services.dart';
 import '../../app/commands/app_command.dart';
+import '../agents/agents_page.dart';
+import '../playground/playground_widgets.dart' show Segmented, SegmentItem;
 import '../../components/buttons.dart';
 import '../../components/layout.dart';
 import '../../components/modifiers.dart';
@@ -53,6 +55,7 @@ enum _Section {
   appearance('Appearance', Icons.palette_outlined),
   runtime('Runtime', Icons.memory_rounded),
   startup('Startup', Icons.rocket_launch_outlined),
+  agents('Agents', Icons.smart_toy_outlined),
   updates('Updates', Icons.update_rounded),
   storage('Storage', Icons.folder_outlined),
   about('About', Icons.info_outline_rounded);
@@ -79,15 +82,16 @@ class RuntimeView extends StatefulWidget {
 }
 
 class _RuntimeViewState extends State<RuntimeView> {
-  final _scroll = ScrollController();
-  final _keys = {for (final s in _Section.values) s: GlobalKey()};
-  _Section _current = _Section.appearance;
+  late _Section _current;
   StreamSubscription<WorkerState>? _changes;
 
   @override
   void initState() {
     super.initState();
-    _scroll.addListener(_spy);
+    // A worker that failed is why most people open Settings: start on its page.
+    _current = widget.worker.state == WorkerState.failed
+        ? _Section.runtime
+        : _Section.appearance;
     _changes = widget.worker.changes.listen((_) {
       if (mounted) setState(() {});
     });
@@ -107,39 +111,51 @@ class _RuntimeViewState extends State<RuntimeView> {
   @override
   void dispose() {
     _changes?.cancel();
-    _scroll.dispose();
     super.dispose();
   }
 
-  /// Marks the section nearest the top of the page as the one being read.
-  void _spy() {
-    final box = context.findRenderObject() as RenderBox?;
-    if (box == null) return;
-    _Section? best;
-    for (final section in _Section.values) {
-      final at = _keys[section]!.currentContext?.findRenderObject();
-      if (at is! RenderBox || !at.attached) continue;
-      final top = at.localToGlobal(Offset.zero, ancestor: box).dy;
-      if (top <= 140) best = section;
-    }
-    if (best != null && best != _current) setState(() => _current = best!);
+  /// The page of the section chosen: a title and its card, nothing else.
+  Widget _page(_Section section) {
+    final p = context.pal;
+    return ListView(
+      key: ValueKey('settings-page-${section.name}'),
+      padding: const EdgeInsets.all(24),
+      children: [
+        Center(
+          child: ConstrainedBox(
+            constraints: const BoxConstraints(maxWidth: 740),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                Padding(
+                  padding: const EdgeInsets.only(bottom: 14),
+                  child: Row(
+                    children: [
+                      Icon(section.icon, size: 20, color: p.accent),
+                      const SizedBox(width: 10),
+                      T(section.label, size: 20, weight: FontWeight.w600),
+                    ],
+                  ),
+                ),
+                switch (section) {
+                  _Section.appearance => _AppearanceCard(
+                    themeController: widget.themeController,
+                  ),
+                  _Section.runtime => _RuntimeCard(worker: widget.worker),
+                  _Section.startup => const StartupCard(),
+                  _Section.agents => const AgentsCard(),
+                  _Section.updates => const UpdatesCard(),
+                  _Section.storage => const _StorageCard(),
+                  _Section.about => const AboutCard(),
+                },
+                const SizedBox(height: 24),
+              ],
+            ),
+          ),
+        ),
+      ],
+    );
   }
-
-  Future<void> _goTo(_Section section) async {
-    setState(() => _current = section);
-    final target = _keys[section]!.currentContext;
-    if (target != null) {
-      await Scrollable.ensureVisible(
-        target,
-        duration: const Duration(milliseconds: 220),
-        curve: Curves.easeOutCubic,
-        alignment: 0,
-      );
-    }
-  }
-
-  Widget _anchored(_Section section, Widget child) =>
-      KeyedSubtree(key: _keys[section], child: child);
 
   @override
   Widget build(BuildContext context) {
@@ -147,41 +163,35 @@ class _RuntimeViewState extends State<RuntimeView> {
     return LayoutBuilder(
       builder: (context, size) {
         final wide = size.maxWidth >= 760;
-        final cards = ListView(
-          controller: _scroll,
-          padding: const EdgeInsets.all(24),
-          children: [
-            Center(
-              child: ConstrainedBox(
-                constraints: const BoxConstraints(maxWidth: 740),
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.stretch,
-                  children: [
-                    _anchored(
-                      _Section.appearance,
-                      _AppearanceCard(themeController: widget.themeController),
-                    ),
-                    const SizedBox(height: 16),
-                    _anchored(
-                      _Section.runtime,
-                      _RuntimeCard(worker: widget.worker),
-                    ),
-                    const SizedBox(height: 16),
-                    _anchored(_Section.startup, const StartupCard()),
-                    const SizedBox(height: 16),
-                    _anchored(_Section.updates, const UpdatesCard()),
-                    const SizedBox(height: 16),
-                    _anchored(_Section.storage, const _StorageCard()),
-                    const SizedBox(height: 16),
-                    _anchored(_Section.about, const AboutCard()),
-                    const SizedBox(height: 24),
-                  ],
+        if (!wide) {
+          // Too narrow for a list beside the page: the sections are a row above it.
+          return Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              Padding(
+                padding: const EdgeInsets.fromLTRB(16, 12, 16, 0),
+                child: SingleChildScrollView(
+                  scrollDirection: Axis.horizontal,
+                  child: Segmented<_Section>(
+                    tint: true,
+                    value: _current,
+                    onChanged: (v) => setState(() => _current = v),
+                    items: [
+                      for (final section in _Section.values)
+                        SegmentItem(
+                          section,
+                          section.label,
+                          icon: section.icon,
+                          key: ValueKey('settings-${section.name}'),
+                        ),
+                    ],
+                  ),
                 ),
               ),
-            ),
-          ],
-        );
-        if (!wide) return cards;
+              Expanded(child: _page(_current)),
+            ],
+          );
+        }
         return Row(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
@@ -202,7 +212,7 @@ class _RuntimeViewState extends State<RuntimeView> {
                       _NavItem(
                         section: section,
                         selected: section == _current,
-                        onTap: () => _goTo(section),
+                        onTap: () => setState(() => _current = section),
                         badge:
                             section == _Section.runtime &&
                                 widget.worker.state == WorkerState.failed
@@ -213,7 +223,7 @@ class _RuntimeViewState extends State<RuntimeView> {
                 ),
               ),
             ),
-            Expanded(child: cards),
+            Expanded(child: _page(_current)),
           ],
         );
       },
@@ -246,22 +256,26 @@ class _NavItem extends StatelessWidget {
         padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
         decoration: BoxDecoration(
           color: selected
-              ? p.accent.withValues(alpha: 0.12)
+              ? p.selected
               : hovered
               ? p.hover
               : Colors.transparent,
-          borderRadius: BorderRadius.circular(4),
+          borderRadius: BorderRadius.circular(kRadiusControl),
         ),
         child: Row(
           children: [
-            Icon(section.icon, size: 15, color: selected ? p.accent : p.muted),
+            Icon(
+              section.icon,
+              size: 16,
+              color: selected ? p.selectedText : p.muted,
+            ),
             const SizedBox(width: 10),
             Expanded(
               child: T(
                 section.label,
                 size: 12.5,
-                weight: selected ? FontWeight.w600 : FontWeight.w400,
-                color: selected ? p.accent : p.text,
+                weight: FontWeight.w500,
+                color: selected ? p.selectedText : p.text,
               ),
             ),
             if (badge != null)
@@ -288,40 +302,40 @@ class _AppearanceCard extends StatelessWidget {
     builder: (context, _) => SettingsCard(
       title: 'Appearance',
       children: [
-        Row(
-          children: [
-            for (final (mode, title, subtitle, icon) in [
-              (
+        Align(
+          alignment: Alignment.centerLeft,
+          child: Segmented<ThemeMode>(
+            tint: true,
+            value: themeController.mode,
+            onChanged: (mode) => themeController.mode = mode,
+            items: const [
+              SegmentItem(
                 ThemeMode.system,
                 'System',
-                'Match OS look',
-                Icons.brightness_auto_rounded,
+                icon: Icons.brightness_auto_rounded,
               ),
-              (
+              SegmentItem(
                 ThemeMode.dark,
                 'Dark',
-                'Charcoal palette',
-                Icons.dark_mode_rounded,
+                icon: Icons.dark_mode_rounded,
               ),
-              (
+              SegmentItem(
                 ThemeMode.light,
                 'Light',
-                'Daylight palette',
-                Icons.light_mode_rounded,
+                icon: Icons.light_mode_rounded,
               ),
-            ]) ...[
-              Expanded(
-                child: _ThemeOptionCard(
-                  title: title,
-                  subtitle: subtitle,
-                  icon: icon,
-                  selected: themeController.mode == mode,
-                  onTap: () => themeController.mode = mode,
-                ),
-              ),
-              if (mode != ThemeMode.light) const SizedBox(width: 10),
             ],
-          ],
+          ),
+        ),
+        const SizedBox(height: 8),
+        T(
+          switch (themeController.mode) {
+            ThemeMode.system => 'Follows the look of the operating system.',
+            ThemeMode.dark => 'The charcoal palette.',
+            ThemeMode.light => 'The daylight palette.',
+          },
+          size: 12,
+          color: context.pal.muted,
         ),
       ],
     ),
@@ -407,8 +421,7 @@ class _RuntimeCard extends StatelessWidget {
               padding: const EdgeInsets.all(12),
               decoration: BoxDecoration(
                 color: p.err.withValues(alpha: 0.10),
-                borderRadius: BorderRadius.circular(4),
-                border: Border.all(color: p.err.withValues(alpha: 0.35)),
+                borderRadius: BorderRadius.circular(10),
               ),
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
@@ -695,66 +708,6 @@ class _StorageCard extends StatelessWidget {
           ],
         ),
       ],
-    );
-  }
-}
-
-class _ThemeOptionCard extends StatelessWidget {
-  const _ThemeOptionCard({
-    required this.title,
-    required this.subtitle,
-    required this.icon,
-    required this.selected,
-    required this.onTap,
-  });
-
-  final String title;
-  final String subtitle;
-  final IconData icon;
-  final bool selected;
-  final VoidCallback onTap;
-
-  @override
-  Widget build(BuildContext context) {
-    final p = context.pal;
-    return HoverBuilder(
-      cursor: SystemMouseCursors.click,
-      onTap: onTap,
-      builder: (context, hovered) => Container(
-        padding: const EdgeInsets.all(12),
-        decoration: BoxDecoration(
-          color: selected
-              ? p.accent.withValues(alpha: 0.12)
-              : (hovered ? p.hover : p.field),
-          borderRadius: BorderRadius.circular(4),
-          border: Border.all(
-            color: selected ? p.accent : p.border,
-            width: selected ? 1.5 : 1,
-          ),
-        ),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Row(
-              children: [
-                Icon(icon, size: 15, color: selected ? p.accent : p.muted),
-                const Spacer(),
-                if (selected)
-                  Icon(Icons.check_circle_rounded, size: 15, color: p.accent),
-              ],
-            ),
-            const SizedBox(height: 10),
-            T(
-              title,
-              size: 13,
-              weight: FontWeight.w600,
-              color: selected ? p.accent : p.text,
-            ),
-            const SizedBox(height: 2),
-            T(subtitle, size: 11.5, color: p.muted),
-          ],
-        ),
-      ),
     );
   }
 }

@@ -20,6 +20,7 @@ use std::sync::{Arc, Mutex};
 
 use serde_json::{json, Value};
 use studio_host::{App, Platform};
+use studio_mcp::Mcp;
 
 type Callback = extern "C" fn(message: *const c_char, user: *mut c_void);
 
@@ -60,6 +61,8 @@ impl Platform for Embedder {
 pub struct Host {
     runtime: tokio::runtime::Runtime,
     app: App,
+    /// The agents' server (Model Context Protocol), which the app switches on and off.
+    mcp: Mcp,
     notify: Notify,
     closed: Closed,
 }
@@ -116,12 +119,17 @@ pub unsafe extern "C" fn mls_start(
     };
     let platform = Arc::new(Embedder { notify, resources });
     match runtime.block_on(App::start(&data_dir, platform)) {
-        Ok(app) => Box::into_raw(Box::new(Host {
-            runtime,
-            app,
-            notify,
-            closed: Closed::default(),
-        })),
+        Ok(app) => {
+            let mcp = Mcp::new(app.clone(), &data_dir);
+            runtime.block_on(mcp.start_if_enabled());
+            Box::into_raw(Box::new(Host {
+                runtime,
+                app,
+                mcp,
+                notify,
+                closed: Closed::default(),
+            }))
+        }
         Err(message) => fail(message),
     }
 }
@@ -142,9 +150,10 @@ pub unsafe extern "C" fn mls_call(
     let command = CStr::from_ptr(command).to_string_lossy().into_owned();
     let args = CStr::from_ptr(args).to_string_lossy().into_owned();
     let app = host.app.clone();
+    let mcp = host.mcp.clone();
     let closed = host.closed.clone();
     host.runtime.spawn(async move {
-        let reply = run(&app, &command, &args, id, notify, closed).await;
+        let reply = run(&app, &mcp, &command, &args, id, notify, closed).await;
         notify.send(match reply {
             Ok(value) => json!({"t": "reply", "id": id, "ok": value}),
             Err(error) => json!({"t": "reply", "id": id, "error": error}),
@@ -154,6 +163,7 @@ pub unsafe extern "C" fn mls_call(
 
 async fn run(
     app: &App,
+    mcp: &Mcp,
     command: &str,
     args: &str,
     id: u64,
@@ -166,6 +176,13 @@ async fn run(
         serde_json::from_str(args)
             .map_err(|e| error_json(format!("The request is not valid JSON: {e}")))?
     };
+    if command.starts_with("mcp_") {
+        return match mcp.command(command, args).await {
+            Some(Ok(value)) => Ok(value),
+            Some(Err(error)) => Err(serde_json::to_value(error).unwrap_or(Value::Null)),
+            None => Err(error_json(format!("There is no command named {command}."))),
+        };
+    }
     let sink: studio_host::api::Sink = Arc::new(move |item| {
         if closed.lock().unwrap().contains(&id) {
             return false;
@@ -192,6 +209,7 @@ fn error_json(message: String) -> Value {
 #[no_mangle]
 pub unsafe extern "C" fn mls_shutdown(host: *mut Host) {
     let host = Box::from_raw(host);
+    host.runtime.block_on(host.mcp.shutdown());
     host.runtime.block_on(host.app.shutdown());
     host.runtime
         .shutdown_timeout(std::time::Duration::from_secs(2));

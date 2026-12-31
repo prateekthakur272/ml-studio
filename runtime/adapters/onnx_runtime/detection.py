@@ -52,6 +52,8 @@ class Declared:
     names: list[str] | None = None
     # The exporter (Ultralytics records a stride) fixes the preprocessing too.
     fixed_input: bool = False
+    # The model subtracts the mean and divides by the deviation itself.
+    normalises: bool = False
 
 
 def settings(options: dict) -> Settings:
@@ -108,7 +110,18 @@ def declared(session) -> Declared:
         except (ValueError, SyntaxError, KeyError, TypeError, RecursionError):
             pass
     detector = metadata.get("task") == "detect"
-    return Declared(detector, names, detector and "stride" in metadata)
+    # What ML Studio trains or builds from weights carries the normalisation inside.
+    normalises = metadata.get("trained_by") == "ML Studio"
+    return Declared(detector, names, detector and "stride" in metadata, normalises)
+
+
+def own_normalisation(options: dict) -> dict:
+    """Pixels as 0 to 1, for a model that normalises them itself: normalising here as well would do
+    it twice."""
+    return {**options, "normalize": {"preset": "unit"}, "channel_order": "rgb"}
+
+
+OWN_NORMALISATION = "This model normalises its own input, so pixels were fed as 0 to 1."
 
 
 def fixed_options(options: dict) -> dict:

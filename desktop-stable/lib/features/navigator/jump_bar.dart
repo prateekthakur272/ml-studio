@@ -85,28 +85,25 @@ class JumpBar extends StatelessWidget {
     final p = context.pal;
     return Container(
       key: const ValueKey('jump-bar'),
-      height: 26,
-      padding: const EdgeInsets.symmetric(horizontal: 6),
-      decoration: BoxDecoration(
-        color: p.bg,
-        border: Border(bottom: BorderSide(color: p.border)),
-      ),
+      height: 32,
+      padding: const EdgeInsets.symmetric(horizontal: 8),
+      color: p.bg,
       child: Row(
         children: [
           IconBtn(
             key: const ValueKey('jump-back'),
             tooltip: 'Go back',
             icon: Icons.chevron_left_rounded,
-            size: 22,
-            iconSize: 16,
+            size: 24,
+            iconSize: 17,
             onClick: canGoBack ? onBack : null,
           ),
           IconBtn(
             key: const ValueKey('jump-forward'),
             tooltip: 'Go forward',
             icon: Icons.chevron_right_rounded,
-            size: 22,
-            iconSize: 16,
+            size: 24,
+            iconSize: 17,
             onClick: canGoForward ? onForward : null,
           ),
           const SizedBox(width: 6),
@@ -134,7 +131,7 @@ class JumpBar extends StatelessWidget {
                           ),
                           decoration: BoxDecoration(
                             color: hovered ? p.hover : null,
-                            borderRadius: BorderRadius.circular(4),
+                            borderRadius: BorderRadius.circular(6),
                           ),
                           child: Row(
                             mainAxisSize: MainAxisSize.min,
@@ -150,9 +147,7 @@ class JumpBar extends StatelessWidget {
                               T(
                                 s.label,
                                 size: 11.5,
-                                weight: i == segments.length - 1
-                                    ? FontWeight.w600
-                                    : FontWeight.w500,
+                                weight: FontWeight.w500,
                                 color: i == segments.length - 1
                                     ? p.text
                                     : p.muted,

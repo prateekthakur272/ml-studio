@@ -1,5 +1,6 @@
 """Training through the task system, on a project's own Python (with torch)."""
 
+import importlib.util
 import json
 import sys
 import threading
@@ -11,6 +12,7 @@ import pytest
 from PIL import Image
 
 from adapters.evaluation import evaluate
+from adapters.onnx_runtime import detection
 from services import conversion, tasks, training
 
 
@@ -210,3 +212,46 @@ def test_a_named_interpreter_that_is_missing_or_relative_is_an_error_not_a_fallb
     # Nothing named is an error: the runtime does not look in the project for an environment.
     with pytest.raises(conversion.ConversionError, match="No Python was given"):
         conversion.project_python(None)
+
+
+def test_a_picture_that_cannot_be_read_is_left_out_and_named(tmp_path):
+    path = Path(__file__).resolve().parents[1] / "scripts" / "train.py"
+    spec = importlib.util.spec_from_file_location("train_script", path)
+    script = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(script)
+
+    class Tensor:
+        def __init__(self, array):
+            self.array = array
+
+        def permute(self, *order):
+            return self.array.transpose(order)
+
+    class Torch:
+        from_numpy = Tensor
+
+    good, broken = tmp_path / "good.png", tmp_path / "broken.jpg"
+    Image.new("RGB", (8, 8)).save(good)
+    broken.write_bytes(b"not a picture")
+    items = [[str(broken), 0], [str(good), 1], [str(tmp_path / "gone.jpg"), 0]]
+    for cache in (True, False):
+        pictures = script.Pictures(Torch, items, 4, cache)
+        assert pictures.items == [[str(good), 1]]
+        assert [Path(p).name for p in pictures.skipped] == ["broken.jpg", "gone.jpg"]
+        assert pictures.get(0).shape == (3, 4, 4)
+
+
+def test_a_model_the_app_made_is_not_normalised_a_second_time():
+    options = {"resize": "stretch", "normalize": {"preset": "imagenet"}}
+    changed = detection.own_normalisation(options)
+    assert changed["normalize"] == {"preset": "unit"} and changed["resize"] == "stretch"
+
+    class Session:
+        def __init__(self, **metadata):
+            self.metadata = metadata
+
+        def get_modelmeta(self):
+            return type("Meta", (), {"custom_metadata_map": self.metadata})()
+
+    assert detection.declared(Session(trained_by="ML Studio")).normalises
+    assert not detection.declared(Session()).normalises

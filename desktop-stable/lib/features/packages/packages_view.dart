@@ -3,6 +3,8 @@ import 'dart:async';
 import 'package:material_ui/material_ui.dart';
 import 'package:ml_studio_domain/ml_studio_domain.dart';
 
+import '../../components/modifiers.dart';
+import '../../components/card.dart';
 import '../../components/buttons.dart';
 import '../../components/layout.dart';
 import '../../components/text.dart';
@@ -361,29 +363,24 @@ class _PackagesViewState extends State<PackagesView> {
               key: const ValueKey('packages-progress'),
               value: state.progress > 0 ? state.progress : null,
               minHeight: 4,
-              backgroundColor: p.border,
-              color: p.accent,
             ),
             if (state.log.isNotEmpty) ...[
               const SizedBox(height: 8),
-              InkWell(
-                onTap: () => setState(() => _showLog = !_showLog),
-                child: T(
-                  _showLog ? 'Hide details' : 'Show details',
-                  size: 11.5,
-                  color: p.accent,
+              Align(
+                alignment: Alignment.centerLeft,
+                child: Btn(
+                  label: _showLog ? 'Hide details' : 'Show details',
+                  flat: true,
+                  height: 26,
+                  onClick: () => setState(() => _showLog = !_showLog),
                 ),
               ),
               if (_showLog)
-                Container(
+                AppCard(
                   constraints: const BoxConstraints(maxHeight: 160),
                   margin: const EdgeInsets.only(top: 6),
                   padding: const EdgeInsets.all(8),
-                  decoration: BoxDecoration(
-                    color: p.field,
-                    borderRadius: BorderRadius.circular(4),
-                    border: Border.all(color: p.border),
-                  ),
+                  field: true,
                   child: SingleChildScrollView(
                     reverse: true,
                     child: MonoText(
@@ -674,69 +671,80 @@ class _PackagesViewState extends State<PackagesView> {
                 color: p.muted,
               ),
             ),
-          for (final package in shown)
-            Padding(
+          for (final (i, package) in shown.indexed)
+            HoverBuilder(
               key: ValueKey('installed-${normalisedName(package.name)}'),
-              padding: const EdgeInsets.symmetric(vertical: 3),
-              child: Row(
-                children: [
-                  Expanded(
-                    child: Row(
-                      children: [
-                        Flexible(
-                          child: T(
-                            package.name,
-                            size: 13,
-                            weight: package.direct
-                                ? FontWeight.w600
-                                : FontWeight.w400,
-                            color: package.direct || package.locked
-                                ? p.text
-                                : p.muted,
+              cursor: SystemMouseCursors.basic,
+              builder: (context, hovered) => Container(
+                constraints: const BoxConstraints(minHeight: 38),
+                padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+                decoration: BoxDecoration(
+                  color: hovered ? p.hover : null,
+                  borderRadius: BorderRadius.circular(kRadiusControl),
+                  border: i == 0
+                      ? null
+                      : Border(top: BorderSide(color: p.border)),
+                ),
+                child: Row(
+                  children: [
+                    Expanded(
+                      child: Row(
+                        children: [
+                          Flexible(
+                            child: T(
+                              package.name,
+                              size: 13,
+                              weight: package.direct
+                                  ? FontWeight.w600
+                                  : FontWeight.w400,
+                              color: package.direct || package.locked
+                                  ? p.text
+                                  : p.muted,
+                            ),
                           ),
+                          const SizedBox(width: 8),
+                          MonoText(package.version, size: 11.5, color: p.muted),
+                        ],
+                      ),
+                    ),
+                    if (package.locked)
+                      Tooltip(
+                        message:
+                            'ML Studio’s own services run on this environment '
+                            'and need it',
+                        child: T(
+                          'part of ML Studio’s runtime',
+                          size: 11,
+                          color: p.muted,
                         ),
-                        const SizedBox(width: 8),
-                        MonoText(package.version, size: 11.5, color: p.muted),
-                      ],
-                    ),
-                  ),
-                  if (package.locked)
-                    Tooltip(
-                      message:
-                          'ML Studio’s own services run on this environment '
-                          'and need it',
-                      child: T(
-                        'part of ML Studio’s runtime',
-                        size: 11,
-                        color: p.muted,
+                      )
+                    else if (!package.direct)
+                      T('needed by another package', size: 11, color: p.muted)
+                    else if (requiredPackages.contains(
+                      normalisedName(package.name),
+                    ))
+                      Tooltip(
+                        message: 'Notebooks cannot run without it',
+                        child: T(
+                          'needed for notebooks',
+                          size: 11,
+                          color: p.muted,
+                        ),
+                      )
+                    else
+                      IconBtn(
+                        key: ValueKey('remove-${normalisedName(package.name)}'),
+                        icon: Icons.delete_outline_rounded,
+                        tooltip: 'Remove ${package.name}',
+                        size: 26,
+                        iconSize: 15,
+                        color: p.err,
+                        onClick: working
+                            ? null
+                            : () => _c.remove(_project, [package.name]),
                       ),
-                    )
-                  else if (!package.direct)
-                    T('needed by another package', size: 11, color: p.muted)
-                  else if (requiredPackages.contains(
-                    normalisedName(package.name),
-                  ))
-                    Tooltip(
-                      message: 'Notebooks cannot run without it',
-                      child: T(
-                        'needed for notebooks',
-                        size: 11,
-                        color: p.muted,
-                      ),
-                    )
-                  else
-                    IconBtn(
-                      key: ValueKey('remove-${normalisedName(package.name)}'),
-                      icon: Icons.delete_outline_rounded,
-                      tooltip: 'Remove ${package.name}',
-                      size: 26,
-                      iconSize: 15,
-                      color: p.err,
-                      onClick: working
-                          ? null
-                          : () => _c.remove(_project, [package.name]),
-                    ),
-                ],
+                  ],
+                ),
               ),
             ),
         ],

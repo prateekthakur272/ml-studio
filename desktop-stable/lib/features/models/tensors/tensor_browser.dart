@@ -1,7 +1,11 @@
 import 'package:material_ui/material_ui.dart';
 import 'package:ml_studio_domain/ml_studio_domain.dart';
 
+import '../../playground/playground_widgets.dart'
+    show DropdownField, NoteBox, NoteKind, SegmentItem, Segmented;
 import '../../../components/buttons.dart';
+import '../../../components/chips.dart';
+import '../../../components/fields.dart';
 import '../../../components/layout.dart';
 import '../../../components/modifiers.dart';
 import '../../../components/text.dart';
@@ -109,10 +113,15 @@ class _TensorBrowserState extends State<TensorBrowser> {
         'The network itself is built by the program that loads the file',
       _ => 'How they connect is not in the file',
     };
+    final chats =
+        c.ir.sourceFormat == 'gguf' &&
+        widget.onOpenPlayground != null &&
+        widget.playgroundReason == null;
     return (
       "This file holds weights, not the model's structure",
       'It stores named arrays of numbers. $how, so ML Studio can list and '
-          'inspect the tensors but cannot draw a graph or run the model.',
+          'inspect the tensors but cannot draw a graph'
+          '${chats ? '. You can chat with it in the Playground.' : ' or run the model.'}',
     );
   }
 
@@ -139,31 +148,11 @@ class _TensorBrowserState extends State<TensorBrowser> {
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
-            Container(
+            NoteBox(
+              body,
               key: const ValueKey('weights-banner'),
-              padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
-              decoration: BoxDecoration(
-                color: p.warn.withValues(alpha: 0.12),
-                borderRadius: BorderRadius.circular(4),
-                border: Border.all(color: p.warn.withValues(alpha: 0.45)),
-              ),
-              child: Row(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Icon(Icons.info_outline_rounded, size: 16, color: p.warn),
-                  const SizedBox(width: 8),
-                  Expanded(
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        T(title, size: 12.5, weight: FontWeight.w700),
-                        const SizedBox(height: 2),
-                        T(body, size: 11.5, color: p.muted, maxLines: 4),
-                      ],
-                    ),
-                  ),
-                ],
-              ),
+              title: title,
+              kind: NoteKind.warning,
             ),
             const SizedBox(height: 10),
             Wrap(
@@ -230,12 +219,29 @@ class _TensorBrowserState extends State<TensorBrowser> {
               runSpacing: 6,
               crossAxisAlignment: WrapCrossAlignment.center,
               children: [
-                _tabButton(context, BrowserTab.tensors, 'Tensors'),
-                _tabButton(context, BrowserTab.details, 'Format details'),
-                _tabButton(
-                  context,
-                  BrowserTab.warnings,
-                  'Warnings (${c.ir.warnings.length})',
+                Segmented<BrowserTab>(
+                  tint: true,
+                  value: c.tab,
+                  onChanged: c.showTab,
+                  items: [
+                    SegmentItem(
+                      BrowserTab.tensors,
+                      'Tensors',
+                      key: const ValueKey('browser-tab-tensors'),
+                    ),
+                    SegmentItem(
+                      BrowserTab.details,
+                      'Format details',
+                      key: const ValueKey('browser-tab-details'),
+                    ),
+                    SegmentItem(
+                      BrowserTab.warnings,
+                      'Warnings',
+                      count: c.ir.warnings.length,
+                      badgeColor: c.ir.warnings.isEmpty ? null : p.warn,
+                      key: const ValueKey('browser-tab-warnings'),
+                    ),
+                  ],
                 ),
                 Padding(
                   padding: const EdgeInsets.only(left: 6),
@@ -275,38 +281,13 @@ class _TensorBrowserState extends State<TensorBrowser> {
     required String label,
     required bool active,
     required VoidCallback onTap,
-  }) => HoverBuilder(
+  }) => AppChip(
     key: key,
-    cursor: SystemMouseCursors.click,
+    label: label,
+    selected: active,
     onTap: onTap,
-    builder: (context, hovered) => Container(
-      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
-      decoration: BoxDecoration(
-        color: active
-            ? p.accent.withValues(alpha: 0.14)
-            : (hovered ? p.hover : Colors.transparent),
-        borderRadius: BorderRadius.circular(4),
-        border: Border.all(
-          color: active ? p.accent.withValues(alpha: 0.5) : p.border,
-        ),
-      ),
-      child: T(
-        label,
-        size: 11.5,
-        weight: active ? FontWeight.w600 : FontWeight.w500,
-        color: active ? p.accent : p.text,
-      ),
-    ),
+    height: 32,
   );
-
-  Widget _tabButton(BuildContext context, BrowserTab tab, String label) =>
-      _chip(
-        context.pal,
-        key: ValueKey('browser-tab-${tab.name}'),
-        label: label,
-        active: c.tab == tab,
-        onTap: () => c.showTab(tab),
-      );
 
   Widget _warnings(BuildContext context) {
     final p = context.pal;
@@ -376,33 +357,13 @@ class _TensorBrowserState extends State<TensorBrowser> {
     required List<(V, String)> items,
     required ValueChanged<V> onChanged,
   }) {
-    final p = context.pal;
-    return Container(
-      height: 28,
-      padding: const EdgeInsets.symmetric(horizontal: 8),
-      decoration: BoxDecoration(
-        color: p.field,
-        borderRadius: BorderRadius.circular(4),
-        border: Border.all(color: p.border),
-      ),
-      child: DropdownButtonHideUnderline(
-        child: DropdownButton<V>(
-          key: key,
-          value: value,
-          isDense: true,
-          dropdownColor: p.panel,
-          style: TextStyle(
-            fontSize: 11.5,
-            color: p.text,
-            fontFamily: Theme.of(context).textTheme.bodyMedium?.fontFamily,
-          ),
-          iconSize: 15,
-          items: [
-            for (final (v, label) in items)
-              DropdownMenuItem(value: v, child: T(label, size: 11.5)),
-          ],
-          onChanged: (v) => onChanged(v as V),
-        ),
+    return SizedBox(
+      width: 140,
+      child: DropdownField<V>(
+        key: key,
+        value: value,
+        items: items,
+        onChanged: onChanged,
       ),
     );
   }
@@ -414,12 +375,10 @@ class _TensorBrowserState extends State<TensorBrowser> {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          CompactTextField(
+          SearchField(
             fieldKey: const ValueKey('tensor-search'),
             controller: _search,
-            height: 30,
-            prefixIcon: Icons.search_rounded,
-            hintText: 'Search tensor names',
+            hint: 'Search tensor names',
             onChanged: c.search,
           ),
           const SizedBox(height: 6),
@@ -542,35 +501,78 @@ class _TensorBrowserState extends State<TensorBrowser> {
         else
           Expanded(
             child: LayoutBuilder(
-              builder: (context, size) => ListView.builder(
-                key: const ValueKey('tensor-list'),
-                itemExtent: _rowHeight,
-                itemCount: c.grouped ? c.rows.length : c.visible.length,
-                itemBuilder: (context, i) {
-                  if (!c.grouped) {
-                    final index = c.visible[i];
-                    return _tensorRow(
-                      context,
-                      index,
-                      c.catalog.tensors[index].name,
-                      0,
-                      size.maxWidth,
-                    );
-                  }
-                  return switch (c.rows[i]) {
-                    final GroupRow row => _groupRow(
-                      context,
-                      row,
-                      size.maxWidth,
+              builder: (context, size) => Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  _columns(context, size.maxWidth),
+                  Expanded(
+                    child: ListView.builder(
+                      key: const ValueKey('tensor-list'),
+                      itemExtent: _rowHeight,
+                      itemCount: c.grouped ? c.rows.length : c.visible.length,
+                      itemBuilder: (context, i) {
+                        if (!c.grouped) {
+                          final index = c.visible[i];
+                          return _tensorRow(
+                            context,
+                            index,
+                            c.catalog.tensors[index].name,
+                            0,
+                            size.maxWidth,
+                          );
+                        }
+                        return switch (c.rows[i]) {
+                          final GroupRow row => _groupRow(
+                            context,
+                            row,
+                            size.maxWidth,
+                          ),
+                          TensorRow(:final index, :final label, :final depth) =>
+                            _tensorRow(
+                              context,
+                              index,
+                              label,
+                              depth,
+                              size.maxWidth,
+                            ),
+                        };
+                      },
                     ),
-                    TensorRow(:final index, :final label, :final depth) =>
-                      _tensorRow(context, index, label, depth, size.maxWidth),
-                  };
-                },
+                  ),
+                ],
               ),
             ),
           ),
       ],
+    );
+  }
+
+  /// The header of the table: what each column is.
+  Widget _columns(BuildContext context, double width) {
+    final p = context.pal;
+    TextStyle style() =>
+        TextStyle(fontSize: 11.5, fontWeight: FontWeight.w600, color: p.muted);
+    Widget cell(String text, double w) => SizedBox(
+      width: w,
+      child: Text(text, textAlign: TextAlign.right, style: style()),
+    );
+    return Container(
+      height: 30,
+      margin: const EdgeInsets.fromLTRB(6, 0, 6, 2),
+      padding: EdgeInsets.only(left: c.grouped ? 21 : 6, right: 6),
+      decoration: BoxDecoration(
+        color: p.field,
+        borderRadius: BorderRadius.circular(kRadiusControl),
+      ),
+      child: Row(
+        children: [
+          Expanded(child: Text('Name', style: style())),
+          const SizedBox(width: 8),
+          cell('Type', 62),
+          if (width >= 420) cell('Shape', 110),
+          if (width >= 520) cell('Stored', 72),
+        ],
+      ),
     );
   }
 
@@ -581,8 +583,12 @@ class _TensorBrowserState extends State<TensorBrowser> {
       cursor: SystemMouseCursors.click,
       onTap: () => c.toggleGroup(row.path),
       builder: (context, hovered) => Container(
-        color: hovered ? p.hover : Colors.transparent,
-        padding: EdgeInsets.only(left: 8 + row.depth * 14.0, right: 12),
+        margin: const EdgeInsets.symmetric(horizontal: 6),
+        decoration: BoxDecoration(
+          color: hovered ? p.hover : null,
+          borderRadius: BorderRadius.circular(kRadiusControl),
+        ),
+        padding: EdgeInsets.only(left: 2 + row.depth * 14.0, right: 6),
         child: Row(
           children: [
             Icon(
@@ -632,12 +638,14 @@ class _TensorBrowserState extends State<TensorBrowser> {
       cursor: SystemMouseCursors.click,
       onTap: () => c.select(index),
       builder: (context, hovered) => Container(
-        color: selected
-            ? p.accent.withValues(alpha: 0.14)
-            : (hovered ? p.hover : Colors.transparent),
+        margin: const EdgeInsets.symmetric(horizontal: 6),
+        decoration: BoxDecoration(
+          color: selected ? p.selected : (hovered ? p.hover : null),
+          borderRadius: BorderRadius.circular(kRadiusControl),
+        ),
         padding: EdgeInsets.only(
-          left: c.grouped ? 27 + depth * 14.0 : 12,
-          right: 12,
+          left: c.grouped ? 21 + depth * 14.0 : 6,
+          right: 6,
         ),
         child: Row(
           children: [
@@ -657,7 +665,7 @@ class _TensorBrowserState extends State<TensorBrowser> {
                     child: MonoText(
                       label.substring(split),
                       size: 11.5,
-                      color: selected ? p.accent : p.text,
+                      color: selected ? p.selectedText : p.text,
                     ),
                   ),
                 ],

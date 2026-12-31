@@ -118,6 +118,8 @@ class _EvalBackend implements EvaluationBackend {
 
 class _TrainBackend implements TrainingBackend {
   final cancelled = <String>[];
+  final discarded = <String>[];
+  String? folder;
   @override
   bool get ready => true;
   @override
@@ -125,6 +127,12 @@ class _TrainBackend implements TrainingBackend {
       const Stream.empty();
   @override
   Future<void> cancel(String taskId) async => cancelled.add(taskId);
+
+  @override
+  Future<String?> folderOf(String project, String appTask) async => folder;
+  @override
+  Future<void> discard(String project, String appTask) async =>
+      discarded.add(appTask);
 }
 
 /// A row of the side pane (the same text may also be a tab or a heading).

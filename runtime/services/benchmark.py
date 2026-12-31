@@ -109,6 +109,7 @@ def measure(
 
     walls: list[float] = []
     inside: list[float] = []
+    ran: dict = {}
     began = clock()
     for done in range(1, iterations + 1):
         if not is_active():
@@ -117,6 +118,7 @@ def measure(
             break
         ms, result = timed()
         walls.append(ms)
+        ran = result or ran
         reported = ((result or {}).get("timings_ms") or {}).get("inference")
         if isinstance(reported, (int, float)):
             inside.append(float(reported))
@@ -137,6 +139,10 @@ def measure(
         "histogram": histogram(walls),
         "samples_ms": _sample(walls),
     }
+    # What really ran: a provider that cannot start falls back to the CPU and says why.
+    if ran.get("provider"):
+        summary["provider"] = ran["provider"]
+        summary["notes"] = list(ran.get("notes") or [])
     if len(inside) == len(walls):
         summary["inference_ms"] = _stats(inside)
     yield {"event": "done", "summary": summary}

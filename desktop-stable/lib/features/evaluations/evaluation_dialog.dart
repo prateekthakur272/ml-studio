@@ -62,6 +62,9 @@ class _EvaluationDialogState extends State<EvaluationDialog> {
   List<int?>? _mapping;
   int _generation = 0;
 
+  /// The model whose preprocessing the form was last started from.
+  String? _startedFor;
+
   /// A split a preset asked for, applied once the dataset has been read (reading chooses a split of its own).
   String? _presetSplit;
 
@@ -102,6 +105,11 @@ class _EvaluationDialogState extends State<EvaluationDialog> {
       setState(() {
         _signature = signature;
         _description = description;
+        // Once for each model, so another dataset keeps what was chosen.
+        if (_startedFor != model.id) {
+          _startedFor = model.id;
+          _options.startFrom(signature);
+        }
         _split =
             _presetSplit != null &&
                 (_presetSplit!.isEmpty ||
@@ -118,6 +126,22 @@ class _EvaluationDialogState extends State<EvaluationDialog> {
       if (!mounted || generation != _generation) return;
       setState(() => _problem = failure.message);
     }
+  }
+
+  /// Why the model and the dataset look like they are for different tasks.
+  static String? _mismatch(ModelSignature model, DatasetDescription data) {
+    final flat =
+        model.outputs.isNotEmpty &&
+        model.outputs.every((o) => o.shape.length == 2);
+    if (data.task == 'detection' && !model.detector && flat) {
+      return 'This looks like a classifier, and the dataset is for object '
+          'detection.';
+    }
+    if (data.task == 'classification' && model.detector) {
+      return 'This model is an object detector, and the dataset is for '
+          'classification.';
+    }
+    return null;
   }
 
   /// A starting mapping when the names are not simply the same list.
@@ -269,6 +293,8 @@ class _EvaluationDialogState extends State<EvaluationDialog> {
                 if (!ready && _problem == null)
                   T('Reading…', size: 12, color: p.muted),
                 if (ready) ...[
+                  if (_mismatch(signature!, description) case final note?)
+                    NoteBox(note, kind: NoteKind.warning),
                   _choice<String>('Split', _split, [
                     ('', 'All samples'),
                     for (final e in description.splits.entries)
@@ -338,7 +364,7 @@ class _EvaluationDialogState extends State<EvaluationDialog> {
                       weight: FontWeight.w600,
                     ),
                     for (var i = 0; i < mapping.length; i++)
-                      _choice<int>(signature!.classNames[i], mapping[i] ?? -1, [
+                      _choice<int>(signature.classNames[i], mapping[i] ?? -1, [
                         (-1, 'Ignore'),
                         for (final c in description.classes) (c.index, c.name),
                       ], (v) => mapping[i] = v == -1 ? null : v),

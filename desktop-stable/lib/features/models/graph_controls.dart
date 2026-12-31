@@ -8,7 +8,7 @@ import 'model_view_controller.dart';
 
 BoxDecoration _floating(Pal p) => BoxDecoration(
   color: p.panel,
-  borderRadius: BorderRadius.circular(4),
+  borderRadius: BorderRadius.circular(kRadiusSurface),
   border: Border.all(color: p.border, width: 1),
   boxShadow: [
     BoxShadow(

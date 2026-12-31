@@ -243,6 +243,8 @@ class ModelSignature {
   const ModelSignature({
     this.llm,
     this.detector = false,
+    this.normalises = false,
+    this.fixedInput = false,
     this.classNames = const [],
     required this.modelName,
     required this.modelPath,
@@ -276,6 +278,8 @@ class ModelSignature {
       classNames: _strings(json['class_names']),
       llm: LlmHeader.fromJson(json['llm']),
       detector: _bool(json['detector']),
+      normalises: _bool(json['normalises']),
+      fixedInput: _bool(json['fixed_input']),
       capabilities: PlaygroundCapabilities.fromJson(json['capabilities']),
       warnings: _strings(json['warnings']),
     );
@@ -286,6 +290,12 @@ class ModelSignature {
 
   /// Set for a language model.
   final LlmHeader? llm;
+
+  /// The model subtracts the mean itself, so it takes pixels as 0 to 1.
+  final bool normalises;
+
+  /// The model's exporter fixes the preprocessing: letterbox and 0 to 1.
+  final bool fixedInput;
 
   /// The model says it is an object detector.
   final bool detector;

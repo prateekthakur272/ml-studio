@@ -120,6 +120,10 @@ class HostProjects {
 
   final _mounted = <String>{};
 
+  /// Records the mount again the next time: it may have been taken out since.
+  void forgetMount(String projectId, String path) =>
+      _mounted.remove('$projectId\u0000$path');
+
   /// Lets the project read a dataset by its path (read-only, never copied). The person chose the path in the app,
   /// which is what the host asks for, so the app records it with the host once.
   Future<void> mount(String projectId, String path) async {

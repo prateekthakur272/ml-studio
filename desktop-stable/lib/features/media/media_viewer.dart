@@ -3,12 +3,15 @@ import 'dart:math' as math;
 import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 
+import '../../components/card.dart';
 import '../../components/buttons.dart';
+import '../../components/layout.dart';
 import '../../components/context_menu.dart';
 import '../../components/text.dart';
 import '../../theme/theme.dart';
 import '../playground/detection_view.dart';
-import '../playground/playground_widgets.dart' show CheckRow;
+import '../playground/playground_widgets.dart'
+    show CheckRow, SegmentItem, Segmented;
 import 'image_analysis.dart';
 import 'media_models.dart';
 import 'media_viewer_controller.dart';
@@ -91,188 +94,157 @@ class _Toolbar extends StatelessWidget {
         color: p.panel,
         border: Border(bottom: BorderSide(color: p.border)),
       ),
-      child: Row(
-        children: [
-          Flexible(
-            child: T(
-              c.source.title,
-              size: 12.5,
-              weight: FontWeight.w600,
-              maxLines: 1,
-            ),
-          ),
-          const Spacer(),
-          IconBtn(
-            icon: Icons.remove_rounded,
-            tooltip: 'Zoom out  −',
-            size: 26,
-            iconSize: 15,
-            onClick: () => c.zoomBy(0.8),
-          ),
-          SizedBox(
-            width: 52,
-            child: Center(
-              child: MonoText(
-                key: const ValueKey('media-zoom'),
-                '${(c.scale * 100).round()}%',
-                size: 11.5,
+      child: MinWidthScroll(
+        minWidth: 960,
+        child: Row(
+          children: [
+            Flexible(
+              child: T(
+                c.source.title,
+                size: 12.5,
+                weight: FontWeight.w600,
+                maxLines: 1,
               ),
             ),
-          ),
-          IconBtn(
-            icon: Icons.add_rounded,
-            tooltip: 'Zoom in  +',
-            size: 26,
-            iconSize: 15,
-            onClick: () => c.zoomBy(1.25),
-          ),
-          gap(2),
-          IconBtn(
-            key: const ValueKey('media-fit'),
-            icon: Icons.fit_screen_rounded,
-            tooltip: 'Fit to window  0',
-            size: 26,
-            iconSize: 16,
-            onClick: c.fit,
-          ),
-          IconBtn(
-            key: const ValueKey('media-actual'),
-            icon: Icons.filter_1_rounded,
-            tooltip: 'One pixel to one pixel  1',
-            size: 26,
-            iconSize: 16,
-            onClick: c.actualSize,
-          ),
-          divider(),
-          IconBtn(
-            key: const ValueKey('media-rotate'),
-            icon: Icons.rotate_90_degrees_cw_rounded,
-            tooltip: 'Turn clockwise  R',
-            size: 26,
-            iconSize: 16,
-            onClick: c.rotate,
-          ),
-          IconBtn(
-            key: const ValueKey('media-mirror'),
-            icon: Icons.flip_rounded,
-            tooltip: 'Mirror  F',
-            size: 26,
-            iconSize: 16,
-            active: c.flip,
-            onClick: c.mirror,
-          ),
-          divider(),
-          for (final channel in ViewChannel.values)
-            Padding(
-              padding: const EdgeInsets.only(right: 2),
-              child: _ChannelButton(c, channel),
+            const Spacer(),
+            IconBtn(
+              icon: Icons.remove_rounded,
+              tooltip: 'Zoom out  −',
+              size: 26,
+              iconSize: 15,
+              onClick: () => c.zoomBy(0.8),
             ),
-          divider(),
-          Tooltip(
-            message: c.picture?.media.boxes.isEmpty ?? true
-                ? 'This picture has no annotations'
-                : 'Draw the annotations on the picture  B',
-            child: SizedBox(
-              width: 96,
-              child: CheckRow(
-                key: const ValueKey('media-annotated'),
-                label: 'Annotated',
-                value: c.showBoxes,
-                bottom: 0,
-                onChanged: c.picture?.media.boxes.isEmpty ?? true
-                    ? null
-                    : (_) => c.toggleBoxes(),
+            SizedBox(
+              width: 52,
+              child: Center(
+                child: MonoText(
+                  key: const ValueKey('media-zoom'),
+                  '${(c.scale * 100).round()}%',
+                  size: 11.5,
+                ),
               ),
             ),
-          ),
-          Builder(
-            builder: (context) {
-              final open = others?.call() ?? const <OpenPicture>[];
-              return IconBtn(
-                key: const ValueKey('media-compare'),
-                icon: Icons.vertical_split_rounded,
-                tooltip: c.compare
-                    ? 'Stop comparing  C'
-                    : open.isEmpty
-                    ? 'Open another picture in its own tab to compare with it'
-                    : 'Compare with a picture open in another tab',
-                size: 26,
-                iconSize: 16,
-                active: c.compare,
-                onClick: c.compare
-                    ? c.stopCompare
-                    : open.isEmpty
-                    ? null
-                    : () {
-                        final box = context.findRenderObject() as RenderBox;
-                        final at = box.localToGlobal(
-                          Offset(0, box.size.height),
-                        );
-                        showContextMenu(context, at, [
-                          for (final o in open)
-                            MenuAction(
-                              o.title,
-                              Icons.image_outlined,
-                              () => c.compareWith(o.title, o.media),
-                            ),
-                        ], title: 'Compare with');
-                      },
-              );
-            },
-          ),
-          IconBtn(
-            key: const ValueKey('media-info'),
-            icon: Icons.info_outline_rounded,
-            tooltip: c.showInfo ? 'Hide the details  I' : 'Show the details  I',
-            size: 26,
-            iconSize: 16,
-            active: c.showInfo,
-            onClick: c.toggleInfo,
-          ),
-        ],
-      ),
-    );
-  }
-}
-
-class _ChannelButton extends StatelessWidget {
-  const _ChannelButton(this.c, this.channel);
-
-  final MediaViewerController c;
-  final ViewChannel channel;
-
-  @override
-  Widget build(BuildContext context) {
-    final p = context.pal;
-    final on = c.channel == channel;
-    final color = switch (channel) {
-      ViewChannel.red => const Color(0xFFE5534B),
-      ViewChannel.green => const Color(0xFF3FB950),
-      ViewChannel.blue => const Color(0xFF58A6FF),
-      _ => p.text,
-    };
-    return Tooltip(
-      message: channel == ViewChannel.rgb
-          ? 'All colours'
-          : '${channel.label} channel only, as grey',
-      child: GestureDetector(
-        key: ValueKey('media-channel-${channel.name}'),
-        onTap: () => c.setChannel(channel),
-        child: Container(
-          height: 24,
-          padding: const EdgeInsets.symmetric(horizontal: 7),
-          alignment: Alignment.center,
-          decoration: BoxDecoration(
-            color: on ? p.accent.withValues(alpha: 0.18) : null,
-            borderRadius: BorderRadius.circular(3),
-            border: Border.all(color: on ? p.accent : Colors.transparent),
-          ),
-          child: T(
-            channel.label,
-            size: 11.5,
-            weight: on ? FontWeight.w700 : FontWeight.w500,
-            color: on ? color : p.muted,
-          ),
+            IconBtn(
+              icon: Icons.add_rounded,
+              tooltip: 'Zoom in  +',
+              size: 26,
+              iconSize: 15,
+              onClick: () => c.zoomBy(1.25),
+            ),
+            gap(2),
+            IconBtn(
+              key: const ValueKey('media-fit'),
+              icon: Icons.fit_screen_rounded,
+              tooltip: 'Fit to window  0',
+              size: 26,
+              iconSize: 16,
+              onClick: c.fit,
+            ),
+            IconBtn(
+              key: const ValueKey('media-actual'),
+              icon: Icons.filter_1_rounded,
+              tooltip: 'One pixel to one pixel  1',
+              size: 26,
+              iconSize: 16,
+              onClick: c.actualSize,
+            ),
+            divider(),
+            IconBtn(
+              key: const ValueKey('media-rotate'),
+              icon: Icons.rotate_90_degrees_cw_rounded,
+              tooltip: 'Turn clockwise  R',
+              size: 26,
+              iconSize: 16,
+              onClick: c.rotate,
+            ),
+            IconBtn(
+              key: const ValueKey('media-mirror'),
+              icon: Icons.flip_rounded,
+              tooltip: 'Mirror  F',
+              size: 26,
+              iconSize: 16,
+              active: c.flip,
+              onClick: c.mirror,
+            ),
+            divider(),
+            Segmented<ViewChannel>(
+              compact: true,
+              value: c.channel,
+              onChanged: c.setChannel,
+              items: [
+                for (final channel in ViewChannel.values)
+                  SegmentItem(
+                    channel,
+                    channel.label,
+                    key: ValueKey('media-channel-${channel.name}'),
+                  ),
+              ],
+            ),
+            divider(),
+            Tooltip(
+              message: c.picture?.media.boxes.isEmpty ?? true
+                  ? 'This picture has no annotations'
+                  : 'Draw the annotations on the picture  B',
+              child: SizedBox(
+                width: 96,
+                child: CheckRow(
+                  key: const ValueKey('media-annotated'),
+                  label: 'Annotated',
+                  value: c.showBoxes,
+                  bottom: 0,
+                  onChanged: c.picture?.media.boxes.isEmpty ?? true
+                      ? null
+                      : (_) => c.toggleBoxes(),
+                ),
+              ),
+            ),
+            Builder(
+              builder: (context) {
+                final open = others?.call() ?? const <OpenPicture>[];
+                return IconBtn(
+                  key: const ValueKey('media-compare'),
+                  icon: Icons.vertical_split_rounded,
+                  tooltip: c.compare
+                      ? 'Stop comparing  C'
+                      : open.isEmpty
+                      ? 'Open another picture in its own tab to compare with it'
+                      : 'Compare with a picture open in another tab',
+                  size: 26,
+                  iconSize: 16,
+                  active: c.compare,
+                  onClick: c.compare
+                      ? c.stopCompare
+                      : open.isEmpty
+                      ? null
+                      : () {
+                          final box = context.findRenderObject() as RenderBox;
+                          final at = box.localToGlobal(
+                            Offset(0, box.size.height),
+                          );
+                          showContextMenu(context, at, [
+                            for (final o in open)
+                              MenuAction(
+                                o.title,
+                                Icons.image_outlined,
+                                () => c.compareWith(o.title, o.media),
+                              ),
+                          ], title: 'Compare with');
+                        },
+                );
+              },
+            ),
+            IconBtn(
+              key: const ValueKey('media-info'),
+              icon: Icons.info_outline_rounded,
+              tooltip: c.showInfo
+                  ? 'Hide the details  I'
+                  : 'Show the details  I',
+              size: 26,
+              iconSize: 16,
+              active: c.showInfo,
+              onClick: c.toggleInfo,
+            ),
+          ],
         ),
       ),
     );
@@ -486,7 +458,7 @@ class _CompareBar extends StatelessWidget {
           padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
           decoration: BoxDecoration(
             color: p.panel.withValues(alpha: 0.94),
-            borderRadius: BorderRadius.circular(4),
+            borderRadius: BorderRadius.circular(kRadiusSurface),
             border: Border.all(color: p.border),
           ),
           child: Column(
@@ -607,13 +579,9 @@ class _HistogramBox extends StatelessWidget {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        Container(
+        AppCard(
           height: 84,
-          decoration: BoxDecoration(
-            color: p.field,
-            border: Border.all(color: p.border),
-            borderRadius: BorderRadius.circular(3),
-          ),
+          field: true,
           child: CustomPaint(
             key: const ValueKey('media-histogram'),
             painter: _HistogramPainter(a, c.channel, p.muted),

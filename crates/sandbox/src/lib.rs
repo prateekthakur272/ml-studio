@@ -83,6 +83,15 @@ const MACOS_PROFILE: &str = r#"(version 1)
 (deny file-read-data (subpath (param "HOME")) (subpath "/Volumes"))
 "#;
 
+/// The only places CoreML writes that it cannot be told to move: the model it builds before compiling it, and the
+/// folder Apple's compiler works in. Both are in the user's temporary folder whatever TMPDIR says. Only these names
+/// are opened, so the rest of that folder stays closed. The names before `NSIRD_` are the runtime's process names.
+const MACOS_COREML: &str = r#"(allow file-write*
+  (regex #"^/private/var/folders/[^/]+/[^/]+/T/onnxruntime-")
+  (regex #"^/private/var/folders/[^/]+/[^/]+/T/TemporaryItems$")
+  (regex #"^/private/var/folders/[^/]+/[^/]+/T/TemporaryItems/NSIRD_(python[0-9.]*|mlstudio-service)_"))
+"#;
+
 fn macos(program: &str, args: &[String], policy: &Policy, work: &Path) -> Wrapped {
     let writable = existing(&policy.writable);
     let readable = existing(&policy.readable);
@@ -116,7 +125,9 @@ fn macos(program: &str, args: &[String], policy: &Policy, work: &Path) -> Wrappe
             profile.push_str("(allow network-outbound (remote ip \"localhost:*\"))\n");
         }
     }
-    if !policy.services {
+    if policy.services {
+        profile.push_str(MACOS_COREML);
+    } else {
         profile.push_str("(deny mach-lookup)\n");
     }
     profile.push_str("(allow file-read-data (subpath (param \"WORK\"))");

@@ -185,7 +185,7 @@ class _RunCard extends StatelessWidget {
           Row(
             children: [
               T(
-                shortProvider(run.provider.isEmpty ? 'CPU' : run.provider),
+                shortProvider(run.ranOn.isEmpty ? 'CPU' : run.ranOn),
                 size: 13,
                 weight: FontWeight.w600,
               ),
@@ -202,6 +202,14 @@ class _RunCard extends StatelessWidget {
             ],
           ),
           const SizedBox(height: 10),
+          if (run.fellBack) ...[
+            NoteBox(
+              '${shortProvider(run.provider)} was asked for. '
+              '${s!.notes.where((n) => n.contains(run.provider)).join(' ')}',
+              kind: NoteKind.warning,
+            ),
+            const SizedBox(height: 8),
+          ],
           if (run.error case final e?)
             NoteBox(e.message, kind: NoteKind.error)
           else if (s != null)
@@ -210,8 +218,6 @@ class _RunCard extends StatelessWidget {
             LinearProgressIndicator(
               value: run.total > 0 ? run.done / run.total : null,
               minHeight: 3,
-              color: p.accent,
-              backgroundColor: p.border,
             ),
             const SizedBox(height: 8),
             LatencySparkline(values: run.live),
@@ -303,18 +309,22 @@ class _Stat extends StatelessWidget {
   Widget build(BuildContext context) {
     final p = context.pal;
     return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
       decoration: BoxDecoration(
-        color: emphasis ? p.accent.withValues(alpha: 0.12) : p.field,
-        borderRadius: BorderRadius.circular(3),
-        border: Border.all(color: emphasis ? p.accent : p.border),
+        color: emphasis ? p.selected : p.field,
+        borderRadius: BorderRadius.circular(kRadiusControl),
       ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         mainAxisSize: MainAxisSize.min,
         children: [
-          T(label, size: 10.5, color: p.muted),
-          MonoText(value, size: 13, weight: FontWeight.w600, color: p.text),
+          T(label, size: 11, color: emphasis ? p.selectedText : p.muted),
+          MonoText(
+            value,
+            size: 13,
+            weight: FontWeight.w600,
+            color: emphasis ? p.selectedText : p.text,
+          ),
         ],
       ),
     );
@@ -338,10 +348,15 @@ class _Comparison extends StatelessWidget {
     );
     final ratio = slowest.summary!.latency.p50 / best.summary!.latency.p50;
     Widget cell(String text, {bool head = false, bool mono = true}) => Padding(
-      padding: const EdgeInsets.symmetric(vertical: 4, horizontal: 6),
+      padding: EdgeInsets.symmetric(vertical: head ? 7 : 9, horizontal: 8),
       child: mono && !head
           ? MonoText(text, size: 12)
-          : T(text, size: 11.5, color: head ? p.muted : null),
+          : T(
+              text,
+              size: head ? 11.5 : 12.5,
+              weight: head ? FontWeight.w600 : FontWeight.w400,
+              color: head ? p.muted : null,
+            ),
     );
     return PanelCard(
       key: const ValueKey('bench-comparison'),
@@ -352,9 +367,9 @@ class _Comparison extends StatelessWidget {
           const SizedBox(height: 6),
           T(
             ratio > 1.02
-                ? '${shortProvider(best.provider)} is '
+                ? '${shortProvider(best.ranOn)} is '
                       '${ratio.toStringAsFixed(2)}× faster than '
-                      '${shortProvider(slowest.provider)} (median).'
+                      '${shortProvider(slowest.ranOn)} (median).'
                 : 'No provider is clearly faster (median).',
             size: 12,
             color: p.muted,
@@ -365,6 +380,10 @@ class _Comparison extends StatelessWidget {
             columnWidths: const {0: FlexColumnWidth(2)},
             children: [
               TableRow(
+                decoration: BoxDecoration(
+                  color: p.field,
+                  borderRadius: BorderRadius.circular(kRadiusControl),
+                ),
                 children: [
                   cell('Provider', head: true),
                   cell('p50', head: true),
@@ -376,8 +395,11 @@ class _Comparison extends StatelessWidget {
               ),
               for (final r in runs)
                 TableRow(
+                  decoration: BoxDecoration(
+                    border: Border(top: BorderSide(color: p.border)),
+                  ),
                   children: [
-                    cell(shortProvider(r.provider), mono: false),
+                    cell(shortProvider(r.ranOn), mono: false),
                     cell(fmtMs(r.summary!.latency.p50)),
                     cell(fmtMs(r.summary!.latency.p95)),
                     cell(fmtMs(r.summary!.latency.p99)),

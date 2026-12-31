@@ -2,10 +2,12 @@ import 'dart:async' show unawaited;
 import 'dart:io' show Directory, File, FileSystemException, Platform;
 
 import 'package:flutter/foundation.dart';
+import 'package:flutter/services.dart' show Clipboard, ClipboardData;
 import 'package:material_ui/material_ui.dart';
 import 'package:ml_studio_domain/ml_studio_domain.dart';
 import 'package:path/path.dart' as p;
 
+import '../components/card.dart';
 import '../components/buttons.dart';
 import '../components/dot_pattern.dart';
 import '../components/inspector.dart';
@@ -13,6 +15,7 @@ import '../components/layout.dart' show ModalScaffold;
 import '../components/modifiers.dart';
 import '../components/text.dart';
 import '../core/log.dart';
+import 'commands/command_palette.dart' show PaletteEntry;
 import '../core/storage/preferences.dart';
 import '../core/persistence/project_app_files.dart';
 import '../core/persistence/project_folder.dart';
@@ -25,7 +28,6 @@ import '../features/inspector/help_topics.dart';
 import '../features/inspector/item_details.dart';
 import '../features/inspector/inspector_tabs.dart';
 import '../core/persistence/workspace_state.dart';
-import '../features/navigator/find_navigator.dart';
 import '../features/media/media_models.dart';
 import '../features/media/media_viewer.dart';
 import '../features/media/media_viewer_controller.dart';
@@ -90,8 +92,6 @@ import 'window_manager.dart';
 
 const _overviewTab = 'overview';
 
-enum _RightPane { inspector, warnings }
-
 /// Single-window per-project IDE workspace styled in DevSpace's desktop UI language.
 class WorkspaceShell extends StatefulWidget {
   const WorkspaceShell({
@@ -147,7 +147,6 @@ class _WorkspaceShellState extends State<WorkspaceShell> {
   bool _showLeft = true;
   bool _showRight = true;
   bool _showBottom = false;
-  _RightPane _rightPane = _RightPane.inspector;
 
   final List<String> _openTabs = [_overviewTab];
   String? _activeTab = _overviewTab;
@@ -172,6 +171,7 @@ class _WorkspaceShellState extends State<WorkspaceShell> {
   final _watched = <String>{};
   bool _restoring = true;
   VoidCallback? _removeCommands;
+  VoidCallback? _removeItems;
   VoidCallback? _removePlayground;
   String? _playgroundCommandFor;
 
@@ -200,7 +200,6 @@ class _WorkspaceShellState extends State<WorkspaceShell> {
     _showLeft = saved.showLeft;
     _showRight = saved.showRight;
     _showBottom = saved.showBottom;
-    _rightPane = _RightPane.values.asNameMap()[saved.rightPane] ?? _rightPane;
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (mounted) unawaited(_restoreTabs());
     });
@@ -217,14 +216,35 @@ class _WorkspaceShellState extends State<WorkspaceShell> {
         if (path != null) _renameNotebook(path);
       },
       Cmd.toggleExplorer: () => setState(() => _showLeft = !_showLeft),
-      Cmd.toggleInspector: () => _toggleRightPane(_RightPane.inspector),
-      Cmd.toggleWarnings: () => _toggleRightPane(_RightPane.warnings),
+      Cmd.toggleInspector: _toggleInspector,
+      Cmd.toggleWarnings: _showIssues,
       Cmd.togglePanel: () => setState(() => _showBottom = !_showBottom),
       Cmd.tabClose: () {
         final tab = _activeTab;
         if (tab != null && tab != _overviewTab) _closeTab(tab);
       },
+      Cmd.tabCloseOthers: () {
+        for (final tab in [..._openTabs]) {
+          if (tab != _activeTab && tab != _overviewTab) _closeTab(tab);
+        }
+      },
+      Cmd.tabNext: () => _cycleTab(1),
+      Cmd.tabPrevious: () => _cycleTab(-1),
+      Cmd.goBack: () => _walk(-1),
+      Cmd.goForward: () => _walk(1),
+      Cmd.showProject: () => _showNavigator(NavigatorTab.project),
+      Cmd.showRuns: () => _showNavigator(NavigatorTab.runs),
+      Cmd.projectOverview: () => _showTab(_overviewTab),
+      Cmd.projectSettings: () => _showTab(projectEditorTab),
+      Cmd.projectReveal: () =>
+          unawaited(AppServices.of(context).reveal(_project.rootPath)),
+      Cmd.projectCopyPath: () =>
+          unawaited(Clipboard.setData(ClipboardData(text: _project.rootPath))),
+      if (_workflows != null) Cmd.workflowNew: _newWorkflow,
+      if (_presets != null) Cmd.presetNew: _newPreset,
     });
+    _removeItems = AppServices.of(context).commands
+        .addPaletteSource(_paletteItems);
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (mounted) {
         widget.tasks.load(projectId: _project.id);
@@ -252,7 +272,6 @@ class _WorkspaceShellState extends State<WorkspaceShell> {
       showLeft: _showLeft,
       showRight: _showRight,
       showBottom: _showBottom,
-      rightPane: _rightPane.name,
     );
     if (apply(_prefs.state) == _prefs.state) return;
     WidgetsBinding.instance.addPostFrameCallback((_) {
@@ -262,6 +281,8 @@ class _WorkspaceShellState extends State<WorkspaceShell> {
 
   @override
   void dispose() {
+    _tabScroll.dispose();
+    _removeItems?.call();
     _keeper.dispose();
     _disposeMedia();
     _removeCommands?.call();
@@ -693,15 +714,108 @@ class _WorkspaceShellState extends State<WorkspaceShell> {
     }
   }
 
-  void _toggleRightPane(_RightPane pane) {
+  void _toggleInspector() => setState(() => _showRight = !_showRight);
+
+  /// The project's issues are a navigator of the left pane; this opens it.
+  void _showIssues() => _showNavigator(NavigatorTab.issues);
+
+  void _showNavigator(NavigatorTab navigator) {
     setState(() {
-      if (_showRight && _rightPane == pane) {
-        _showRight = false;
-      } else {
-        _rightPane = pane;
-        _showRight = true;
-      }
+      _navigatorTab = navigator;
+      _showLeft = true;
     });
+    _remember();
+  }
+
+  void _cycleTab(int step) {
+    final active = _activeTab;
+    if (_openTabs.isEmpty || active == null) return;
+    final at = _openTabs.indexOf(active);
+    _showTab(_openTabs[(at + step) % _openTabs.length]);
+  }
+
+  /// The open project's own things, offered by the command palette.
+  List<PaletteEntry> _paletteItems() {
+    final id = _project.id;
+    PaletteEntry item(
+      String title,
+      String category,
+      IconData icon,
+      VoidCallback run, [
+      String subtitle = '',
+    ]) => PaletteEntry(
+      title: title,
+      category: category,
+      icon: icon,
+      run: run,
+      subtitle: subtitle,
+    );
+    return [
+      for (final (artifact, _) in _models.modelsOf(id) ?? const <ModelEntry>[])
+        item(artifact.displayName, 'Models', Icons.account_tree_rounded, () {
+          _models.open(artifact, saved: _keeper.state.models[artifact.id]);
+          _showTab('$modelTabPrefix${artifact.id}');
+        }),
+      for (final dataset in _datasets?.datasetsOf(id) ?? const <Dataset>[])
+        item(dataset.name, 'Datasets', Icons.dataset_outlined, () {
+          _openDataset(dataset);
+          _showTab('$datasetTabPrefix${dataset.id}');
+        }, dataset.path),
+      for (final run in _training?.runsOf(id) ?? const <TrainingRun>[])
+        item(
+          'Training: ${run.name}',
+          'Experiments',
+          Icons.model_training_rounded,
+          () => _showTab('$trainingTabPrefix${run.id}'),
+          '${run.datasetName} · ${run.status}',
+        ),
+      for (final run in _evaluations?.runsOf(id) ?? const <EvaluationRun>[])
+        item(
+          'Evaluation: ${run.modelName}',
+          'Experiments',
+          Icons.bar_chart_rounded,
+          () => _showTab('$runTabPrefix${run.id}'),
+          '${run.datasetName} · ${run.status}',
+        ),
+      for (final workflow in _workflows?.workflowsOf(id) ?? const [])
+        item(
+          workflow.name,
+          'Automations',
+          Icons.account_tree_outlined,
+          () => _showTab('$workflowTabPrefix${workflow.name}'),
+          'Workflow',
+        ),
+      for (final preset in _presets?.presetsOf(id) ?? const <Preset>[])
+        item(
+          preset.name,
+          'Automations',
+          Icons.tune_rounded,
+          () => _showTab(preset.tab),
+          'Preset',
+        ),
+      if (_notebooks != null)
+        for (final path in _notebookFiles())
+          item(
+            p.basenameWithoutExtension(path),
+            'Notebooks',
+            Icons.menu_book_outlined,
+            () => _showTab('$notebookTabPrefix$path'),
+          ),
+    ];
+  }
+
+  List<String> _notebookFiles() {
+    final folder = Directory(p.join(_project.rootPath, 'notebooks'));
+    try {
+      if (!folder.existsSync()) return const [];
+      return [
+        for (final entity in folder.listSync(followLinks: false))
+          if (entity is File && entity.path.toLowerCase().endsWith('.ipynb'))
+            entity.path,
+      ]..sort();
+    } on FileSystemException {
+      return const [];
+    }
   }
 
   ProjectWarningsSnapshot _warningsSnapshot() =>
@@ -712,6 +826,85 @@ class _WorkspaceShellState extends State<WorkspaceShell> {
         log: widget.log,
         activeArtifactId: _artifactId(_activeTab),
       );
+
+  /// A dot on a tab for a run that is going or has failed: the run's own tab, or a workflow's that is running.
+  Color? _tabStatus(Pal p, String tab) {
+    final status = _trainingRun(tab)?.status ?? _run(tab)?.status;
+    if (status == 'running') return p.accent;
+    if (status == 'failed') return p.err;
+    if (_workflowName(tab) case final name?) {
+      final running =
+          _workflows
+              ?.runningOf(_project.id)
+              .any((r) => r.workflowName == name) ??
+          false;
+      if (running) return p.accent;
+    }
+    return null;
+  }
+
+  final _tabScroll = ScrollController();
+  final _tabKeys = <String, GlobalKey>{};
+  String? _revealed;
+
+  /// Scrolls the strip so the chosen tab is in view, once, when the chosen tab changes.
+  void _revealActiveTab(String? active) {
+    _tabKeys.removeWhere((tab, _) => !_openTabs.contains(tab));
+    if (active == null || active == _revealed) return;
+    _revealed = active;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      final at = _tabKeys[active]?.currentContext;
+      if (!mounted || at == null) return;
+      Scrollable.ensureVisible(
+        at,
+        alignment: 0.5,
+        duration: const Duration(milliseconds: 180),
+        curve: Curves.easeOutCubic,
+      );
+    });
+  }
+
+  /// What a tab's right-click offers. The Overview stays open.
+  void _tabMenu(BuildContext context, String tab, Offset at) {
+    final others = [
+      for (final t in _openTabs)
+        if (t != tab && t != _overviewTab) t,
+    ];
+    final toTheRight = [
+      for (final t in _openTabs.skip(_openTabs.indexOf(tab) + 1))
+        if (t != _overviewTab) t,
+    ];
+    showContextMenu(context, at, [
+      MenuAction(
+        'Close',
+        Icons.close_rounded,
+        tab == _overviewTab ? null : () => _closeTab(tab),
+        note: tab == _overviewTab ? 'The Overview stays open' : null,
+      ),
+      MenuAction(
+        'Close others',
+        Icons.close_rounded,
+        others.isEmpty
+            ? null
+            : () {
+                for (final t in others) {
+                  _closeTab(t);
+                }
+              },
+      ),
+      MenuAction(
+        'Close to the right',
+        Icons.close_rounded,
+        toTheRight.isEmpty
+            ? null
+            : () {
+                for (final t in toTheRight) {
+                  _closeTab(t);
+                }
+              },
+      ),
+    ]);
+  }
 
   void _closeTab(String tab) {
     _media.remove(tab)?.dispose();
@@ -1152,7 +1345,7 @@ class _WorkspaceShellState extends State<WorkspaceShell> {
                     );
                     if (!yes) return;
                     _closeTab('$trainingTabPrefix${run.id}');
-                    await training.remove(run);
+                    await training.remove(_project, run);
                   },
             danger: true,
           ),
@@ -1530,8 +1723,8 @@ class _WorkspaceShellState extends State<WorkspaceShell> {
 
   Widget _panels(BuildContext context, BoxConstraints size) {
     // Panels shrink with the window so the centre never disappears.
-    const railWidth = 36.0;
-    final maxSide = ((size.maxWidth - railWidth) * 0.3).clamp(
+    // One rail on each side, the same width.
+    final maxSide = ((size.maxWidth - NavigatorStrip.width * 2) * 0.3).clamp(
       0.0,
       double.infinity,
     );
@@ -1544,8 +1737,8 @@ class _WorkspaceShellState extends State<WorkspaceShell> {
       children: [
         if (_showLeft) ...[
           SizedBox(
-            width: left,
-            child: Column(
+            width: left + NavigatorStrip.width,
+            child: Row(
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
                 _navigatorStrip(),
@@ -1588,21 +1781,19 @@ class _WorkspaceShellState extends State<WorkspaceShell> {
           ),
           SizedBox(
             width: right,
-            child: _rightPane == _RightPane.inspector
-                ? Column(
-                    crossAxisAlignment: CrossAxisAlignment.stretch,
-                    children: [
-                      InspectorStrip(
-                        current: _inspectorTab,
-                        onSelect: (tab) {
-                          setState(() => _inspectorTab = tab);
-                          _remember();
-                        },
-                      ),
-                      Expanded(child: _inspectorBody(context)),
-                    ],
-                  )
-                : _warningsPane(context),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                InspectorStrip(
+                  current: _inspectorTab,
+                  onSelect: (tab) {
+                    setState(() => _inspectorTab = tab);
+                    _remember();
+                  },
+                ),
+                Expanded(child: _inspectorBody(context)),
+              ],
+            ),
           ),
         ],
         _rightToolbar(context),
@@ -1641,44 +1832,14 @@ class _WorkspaceShellState extends State<WorkspaceShell> {
     return HelpKind.overview;
   }
 
-  /// The name of what the open editor is about, to find the runs that involve it; null when it is not about one thing.
-  String? _aboutName(String? tab) {
-    if (tab == null) return null;
-    final model = _artifactId(tab) ?? _playgroundId(tab);
-    if (model != null) return _models.entry(model)?.$1.displayName;
-    if (_datasetId(tab) case final id?) return _datasets?.entry(id)?.name;
-    if (_workflowName(tab) case final name?) return name;
-    if (_trainingRun(tab) case final run?) return run.name;
-    return null;
-  }
-
   Widget _inspectorBody(BuildContext context) => switch (_inspectorTab) {
     InspectorTab.details => _inspector(context),
     InspectorTab.help => HelpInspector(topic: helpFor(_helpKind(_activeTab))),
-    InspectorTab.history => ListenableBuilder(
-      listenable: Listenable.merge([?_training, ?_evaluations, ?_workflows]),
-      builder: (context, _) {
-        final about = _aboutName(_activeTab);
-        return RunsNavigator(
-          project: _project,
-          training: _training,
-          evaluations: _evaluations,
-          workflows: _workflows,
-          about: about,
-          emptyNote: about == null
-              ? 'Nothing has been run in this project yet.'
-              : 'Nothing has been run on “$about” yet.',
-          onOpenTraining: (run) => _showTab('$trainingTabPrefix${run.id}'),
-          onOpenEvaluation: (run) => _showTab('$runTabPrefix${run.id}'),
-          onOpenWorkflow: (name) => _showTab('$workflowTabPrefix$name'),
-        );
-      },
-    ),
   };
 
   NavigatorTab _navigatorTab = NavigatorTab.project;
 
-  /// The strip of icons above the left pane: the project's tree, a search, its issues, its runs.
+  /// The rail of icons beside the left pane: the project's tree, a search, its issues, its runs.
   Widget _navigatorStrip() {
     final warnings = _warningsSnapshot();
     return NavigatorStrip(
@@ -1742,38 +1903,6 @@ class _WorkspaceShellState extends State<WorkspaceShell> {
       training: _training,
       onOpenTraining: (run) => _showTab('$trainingTabPrefix${run.id}'),
       onNewTraining: _training == null ? null : _newTraining,
-    ),
-    NavigatorTab.find => ListenableBuilder(
-      listenable: Listenable.merge([
-        _models,
-        ?_datasets,
-        ?_training,
-        ?_evaluations,
-        ?_workflows,
-      ]),
-      builder: (context, _) => FindNavigator(
-        key: ValueKey('find-${_project.id}'),
-        search: ProjectSearch(
-          project: _project,
-          models: _models,
-          datasets: _datasets,
-          training: _training,
-          evaluations: _evaluations,
-          workflows: _workflows,
-          onOpenModel: (artifact) {
-            _models.open(artifact);
-            _showTab('$modelTabPrefix${artifact.id}');
-          },
-          onOpenDataset: (dataset) {
-            _openDataset(dataset);
-            _showTab('$datasetTabPrefix${dataset.id}');
-          },
-          onOpenNotebook: (path) => _showTab('$notebookTabPrefix$path'),
-          onOpenWorkflow: (name) => _showTab('$workflowTabPrefix$name'),
-          onOpenTraining: (run) => _showTab('$trainingTabPrefix${run.id}'),
-          onOpenEvaluation: (run) => _showTab('$runTabPrefix${run.id}'),
-        ),
-      ),
     ),
     NavigatorTab.issues => Builder(
       builder: (context) {
@@ -1845,10 +1974,7 @@ class _WorkspaceShellState extends State<WorkspaceShell> {
                       listenable: sources.changes,
                       builder: (context, _) => ActivityViewer(
                         activities: sources.current(),
-                        idle: [
-                          _project.name,
-                          if (_activeTab case final tab?) _title(tab),
-                        ],
+                        idle: [_project.name],
                       ),
                     );
                   },
@@ -1861,35 +1987,14 @@ class _WorkspaceShellState extends State<WorkspaceShell> {
     );
   }
 
-  Widget _warningsPane(BuildContext context) {
-    final activeId = _artifactId(_activeTab);
-    final activeName = activeId == null
-        ? null
-        : _models.entry(activeId)?.$1.displayName;
-    return WarningsPane(
-      snapshot: _warningsSnapshot(),
-      activeModelName: activeName,
-      onOpenModel: (artifact) {
-        _models.open(artifact);
-        _showTab('$modelTabPrefix${artifact.id}');
-      },
-      onOpenSettings: () => _showTab(settingsTab),
-      onClose: () => setState(() => _showRight = false),
-    );
-  }
-
   Widget _rightToolbar(BuildContext context) {
     final p = context.pal;
     final runningTasks = widget.tasks.tasks.any((t) => !t.status.isTerminal);
-    final warnings = _warningsSnapshot();
-    final warningDotColor = warnings.errorCount > 0
-        ? p.err
-        : (warnings.warningCount > 0 ? p.warn : null);
 
     return DrawLeftBorder(
       color: p.border,
       child: Container(
-        width: 36,
+        width: NavigatorStrip.width,
         color: p.panel,
         padding: const EdgeInsets.symmetric(vertical: 6),
         child: Column(
@@ -1897,19 +2002,10 @@ class _WorkspaceShellState extends State<WorkspaceShell> {
             _toggle(
               'Toggle inspector pane',
               Icons.vertical_split_outlined,
-              _showRight && _rightPane == _RightPane.inspector,
-              () => _toggleRightPane(_RightPane.inspector),
-              size: 28,
-              iconSize: 15,
-            ),
-            const SizedBox(height: 4),
-            _railBadgeButton(
-              tooltip: 'Toggle warnings pane',
-              icon: Icons.warning_amber_rounded,
-              active: _showRight && _rightPane == _RightPane.warnings,
-              dotColor: warningDotColor,
-              count: warnings.totalCount,
-              onClick: () => _toggleRightPane(_RightPane.warnings),
+              _showRight,
+              _toggleInspector,
+              size: 32,
+              iconSize: 18,
             ),
             const SizedBox(height: 4),
             _railBadgeButton(
@@ -1931,78 +2027,22 @@ class _WorkspaceShellState extends State<WorkspaceShell> {
     required bool active,
     required Color? dotColor,
     required VoidCallback onClick,
-    int count = 0,
   }) {
     final p = context.pal;
-    final badgeColor = dotColor ?? p.warn;
-    final badgeFg = badgeColor.computeLuminance() > 0.42
-        ? const Color(0xFF0B1220)
-        : Colors.white;
-
     return IconBtn(
       tooltip: tooltip,
-      size: 28,
-      iconSize: 15,
+      size: 32,
+      iconSize: 18,
       active: active,
       onClick: onClick,
       child: SizedBox(
-        width: 24,
-        height: 24,
+        width: 28,
+        height: 28,
         child: Stack(
           alignment: Alignment.center,
           children: [
-            Icon(icon, size: 15, color: active ? p.accent : p.muted),
-            if (count > 0)
-              Positioned(
-                right: 0,
-                top: 0,
-                child: Container(
-                  constraints: const BoxConstraints(
-                    minWidth: 13,
-                    minHeight: 12,
-                  ),
-                  padding: const EdgeInsets.symmetric(horizontal: 3),
-                  alignment: Alignment.center,
-                  decoration: BoxDecoration(
-                    color: badgeColor,
-                    borderRadius: BorderRadius.circular(4),
-                    border: Border.all(color: p.panel, width: 1),
-                  ),
-                  child: T(
-                    count > 99 ? '99+' : '$count',
-                    size: 8.5,
-                    weight: FontWeight.w700,
-                    color: badgeFg,
-                    maxLines: 1,
-                  ),
-                ),
-              )
-            else if (dotColor != null)
-              Positioned(
-                right: 2,
-                bottom: 2,
-                child: Container(
-                  constraints: const BoxConstraints(
-                    minWidth: 13,
-                    minHeight: 12,
-                  ),
-                  padding: const EdgeInsets.symmetric(horizontal: 3),
-                  alignment: Alignment.center,
-                  decoration: BoxDecoration(
-                    color: badgeColor,
-                    borderRadius: BorderRadius.circular(4),
-                    border: Border.all(color: p.panel, width: 1),
-                  ),
-                  child: T(
-                    count > 99 ? '99+' : '$count',
-                    size: 8.5,
-                    weight: FontWeight.w700,
-                    color: badgeFg,
-                    maxLines: 1,
-                  ),
-                ),
-              )
-            else if (dotColor != null)
+            Icon(icon, size: 18, color: active ? p.accent : p.muted),
+            if (dotColor != null)
               Positioned(
                 right: 2,
                 bottom: 2,
@@ -2274,14 +2314,9 @@ class _WorkspaceShellState extends State<WorkspaceShell> {
             Center(
               child: SingleChildScrollView(
                 padding: const EdgeInsets.all(24),
-                child: Container(
+                child: AppCard(
                   constraints: const BoxConstraints(maxWidth: 400),
                   padding: const EdgeInsets.all(24),
-                  decoration: BoxDecoration(
-                    color: p.panel,
-                    borderRadius: BorderRadius.circular(4),
-                    border: Border.all(color: p.border, width: 1),
-                  ),
                   child: Column(
                     mainAxisSize: MainAxisSize.min,
                     children: [
@@ -2324,48 +2359,104 @@ class _WorkspaceShellState extends State<WorkspaceShell> {
         children: [
           // Where this editor is, above the tabs that hold it.
           _jumpBar(active),
-          DrawBottomBorder(
-            color: p.border,
+          // The tab strip scrolls to the chosen tab when it is out of sight.
+          Builder(
+            builder: (context) {
+              _revealActiveTab(active);
+              return const SizedBox.shrink();
+            },
+          ),
+          Container(
+            height: 52,
+            color: p.bg,
+            padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
             child: Container(
-              height: 36,
-              color: p.sidebar,
-              child: ListView(
-                scrollDirection: Axis.horizontal,
+              padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 6),
+              decoration: BoxDecoration(
+                color: p.container,
+                borderRadius: BorderRadius.circular(kRadiusSurface),
+              ),
+              child: Row(
                 children: [
-                  for (final tab in _openTabs)
-                    _TabPill(
-                      key: ValueKey('tab-$tab'),
-                      label: _title(tab),
-                      icon: tab == settingsTab
-                          ? Icons.settings_rounded
-                          : tab == projectEditorTab
-                          ? Icons.tune_rounded
-                          : tab == _overviewTab
-                          ? Icons.dashboard_outlined
-                          : tab.startsWith(mediaTabPrefix)
-                          ? Icons.photo_library_outlined
-                          : _toolOf(tab) != null
-                          ? _toolOf(tab)!.icon
-                          : tab.startsWith(datasetTabPrefix)
-                          ? Icons.dataset_outlined
-                          : tab.startsWith(packagesTabPrefix)
-                          ? Icons.inventory_2_outlined
-                          : tab.startsWith(workflowTabPrefix)
-                          ? Icons.account_tree_outlined
-                          : tab.startsWith(presetTabPrefix)
-                          ? Icons.tune_rounded
-                          : tab.startsWith(notebookTabPrefix)
-                          ? Icons.menu_book_outlined
-                          : tab.startsWith(trainingTabPrefix)
-                          ? Icons.model_training_rounded
-                          : tab.startsWith(runTabPrefix) ||
-                                tab.startsWith(compareTabPrefix)
-                          ? Icons.bar_chart_rounded
-                          : Icons.account_tree_rounded,
-                      selected: tab == active,
-                      onSelect: () => _showTab(tab),
-                      onClose: () => _closeTab(tab),
+                  Expanded(
+                    child: SingleChildScrollView(
+                      controller: _tabScroll,
+                      scrollDirection: Axis.horizontal,
+                      child: Row(
+                        // The tabs fill the height of the tray.
+                        crossAxisAlignment: CrossAxisAlignment.stretch,
+                        children: [
+                          for (final tab in _openTabs)
+                            KeyedSubtree(
+                              key: _tabKeys.putIfAbsent(tab, GlobalKey.new),
+                              child: _TabPill(
+                                key: ValueKey('tab-$tab'),
+                                label: _title(tab),
+                                iconOnly: tab == _overviewTab,
+                                status: _tabStatus(p, tab),
+                                icon: tab == settingsTab
+                                    ? Icons.settings_rounded
+                                    : tab == projectEditorTab
+                                    ? Icons.tune_rounded
+                                    : tab == _overviewTab
+                                    ? Icons.dashboard_outlined
+                                    : tab.startsWith(mediaTabPrefix)
+                                    ? Icons.photo_library_outlined
+                                    : _toolOf(tab) != null
+                                    ? _toolOf(tab)!.icon
+                                    : tab.startsWith(datasetTabPrefix)
+                                    ? Icons.dataset_outlined
+                                    : tab.startsWith(packagesTabPrefix)
+                                    ? Icons.inventory_2_outlined
+                                    : tab.startsWith(workflowTabPrefix)
+                                    ? Icons.account_tree_outlined
+                                    : tab.startsWith(presetTabPrefix)
+                                    ? Icons.tune_rounded
+                                    : tab.startsWith(notebookTabPrefix)
+                                    ? Icons.menu_book_outlined
+                                    : tab.startsWith(trainingTabPrefix)
+                                    ? Icons.model_training_rounded
+                                    : tab.startsWith(runTabPrefix) ||
+                                          tab.startsWith(compareTabPrefix)
+                                    ? Icons.bar_chart_rounded
+                                    : Icons.account_tree_rounded,
+                                selected: tab == active,
+                                onSelect: () => _showTab(tab),
+                                onClose: () => _closeTab(tab),
+                                onMenu: (at) => _tabMenu(context, tab, at),
+                              ),
+                            ),
+                        ],
+                      ),
                     ),
+                  ),
+                  Builder(
+                    builder: (context) => IconBtn(
+                      key: const ValueKey('tab-list'),
+                      tooltip: 'Open editors',
+                      icon: Icons.expand_more_rounded,
+                      size: 28,
+                      iconSize: 18,
+                      onClick: () {
+                        final box = context.findRenderObject()! as RenderBox;
+                        showContextMenu(
+                          context,
+                          box.localToGlobal(Offset(0, box.size.height + 6)),
+                          [
+                            for (final tab in _openTabs)
+                              MenuAction(
+                                _title(tab),
+                                tab == active
+                                    ? Icons.check_rounded
+                                    : Icons.tab_outlined,
+                                () => _showTab(tab),
+                              ),
+                          ],
+                          title: 'Open editors (${_openTabs.length})',
+                        );
+                      },
+                    ),
+                  ),
                 ],
               ),
             ),
@@ -3048,6 +3139,9 @@ class _WorkspaceShellState extends State<WorkspaceShell> {
   }
 }
 
+/// An open editor, as a pill on a tray: the one shown is a raised card in the page colour with its icon in the accent;
+/// the others are flat with a wash on hover. Every tab is the same size chosen or not, and its close button shows for
+/// the chosen tab and the one under the pointer. The Overview is icon only and cannot be closed.
 class _TabPill extends StatelessWidget {
   const _TabPill({
     super.key,
@@ -3056,65 +3150,115 @@ class _TabPill extends StatelessWidget {
     required this.selected,
     required this.onSelect,
     required this.onClose,
+    required this.onMenu,
+    this.iconOnly = false,
+    this.status,
   });
 
+  /// A dot before the name: a run that is going (the accent) or that failed.
+  final Color? status;
   final String label;
   final IconData icon;
   final bool selected;
+  final bool iconOnly;
   final VoidCallback onSelect;
   final VoidCallback onClose;
+  final void Function(Offset at) onMenu;
 
   @override
   Widget build(BuildContext context) {
     final p = context.pal;
-    return HoverBuilder(
-      cursor: SystemMouseCursors.click,
-      onTap: onSelect,
-      builder: (context, hovered) {
-        final bg = selected
-            ? p.bg
-            : (hovered ? p.hover.withValues(alpha: 0.7) : Colors.transparent);
-
-        return Container(
-          padding: const EdgeInsets.only(left: 12, right: 6),
-          decoration: BoxDecoration(
-            color: bg,
-            border: Border(
-              right: BorderSide(color: p.border, width: 1),
-              bottom: BorderSide(
-                color: selected ? p.accent : Colors.transparent,
-                width: 2,
-              ),
-            ),
-          ),
-          child: Row(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              Icon(icon, size: 13.5, color: selected ? p.accent : p.muted),
-              const SizedBox(width: 7),
-              ConstrainedBox(
-                constraints: const BoxConstraints(maxWidth: 160),
-                child: T(
-                  label,
-                  size: 12,
-                  weight: selected ? FontWeight.w600 : FontWeight.w500,
-                  color: selected ? p.text : p.muted,
-                  maxLines: 1,
+    return GestureDetector(
+      onSecondaryTapDown: (e) => onMenu(e.globalPosition),
+      child: Padding(
+        padding: const EdgeInsets.only(right: 4),
+        child: HoverBuilder(
+          cursor: SystemMouseCursors.click,
+          onTap: onSelect,
+          builder: (context, hovered) {
+            final showClose = !iconOnly && (selected || hovered);
+            return Tooltip(
+              message: label,
+              waitDuration: const Duration(milliseconds: 600),
+              child: Container(
+                padding: EdgeInsets.only(
+                  left: iconOnly ? 8 : 11,
+                  right: iconOnly ? 8 : 5,
+                ),
+                decoration: BoxDecoration(
+                  color: selected
+                      ? p.bg
+                      : hovered
+                      ? p.hover
+                      : null,
+                  borderRadius: BorderRadius.circular(kRadiusControl),
+                  border: Border.all(
+                    color: selected ? p.border : Colors.transparent,
+                  ),
+                  boxShadow: selected
+                      ? [
+                          BoxShadow(
+                            color: Colors.black.withValues(
+                              alpha: p.dark ? 0.5 : 0.1,
+                            ),
+                            blurRadius: 2,
+                            offset: const Offset(0, 1),
+                          ),
+                        ]
+                      : null,
+                ),
+                child: Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Icon(icon, size: 15, color: selected ? p.accent : p.muted),
+                    if (!iconOnly) ...[
+                      if (status != null) ...[
+                        const SizedBox(width: 7),
+                        Container(
+                          key: const ValueKey('tab-status'),
+                          width: 7,
+                          height: 7,
+                          decoration: BoxDecoration(
+                            color: status,
+                            shape: BoxShape.circle,
+                          ),
+                        ),
+                      ],
+                      const SizedBox(width: 7),
+                      ConstrainedBox(
+                        constraints: const BoxConstraints(maxWidth: 170),
+                        child: T(
+                          label,
+                          size: 12.5,
+                          // One weight, so choosing a tab never resizes it.
+                          weight: FontWeight.w500,
+                          color: selected ? p.text : p.muted,
+                          maxLines: 1,
+                        ),
+                      ),
+                      const SizedBox(width: 4),
+                      Opacity(
+                        opacity: showClose ? 1 : 0,
+                        child: IgnorePointer(
+                          ignoring: !showClose,
+                          child: IconBtn(
+                            tooltip: 'Close tab',
+                            icon: Icons.close_rounded,
+                            size: 20,
+                            iconSize: 12,
+                            color: p.muted,
+                            onClick: onClose,
+                          ),
+                        ),
+                      ),
+                    ],
+                  ],
                 ),
               ),
-              const SizedBox(width: 6),
-              IconBtn(
-                tooltip: 'Close tab',
-                icon: Icons.close_rounded,
-                size: 18,
-                iconSize: 11.5,
-                color: p.muted,
-                onClick: onClose,
-              ),
-            ],
-          ),
-        );
-      },
+            );
+          },
+        ),
+      ),
     );
   }
 }

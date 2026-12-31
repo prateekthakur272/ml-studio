@@ -11,6 +11,7 @@ import 'package:ml_studio_desktop/app/commands/edit_intents.dart';
 import 'package:ml_studio_desktop/app/commands/menu_model.dart';
 import 'package:ml_studio_desktop/app/commands/native_menu_bar.dart';
 import 'package:ml_studio_desktop/app/window_manager.dart';
+import 'package:ml_studio_desktop/features/dialogs/shortcuts_dialog.dart';
 import 'package:ml_studio_desktop/features/models/models_controller.dart';
 import 'package:ml_studio_desktop/features/projects/projects_controller.dart';
 import 'package:ml_studio_desktop/features/tasks/tasks_controller.dart';
@@ -338,7 +339,10 @@ void main() {
         await pumpApp(tester);
         host().run(Cmd.palette);
         await tester.pumpAndSettle();
-        expect(find.text('Type a command or project name'), findsOneWidget);
+        expect(
+          find.text('Type a command, project, or action…'),
+          findsOneWidget,
+        );
         // Commands that cannot run here are not offered.
         expect(find.text('Toggle Explorer'), findsNothing);
         expect(find.text('New Project…'), findsOneWidget);
@@ -354,7 +358,7 @@ void main() {
 
         await tester.testTextInput.receiveAction(TextInputAction.done);
         await tester.pumpAndSettle();
-        expect(find.text('Type a command or project name'), findsNothing);
+        expect(find.text('Type a command, project, or action…'), findsNothing);
         expect(fake.opened.single, AppConfig.releasesUrl);
       });
 
@@ -371,13 +375,63 @@ void main() {
         await tester.testTextInput.receiveAction(TextInputAction.done);
         await tester.pumpAndSettle();
         // The second result ran, not the first; the palette closed either way.
-        expect(find.text('Type a command or project name'), findsNothing);
+        expect(find.text('Type a command, project, or action…'), findsNothing);
 
         host().run(Cmd.palette);
         await tester.pumpAndSettle();
         await tester.sendKeyEvent(LogicalKeyboardKey.escape);
         await tester.pumpAndSettle();
-        expect(find.text('Type a command or project name'), findsNothing);
+        expect(find.text('Type a command, project, or action…'), findsNothing);
+      });
+
+      testWidgets('offers the open project’s own things and new commands', (
+        tester,
+      ) async {
+        await pumpApp(tester, openProject: true);
+        for (final id in [
+          Cmd.projectOverview,
+          Cmd.projectSettings,
+          Cmd.showProject,
+          Cmd.showRuns,
+          Cmd.goBack,
+          Cmd.tabNext,
+          Cmd.shortcuts,
+        ]) {
+          expect(host().isEnabled(id), isTrue, reason: id);
+        }
+        host().run(Cmd.projectSettings);
+        host().run(Cmd.tabPrevious);
+        await tester.pumpAndSettle();
+        host().run(Cmd.shortcuts);
+        await tester.pumpAndSettle();
+        expect(find.byType(ShortcutsDialog), findsOneWidget);
+        await tester.tap(find.text('Close'));
+        await tester.pumpAndSettle();
+
+        host().run(Cmd.palette);
+        await tester.pumpAndSettle();
+        await tester.enterText(paletteField, 'project settings');
+        await tester.pumpAndSettle();
+        expect(find.text('Project Settings…'), findsOneWidget);
+        await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+        await tester.pumpAndSettle();
+      });
+
+      test('palette sources come and go', () {
+        final host = CommandHost();
+        final remove = host.addPaletteSource(
+          () => [
+            PaletteEntry(
+              title: 'net.onnx',
+              category: 'Models',
+              icon: Icons.account_tree_rounded,
+              run: () {},
+            ),
+          ],
+        );
+        expect(host.paletteItems().single.title, 'net.onnx');
+        remove();
+        expect(host.paletteItems(), isEmpty);
       });
 
       testWidgets('picking a project opens it', (tester) async {
@@ -502,6 +556,7 @@ void main() {
         'File',
         'Edit',
         'View',
+        'Go',
         'Runtime',
         'Window',
         'Help',

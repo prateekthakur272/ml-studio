@@ -184,6 +184,18 @@ class CompareResults extends StatelessWidget {
       key: const ValueKey('compare-results'),
       padding: const EdgeInsets.all(14),
       children: [
+        for (final (run, result, asked) in [
+          ('A', a, c.effectiveA),
+          ('B', b, c.effectiveB),
+        ])
+          if (_ranOn(result, asked) != asked) ...[
+            NoteBox(
+              'Run $run asked for ${shortProvider(asked)}. '
+              '${result.notes.where((n) => n.contains(asked)).join(' ')}',
+              kind: NoteKind.warning,
+            ),
+            const SizedBox(height: 10),
+          ],
         _Verdict(
           comparison: found,
           nameA: controller.modelName,
@@ -194,13 +206,18 @@ class CompareResults extends StatelessWidget {
         _Timing(
           a: a,
           b: b,
-          labelA: '${controller.modelName} · ${shortProvider(c.effectiveA)}',
-          labelB: '${c.nameB} · ${shortProvider(c.effectiveB)}',
+          labelA:
+              '${controller.modelName} · ${shortProvider(_ranOn(a, c.effectiveA))}',
+          labelB: '${c.nameB} · ${shortProvider(_ranOn(b, c.effectiveB))}',
         ),
       ],
     );
   }
 }
+
+/// The provider that did the work; the one asked for when the result says none.
+String _ranOn(InferenceResult result, String asked) =>
+    asked.isEmpty || result.provider.isEmpty ? asked : result.provider;
 
 class _Verdict extends StatelessWidget {
   const _Verdict({
@@ -244,25 +261,16 @@ class _Verdict extends StatelessWidget {
             p.err,
             Icons.error_outline_rounded,
           );
-    return PanelCard(
+    return NoteBox(
+      detail,
       key: const ValueKey('compare-verdict'),
-      child: Row(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Icon(icon, color: color, size: 22),
-          const SizedBox(width: 10),
-          Expanded(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                T(title, size: 14, weight: FontWeight.w600, color: color),
-                const SizedBox(height: 3),
-                T(detail, size: 12, color: p.muted, maxLines: 3),
-              ],
-            ),
-          ),
-        ],
-      ),
+      title: title,
+      icon: icon,
+      kind: color == p.err
+          ? NoteKind.error
+          : color == p.ok
+          ? NoteKind.success
+          : NoteKind.warning,
     );
   }
 }
@@ -362,18 +370,22 @@ class _Fig extends StatelessWidget {
   Widget build(BuildContext context) {
     final p = context.pal;
     return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
       decoration: BoxDecoration(
-        color: emphasis ? p.err.withValues(alpha: 0.10) : p.field,
-        borderRadius: BorderRadius.circular(3),
-        border: Border.all(color: emphasis ? p.err : p.border),
+        color: emphasis ? p.err.withValues(alpha: 0.16) : p.field,
+        borderRadius: BorderRadius.circular(kRadiusControl),
       ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         mainAxisSize: MainAxisSize.min,
         children: [
-          T(label, size: 10.5, color: p.muted),
-          MonoText(value, size: 12.5, weight: FontWeight.w600, color: p.text),
+          T(label, size: 11, color: emphasis ? p.err : p.muted),
+          MonoText(
+            value,
+            size: 12.5,
+            weight: FontWeight.w600,
+            color: emphasis ? p.err : p.text,
+          ),
         ],
       ),
     );

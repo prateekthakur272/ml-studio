@@ -209,6 +209,9 @@ class PlaygroundController extends ChangeNotifier {
         _savedDetection = jsonEncode(detection.toJson());
       }
       signature = loaded;
+      if (loaded.normalises || loaded.fixedInput) {
+        imageOptions.startFrom(loaded);
+      }
       tensorOptions = TensorOptions(loaded.inputs);
       provider = loaded.providers.contains('CPUExecutionProvider')
           ? 'CPUExecutionProvider'

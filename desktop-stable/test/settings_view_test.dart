@@ -54,6 +54,12 @@ void main() {
     return (worker, fake);
   }
 
+  /// The Runtime page, which a worker that is not failing does not open on.
+  Future<void> openRuntime(WidgetTester tester) async {
+    await tester.tap(find.byKey(const ValueKey('settings-runtime')));
+    await tester.pumpAndSettle();
+  }
+
   testWidgets('a ready worker shows what it can do and what it lacks', (
     tester,
   ) async {
@@ -72,6 +78,7 @@ void main() {
       ),
     );
     await tester.pumpAndSettle();
+    await openRuntime(tester);
     expect(find.text('Worker: ready'), findsOneWidget);
     expect(find.textContaining('process 4242'), findsOneWidget);
     expect(find.text('Run models'), findsOneWidget);
@@ -101,6 +108,7 @@ void main() {
           ),
         );
         await tester.pumpAndSettle();
+        await openRuntime(tester);
       }
 
       await show(info);
@@ -170,15 +178,38 @@ void main() {
     expect(copied, contains('no interpreter at /x/python'));
   });
 
-  testWidgets('the section list jumps to its card', (tester) async {
+  testWidgets('each section is a page of its own', (tester) async {
     await pump(tester);
-    // A short window, so the last card starts out of sight.
-    tester.view.physicalSize = const Size(1200, 500);
-    await tester.pumpAndSettle();
-    final before = tester.getTopLeft(find.text('Release notes')).dy;
-    expect(before, greaterThan(500));
+    // It opens on Appearance, and only that card is there.
+    expect(find.text('Appearance'), findsWidgets);
+    expect(find.text('Release notes'), findsNothing);
+    expect(find.text('Worker: stopped'), findsNothing);
     await tester.tap(find.byKey(const ValueKey('settings-about')));
     await tester.pumpAndSettle();
-    expect(tester.getTopLeft(find.text('Release notes')).dy, lessThan(500));
+    expect(find.text('Release notes'), findsOneWidget);
+    expect(find.text('System'), findsNothing, reason: 'the Appearance card');
+    await openRuntime(tester);
+    expect(find.text('Release notes'), findsNothing);
+    expect(find.textContaining('Worker:'), findsWidgets);
+  });
+
+  testWidgets('a failed worker opens Settings on the Runtime page', (
+    tester,
+  ) async {
+    tester.view.physicalSize = const Size(1200, 1000);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+    final worker = _Worker()..shown = WorkerState.failed;
+    await tester.pumpWidget(
+      withServices(
+        FakeServices(),
+        RuntimeView(
+          worker: worker,
+          themeController: ThemeController(ThemeMode.light),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    expect(find.text('Worker: failed'), findsOneWidget);
   });
 }

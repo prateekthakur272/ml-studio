@@ -1,5 +1,6 @@
 import 'package:material_ui/material_ui.dart';
 
+import '../../components/card.dart';
 import '../../components/text.dart';
 import '../../theme/theme.dart';
 
@@ -37,15 +38,11 @@ class MarkdownView extends StatelessWidget {
         }
         i++;
         blocks.add(
-          Container(
+          AppCard(
             width: double.infinity,
             margin: const EdgeInsets.symmetric(vertical: 4),
             padding: const EdgeInsets.all(8),
-            decoration: BoxDecoration(
-              color: p.field,
-              borderRadius: BorderRadius.circular(4),
-              border: Border.all(color: p.border),
-            ),
+            field: true,
             child: MonoText(
               code.join('\n'),
               size: 12,

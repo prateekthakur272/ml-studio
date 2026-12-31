@@ -98,7 +98,9 @@ void main() {
     expect(find.text('Save config'), findsNothing);
     expect(find.text('Revert'), findsNothing);
     expect(find.byTooltip('Toggle inspector pane'), findsOneWidget);
-    expect(find.byTooltip('Toggle warnings pane'), findsOneWidget);
+    // The warnings are a navigator of the left pane, not a second pane on the right.
+    expect(find.byTooltip('Toggle warnings pane'), findsNothing);
+    expect(find.byKey(const ValueKey('navigator-issues')), findsOneWidget);
     expect(find.byTooltip('Toggle task panel'), findsOneWidget);
     expect(find.byTooltip('Recent Projects'), findsNothing);
     expect(find.byTooltip('New project'), findsNothing);
@@ -107,14 +109,13 @@ void main() {
     expect(find.text('Worker stopped'), findsNothing);
     // The status bar no longer carries a worker chip; status is in Settings.
     expect(find.widgetWithText(StatusChip, 'worker stopped'), findsNothing);
-    // Two tabs: the Overview, and the project editor opened above.
-    expect(find.byTooltip('Close tab'), findsNWidgets(2));
+    // Two tabs: the Overview (icon only, it stays open), and the project editor opened above.
+    expect(find.byTooltip('Close tab'), findsOneWidget);
 
-    await tester.tap(find.byTooltip('Close tab').last);
-    await tester.pumpAndSettle();
     await tester.tap(find.byTooltip('Close tab'));
     await tester.pumpAndSettle();
     expect(find.byTooltip('Close tab'), findsNothing);
+    expect(find.byKey(const ValueKey('tab-overview')), findsOneWidget);
 
     await tester.tap(find.byTooltip('Toggle inspector pane'));
     await tester.pumpAndSettle();
@@ -131,22 +132,19 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.text('IDENTITY'), findsOneWidget);
 
-    // Warning icon in toolbar opens Android Studio-style Warnings pane; Inspector switches back.
-    await tester.tap(find.byTooltip('Toggle warnings pane'));
+    // The Issues icon of the left rail shows the warnings; the inspector stays where it is.
+    await tester.tap(find.byKey(const ValueKey('navigator-issues')));
     await tester.pumpAndSettle();
-    expect(find.text('Warnings'), findsOneWidget);
+    expect(find.text('Current'), findsOneWidget);
     expect(find.text('Project'), findsWidgets);
     expect(find.text('Current'), findsOneWidget);
     expect(find.text('Runtime'), findsOneWidget);
     // Opening the project started the runtime, which cannot start without a host here: that is the one warning.
     expect(find.textContaining('host library'), findsWidgets);
-    expect(find.text('IDENTITY'), findsNothing);
-    await tester.tap(find.byTooltip('Close warnings pane'));
-    await tester.pumpAndSettle();
-    expect(find.text('Warnings'), findsNothing);
-    await tester.tap(find.byTooltip('Toggle inspector pane'));
-    await tester.pumpAndSettle();
     expect(find.text('IDENTITY'), findsOneWidget);
+    await tester.tap(find.byKey(const ValueKey('navigator-project')));
+    await tester.pumpAndSettle();
+    expect(find.text('Current'), findsNothing);
     expect(find.byType(InspectorTargetCard), findsNothing);
 
     // Task pane is closed by default, opens from toolbar, and closes via 'Close task pane'.
@@ -213,12 +211,12 @@ void main() {
     expect(find.widgetWithText(StatusChip, 'worker failed'), findsNothing);
     expect(
       find.descendant(
-        of: find.byTooltip('Toggle warnings pane'),
+        of: find.byKey(const ValueKey('navigator-issues-count')),
         matching: find.text('1'),
       ),
       findsOneWidget,
     );
-    await tester.tap(find.byTooltip('Toggle warnings pane'));
+    await tester.tap(find.byKey(const ValueKey('navigator-issues')));
     await tester.pumpAndSettle();
     expect(find.text('Runtime & Logs'), findsOneWidget);
     expect(find.text('Worker failed'), findsOneWidget);
@@ -235,7 +233,7 @@ void main() {
     await projects.create('Demo', '/work/demo');
     await tester.pumpAndSettle();
     expect(tester.takeException(), isNull);
-    await tester.tap(find.byTooltip('Toggle warnings pane'));
+    await tester.tap(find.byKey(const ValueKey('navigator-issues')));
     await tester.pumpAndSettle();
     expect(tester.takeException(), isNull);
     await tester.tap(find.byTooltip('Toggle task panel'));
@@ -298,25 +296,20 @@ void main() {
   );
 
   testWidgets(
-    'the left pane has a navigator for the project, a search, its issues and its runs',
+    'the left pane has a navigator for the project, its issues and its runs',
     (tester) async {
       await pumpApp(tester);
       await projects.create('Demo', '/work/demo');
       await tester.pumpAndSettle();
       expect(find.text('MODELS'), findsOneWidget);
 
-      await tester.tap(find.byKey(const ValueKey('navigator-find')));
-      await tester.pumpAndSettle();
-      expect(find.byKey(const ValueKey('find-field')), findsOneWidget);
-      expect(find.text('MODELS'), findsNothing);
-
       await tester.tap(find.byKey(const ValueKey('navigator-runs')));
       await tester.pumpAndSettle();
       expect(find.textContaining('Nothing has been run'), findsOneWidget);
+      expect(find.text('MODELS'), findsNothing);
 
       await tester.tap(find.byKey(const ValueKey('navigator-issues')));
       await tester.pumpAndSettle();
-      expect(find.byKey(const ValueKey('find-field')), findsNothing);
       expect(find.textContaining('Nothing has been run'), findsNothing);
 
       await tester.tap(find.byKey(const ValueKey('navigator-project')));
@@ -409,10 +402,6 @@ void main() {
         find.textContaining('Everything the project remembers about itself'),
         findsOneWidget,
       );
-
-      await tester.tap(find.byKey(const ValueKey('inspector-history')));
-      await tester.pumpAndSettle();
-      expect(find.textContaining('Nothing has been run'), findsOneWidget);
 
       await tester.tap(find.byKey(const ValueKey('inspector-details')));
       await tester.pumpAndSettle();

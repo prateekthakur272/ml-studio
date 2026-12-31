@@ -262,7 +262,7 @@ void main() {
   });
 
   testWidgets('ONNX initializers offer the same values viewer', (tester) async {
-    tester.view.physicalSize = const Size(1200, 900);
+    tester.view.physicalSize = const Size(1200, 1300);
     tester.view.devicePixelRatio = 1;
     addTearDown(tester.view.reset);
     final source = FakeTensorSource();

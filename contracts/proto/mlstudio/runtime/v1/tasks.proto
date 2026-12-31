@@ -78,6 +78,8 @@ message EvaluateModel {
   repeated int32 mapping = 8;
   optional double confidence = 9;  // 0 to 1, default 0.25
   optional double overlap = 10;    // 0 to 1, default 0.45
+  // How pictures are prepared and outputs read: the inference options, as a JSON object. Empty for the defaults.
+  string options = 11;
 }
 
 // Runs a whole PyTorch model's own code (in a sandbox) to make an ONNX file. The caller must have the person's consent.

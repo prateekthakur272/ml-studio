@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:flutter/foundation.dart';
 
 import 'app_command.dart';
+import 'command_palette.dart' show PaletteEntry;
 
 /// Connects commands to the code that runs them.
 ///
@@ -14,6 +15,20 @@ class CommandHost extends ChangeNotifier {
   final _handlers = <String, VoidCallback>{};
   bool _notifyScheduled = false;
   bool paletteOpen = false;
+
+  final _sources = <List<PaletteEntry> Function()>[];
+
+  /// What the palette offers besides commands (the open project's models,
+  /// datasets, runs…), asked for each time it opens.
+  List<PaletteEntry> paletteItems() => [
+    for (final source in _sources) ...source(),
+  ];
+
+  /// Adds a source of palette items; the result removes it.
+  VoidCallback addPaletteSource(List<PaletteEntry> Function() source) {
+    _sources.add(source);
+    return () => _sources.remove(source);
+  }
 
   bool isEnabled(String id) => _handlers.containsKey(id);
 

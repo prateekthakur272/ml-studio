@@ -1,5 +1,6 @@
 import 'package:material_ui/material_ui.dart';
 
+import '../../components/card.dart';
 import '../../components/buttons.dart';
 import '../../components/layout.dart';
 import '../../components/text.dart';
@@ -199,22 +200,30 @@ class _PresetViewState extends State<PresetView> {
                         maxLines: 1,
                       ),
                     ),
-                    Btn(
-                      key: const ValueKey('preset-save'),
-                      label: _saving ? 'Saving…' : 'Save',
-                      icon: Icons.save_outlined,
-                      primary: true,
-                      onClick: problems.isEmpty && _changed && !_saving
-                          ? _save
-                          : null,
-                    ),
-                    const SizedBox(width: 8),
-                    Btn(
-                      key: const ValueKey('preset-delete'),
-                      label: 'Delete',
-                      icon: Icons.delete_outline_rounded,
-                      outlined: true,
-                      onClick: _delete,
+                    Flexible(
+                      child: Wrap(
+                        spacing: 8,
+                        runSpacing: 8,
+                        alignment: WrapAlignment.end,
+                        children: [
+                          Btn(
+                            key: const ValueKey('preset-save'),
+                            label: _saving ? 'Saving…' : 'Save',
+                            icon: Icons.save_outlined,
+                            primary: true,
+                            onClick: problems.isEmpty && _changed && !_saving
+                                ? _save
+                                : null,
+                          ),
+                          Btn(
+                            key: const ValueKey('preset-delete'),
+                            label: 'Delete',
+                            icon: Icons.delete_outline_rounded,
+                            outlined: true,
+                            onClick: _delete,
+                          ),
+                        ],
+                      ),
                     ),
                   ],
                 ),
@@ -262,13 +271,8 @@ class _PresetViewState extends State<PresetView> {
                     onChanged: (v) => _edit(() => draft.description = v),
                   ),
                 ),
-                Container(
+                AppCard(
                   padding: const EdgeInsets.all(12),
-                  decoration: BoxDecoration(
-                    color: p.panel,
-                    borderRadius: BorderRadius.circular(4),
-                    border: Border.all(color: p.border),
-                  ),
                   child: editable
                       ? RunSettingsFields(
                           idKey: 'preset',

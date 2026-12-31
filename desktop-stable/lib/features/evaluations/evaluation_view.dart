@@ -4,7 +4,9 @@ import 'package:ml_studio_ipc/ml_studio_ipc.dart';
 
 import '../../components/buttons.dart';
 import '../../components/charts.dart';
+import '../../components/card.dart';
 import '../../components/layout.dart';
+import '../../components/modifiers.dart';
 import '../../components/text.dart';
 import '../../theme/theme.dart';
 import '../datasets/datasets_controller.dart';
@@ -63,28 +65,54 @@ Widget _card(String title, Widget child) => Padding(
 );
 
 /// A table of text cells; the first column is wider.
-Widget _table(Pal p, List<String> headings, List<List<String>> rows) => Column(
-  children: [
-    for (final (i, row) in [headings, ...rows].indexed)
-      Padding(
-        padding: const EdgeInsets.symmetric(vertical: 2),
-        child: Row(
-          children: [
-            for (final (j, text) in row.indexed)
-              Expanded(
-                flex: j == 0 ? 3 : 2,
-                child: T(
-                  text,
-                  size: 11.5,
-                  color: i == 0 ? p.muted : p.text,
-                  maxLines: 1,
-                ),
-              ),
-          ],
-        ),
+/// The table of the catalogue: a tonal header, then rows with a hairline between them and a wash under the pointer.
+Widget _table(Pal p, List<String> headings, List<List<String>> rows) {
+  Widget line(
+    List<String> row, {
+    required bool head,
+    required bool first,
+  }) => HoverBuilder(
+    cursor: SystemMouseCursors.basic,
+    builder: (context, hovered) => Container(
+      constraints: BoxConstraints(minHeight: head ? 30 : 34),
+      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+      decoration: BoxDecoration(
+        color: head
+            ? p.field
+            : hovered
+            ? p.hover
+            : null,
+        borderRadius: BorderRadius.circular(kRadiusControl),
+        border: head || first ? null : Border(top: BorderSide(color: p.border)),
       ),
-  ],
-);
+      child: Row(
+        children: [
+          for (final (j, text) in row.indexed)
+            Expanded(
+              flex: j == 0 ? 3 : 2,
+              child: T(
+                head
+                    ? text[0].toUpperCase() + text.substring(1).toLowerCase()
+                    : text,
+                size: head ? 11.5 : 12.5,
+                weight: head ? FontWeight.w600 : FontWeight.w400,
+                color: head ? p.muted : p.text,
+                maxLines: 1,
+              ),
+            ),
+        ],
+      ),
+    ),
+  );
+  return Column(
+    crossAxisAlignment: CrossAxisAlignment.stretch,
+    children: [
+      line(headings, head: true, first: true),
+      for (final (i, row) in rows.indexed)
+        line(row, head: false, first: i == 0),
+    ],
+  );
+}
 
 /// The tab of one completed run.
 class EvaluationView extends StatefulWidget {
@@ -141,19 +169,17 @@ class _EvaluationViewState extends State<EvaluationView> {
               color: p.muted,
             ),
             const SizedBox(height: 10),
-            Row(
-              children: [
-                for (final section in _sections)
-                  Padding(
-                    padding: const EdgeInsets.only(right: 6),
-                    child: Btn(
-                      label: section,
-                      primary: _section == section,
-                      outlined: _section != section,
-                      onClick: () => setState(() => _section = section),
-                    ),
-                  ),
-              ],
+            Align(
+              alignment: Alignment.centerLeft,
+              child: Segmented<String>(
+                tint: true,
+                value: _section,
+                onChanged: (v) => setState(() => _section = v),
+                items: [
+                  for (final section in _sections)
+                    SegmentItem(section, section),
+                ],
+              ),
             ),
             const SizedBox(height: 10),
             Expanded(
@@ -192,7 +218,10 @@ class _EvaluationViewState extends State<EvaluationView> {
             for (final e in (result['metrics'] as _Json).entries)
               SizedBox(
                 width: 150,
-                child: PanelCard(
+                child: AppCard(
+                  field: true,
+                  outlined: false,
+                  padding: const EdgeInsets.all(12),
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
@@ -371,25 +400,38 @@ class _EvaluationViewState extends State<EvaluationView> {
       itemCount: samples.length.clamp(0, _shown) + 1,
       itemBuilder: (context, i) {
         if (i == 0) {
-          return T(
-            'Worst first, ${samples.length.clamp(0, _shown)} of '
-            '${samples.length}. Choose one to see it.',
-            size: 12,
-            color: p.muted,
+          return Padding(
+            padding: const EdgeInsets.fromLTRB(2, 0, 2, 8),
+            child: T(
+              'Worst first, ${samples.length.clamp(0, _shown)} of '
+              '${samples.length}. Choose one to see it.',
+              size: 12,
+              color: p.muted,
+            ),
           );
         }
         final sample = samples[i - 1];
-        return InkWell(
+        // A row of the catalogue's table: a hairline above all but the first, a wash under the pointer.
+        return RowTap(
           onTap: () => _open(context, result, sample, line(sample)),
-          child: Padding(
-            padding: const EdgeInsets.symmetric(vertical: 5),
+          child: Container(
+            constraints: const BoxConstraints(minHeight: 38),
+            padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+            decoration: BoxDecoration(
+              border: i == 1 ? null : Border(top: BorderSide(color: p.border)),
+            ),
             child: Row(
               children: [
                 SizedBox(
                   width: 70,
-                  child: MonoText('#${sample['id']}', size: 11),
+                  child: MonoText(
+                    '#${sample['id']}',
+                    size: 11.5,
+                    color: p.muted,
+                  ),
                 ),
-                Expanded(child: T(line(sample), size: 12)),
+                Expanded(child: T(line(sample), size: 12.5)),
+                Icon(Icons.chevron_right_rounded, size: 18, color: p.muted),
               ],
             ),
           ),
@@ -496,13 +538,16 @@ class CompareView extends StatelessWidget {
       if (results == null) {
         return Center(child: T('Reading…', size: 12.5, color: p.muted));
       }
+      final mixed =
+          {for (final r in runs) '${r.datasetId}:${r.split}'}.length > 1;
+      final mixedTasks = {for (final r in results) r['task']}.length > 1;
       const lower = {'mae', 'mse', 'rmse', 'calibration_error'};
       final keys = <String>{
         for (final r in results) ...(r['metrics'] as _Json).keys,
       }..remove('best_confidence');
       List<String> scores(String key, List<Object?> values) {
         final numbers = values.whereType<num>().toList()..sort();
-        final best = numbers.length < 2
+        final best = numbers.length < 2 || mixed || mixedTasks
             ? null
             : lower.contains(key)
             ? numbers.first
@@ -518,16 +563,27 @@ class CompareView extends StatelessWidget {
           for (final c in _objects(r['classes'])) '${c['name']}',
       };
       final classKey = results.first['task'] == 'detection' ? 'ap50' : 'f1';
-      final headings = [
+      final plain = [
         for (final run in runs) '${run.modelName} (${run.datasetName})',
       ];
-      final mixed =
-          {for (final r in runs) '${r.datasetId}:${r.split}'}.length > 1;
+      // Two runs of one model on one dataset are told apart by when.
+      final headings = [
+        for (final (i, name) in plain.indexed)
+          plain.where((other) => other == name).length < 2
+              ? name
+              : '$name ${runs[i].createdAt.toLocal().toString().substring(5, 19)}',
+      ];
       return Container(
         color: p.bg,
         padding: const EdgeInsets.all(16),
         child: ListView(
           children: [
+            if (mixedTasks)
+              const NoteBox(
+                'These runs did different tasks, so their scores are not '
+                'comparable.',
+                kind: NoteKind.warning,
+              ),
             if (mixed)
               const NoteBox(
                 'These runs used different datasets or splits, so their scores '

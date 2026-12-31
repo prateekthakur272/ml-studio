@@ -2,6 +2,7 @@ import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../../components/buttons.dart';
+import '../../components/context_menu.dart';
 import '../../components/layout.dart';
 import '../../components/text.dart';
 import '../../theme/theme.dart';
@@ -310,9 +311,8 @@ class _Toolbar extends StatelessWidget {
             color: p.muted,
           ),
           const SizedBox(width: 12),
-          InkWell(
+          RowTap(
             key: const ValueKey('nb-kernel'),
-            borderRadius: BorderRadius.circular(4),
             onTap: () => showDialog<void>(
               context: context,
               builder: (_) => KernelDialog(
@@ -519,9 +519,10 @@ class _CellState extends State<_Cell> {
       padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
       decoration: BoxDecoration(
         color: _cell.isCode ? p.field : p.panel,
-        borderRadius: BorderRadius.circular(4),
+        borderRadius: BorderRadius.circular(kRadiusControl),
         border: Border.all(
-          color: _selected ? p.accent.withValues(alpha: 0.6) : p.border,
+          color: _selected ? p.accent : Colors.transparent,
+          width: 1.5,
         ),
       ),
       child: TextField(
@@ -638,34 +639,23 @@ class _TypeMenu extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final p = context.pal;
-    return PopupMenuButton<String>(
+    return MenuButton(
       key: const ValueKey('cell-type'),
       tooltip: 'Cell type',
-      onSelected: onChanged,
-      itemBuilder: (_) => const [
-        PopupMenuItem(value: 'code', child: Text('Code')),
-        PopupMenuItem(value: 'markdown', child: Text('Text (Markdown)')),
-        PopupMenuItem(value: 'raw', child: Text('Raw')),
+      label: switch (type) {
+        'markdown' => 'Text',
+        'raw' => 'Raw',
+        _ => 'Code',
+      },
+      actions: [
+        MenuAction('Code', Icons.code_rounded, () => onChanged('code')),
+        MenuAction(
+          'Text (Markdown)',
+          Icons.notes_rounded,
+          () => onChanged('markdown'),
+        ),
+        MenuAction('Raw', Icons.description_outlined, () => onChanged('raw')),
       ],
-      child: Container(
-        padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
-        decoration: BoxDecoration(
-          borderRadius: BorderRadius.circular(3),
-          border: Border.all(color: p.border),
-        ),
-        child: Row(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            T(switch (type) {
-              'markdown' => 'Text',
-              'raw' => 'Raw',
-              _ => 'Code',
-            }, size: 11.5),
-            Icon(Icons.arrow_drop_down_rounded, size: 16, color: p.muted),
-          ],
-        ),
-      ),
     );
   }
 }

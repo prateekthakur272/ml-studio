@@ -162,6 +162,14 @@ class ImageOptions {
   BoxFormat boxFormat = BoxFormat.auto;
   String confidence = '$defaultConfidence';
 
+  /// Starts where [model] will be run whatever is chosen, so that the form
+  /// says what happens.
+  void startFrom(ModelSignature model) {
+    final fixed = model.fixedInput;
+    resize = fixed ? ResizeMode.letterbox : ResizeMode.stretch;
+    norm = fixed || model.normalises ? NormPreset.unit : NormPreset.imagenet;
+  }
+
   /// A sentence naming what is wrong, or null when the options are usable.
   String? validate(ImageSpec spec) {
     final threshold = double.tryParse(confidence.trim());

@@ -69,7 +69,19 @@ class DatasetsController extends ChangeNotifier {
     adding = true;
     notifyListeners();
     await _run(() async {
-      final found = await backend.describe(path, refresh: true);
+      final before = {for (final d in await _repository.list(project.id)) d.id};
+      final DatasetDescription found;
+      try {
+        found = await backend.describe(path, refresh: true);
+      } on Object {
+        // Reading mounts the path first, so take out what this attempt added.
+        for (final d in await _repository.list(project.id)) {
+          if (!before.contains(d.id)) {
+            await _repository.remove(project.id, d.id);
+          }
+        }
+        rethrow;
+      }
       await _repository.save(
         Dataset(
           id: newId(),

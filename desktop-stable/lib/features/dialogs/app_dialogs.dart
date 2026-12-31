@@ -3,6 +3,7 @@ import 'package:material_ui/material_ui.dart';
 import '../../app/app_services.dart';
 import 'about_dialog.dart';
 import 'developer_dialog.dart';
+import 'shortcuts_dialog.dart';
 import 'update_dialog.dart';
 
 /// Opens app-level dialogs from any widget, or from a menu through the
@@ -19,6 +20,15 @@ class AppDialogs {
     context: context,
     builder: (_) => const DeveloperDialog(),
   );
+
+  static Future<void> shortcutsFrom(AppServices services) async {
+    final context = services.navigatorKey.currentContext;
+    if (context == null) return;
+    await showDialog<void>(
+      context: context,
+      builder: (_) => const ShortcutsDialog(),
+    );
+  }
 
   /// With [version], announces a known update; without, runs a check.
   static Future<void> update(BuildContext context, {String? version}) =>

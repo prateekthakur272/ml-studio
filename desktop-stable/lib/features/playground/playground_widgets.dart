@@ -2,6 +2,9 @@ import 'package:flutter/foundation.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:ml_studio_ipc/ml_studio_ipc.dart';
 
+import '../../components/card.dart';
+import '../../components/buttons.dart' show RowTap;
+import '../../components/context_menu.dart';
 import '../../components/layout.dart';
 import '../../components/modifiers.dart';
 import '../../components/text.dart';
@@ -99,10 +102,9 @@ class _FoldSectionState extends State<FoldSection> {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          InkWell(
+          RowTap(
             key: ValueKey('fold-${widget.title}'),
             onTap: () => setState(() => _open = !_open),
-            borderRadius: BorderRadius.circular(4),
             child: Padding(
               padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
               child: Row(
@@ -239,43 +241,48 @@ class _LineFieldState extends State<LineField> {
   Widget build(BuildContext context) {
     final p = context.pal;
     final multiline = widget.maxLines > 1;
-    return Container(
-      width: widget.width,
-      constraints: BoxConstraints(minHeight: multiline ? 0 : 30),
-      padding: EdgeInsets.symmetric(horizontal: 9, vertical: multiline ? 7 : 0),
-      decoration: BoxDecoration(
-        color: widget.enabled ? p.field : p.field.withValues(alpha: 0.5),
-        borderRadius: BorderRadius.circular(4),
-        border: Border.all(color: p.border, width: 1),
-      ),
-      alignment: multiline ? null : Alignment.centerLeft,
-      child: TextField(
-        controller: _controller,
-        enabled: widget.enabled,
-        onChanged: widget.onChanged,
-        onSubmitted: widget.onSubmitted,
-        autofocus: widget.autofocus,
-        minLines: widget.minLines,
-        maxLines: widget.maxLines,
-        cursorHeight: 14,
-        cursorColor: p.accent,
-        style: TextStyle(
-          color: p.text,
-          fontSize: 12.5,
-          fontFamily: widget.mono ? kMonoFontFamily : null,
+    return FocusBuilder(
+      builder: (context, focused) => Container(
+        width: widget.width,
+        constraints: BoxConstraints(minHeight: multiline ? 0 : 32),
+        padding: EdgeInsets.symmetric(
+          horizontal: 10,
+          vertical: multiline ? 7 : 0,
         ),
-        decoration: InputDecoration(
-          isCollapsed: true,
-          border: InputBorder.none,
-          hintText: widget.hint,
-          hintStyle: TextStyle(color: p.muted, fontSize: 12.5),
+        decoration: fieldDecoration(
+          p,
+          focused: focused,
+          enabled: widget.enabled,
+        ),
+        alignment: multiline ? null : Alignment.centerLeft,
+        child: TextField(
+          controller: _controller,
+          enabled: widget.enabled,
+          onChanged: widget.onChanged,
+          onSubmitted: widget.onSubmitted,
+          autofocus: widget.autofocus,
+          minLines: widget.minLines,
+          maxLines: widget.maxLines,
+          cursorHeight: 14,
+          cursorColor: p.accent,
+          style: TextStyle(
+            color: p.text,
+            fontSize: 12.5,
+            fontFamily: widget.mono ? kMonoFontFamily : null,
+          ),
+          decoration: InputDecoration(
+            isCollapsed: true,
+            border: InputBorder.none,
+            hintText: widget.hint,
+            hintStyle: TextStyle(color: p.muted, fontSize: 12.5),
+          ),
         ),
       ),
     );
   }
 }
 
-/// A bordered drop-down.
+/// A drop-down, as a tonal field.
 class DropdownField<V> extends StatelessWidget {
   const DropdownField({
     super.key,
@@ -293,35 +300,55 @@ class DropdownField<V> extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final p = context.pal;
-    return Container(
-      height: 30,
-      padding: const EdgeInsets.symmetric(horizontal: 9),
-      decoration: BoxDecoration(
-        color: p.field,
-        borderRadius: BorderRadius.circular(4),
-        border: Border.all(color: p.border, width: 1),
-      ),
-      child: DropdownButtonHideUnderline(
-        child: DropdownButton<V>(
-          isExpanded: true,
-          isDense: true,
-          dropdownColor: p.panel,
-          iconSize: 16,
-          style: Theme.of(context).textTheme.bodyMedium
-              ?.copyWith(fontSize: 12.5, color: p.text),
-          value: value,
-          items: [
-            for (final (v, label) in items)
-              DropdownMenuItem(
-                value: v,
-                child: T(label, size: 12.5, maxLines: 1),
+    final enabled = onChanged != null;
+    final shown = [
+      for (final (v, label) in items)
+        if (v == value) label,
+    ].firstOrNull;
+    return Builder(
+      builder: (context) => HoverBuilder(
+        cursor: enabled ? SystemMouseCursors.click : SystemMouseCursors.basic,
+        onTap: !enabled
+            ? null
+            : () {
+                final box = context.findRenderObject()! as RenderBox;
+                showContextMenu(
+                  context,
+                  box.localToGlobal(Offset(0, box.size.height + 4)),
+                  [
+                    for (final (v, label) in items)
+                      MenuAction(
+                        label,
+                        v == value ? Icons.check_rounded : null,
+                        () => onChanged!(v),
+                      ),
+                  ],
+                  minWidth: box.size.width,
+                );
+              },
+        builder: (context, hovered) => Container(
+          height: 32,
+          padding: const EdgeInsets.only(left: 10, right: 6),
+          decoration: BoxDecoration(
+            color: Color.alphaBlend(
+              hovered && enabled ? p.hover : Colors.transparent,
+              enabled ? p.field : p.field.withValues(alpha: 0.5),
+            ),
+            borderRadius: BorderRadius.circular(kRadiusControl),
+          ),
+          child: Row(
+            children: [
+              Expanded(
+                child: T(
+                  shown ?? '',
+                  size: 12.5,
+                  color: enabled ? p.text : p.muted,
+                  maxLines: 1,
+                ),
               ),
-          ],
-          onChanged: onChanged == null
-              ? null
-              : (v) {
-                  if (v != null) onChanged!(v);
-                },
+              Icon(Icons.expand_more_rounded, size: 18, color: p.muted),
+            ],
+          ),
         ),
       ),
     );
@@ -329,8 +356,22 @@ class DropdownField<V> extends StatelessWidget {
 }
 
 class SegmentItem<V> {
-  const SegmentItem(this.value, this.label, {this.icon, this.disabledReason});
+  const SegmentItem(
+    this.value,
+    this.label, {
+    this.icon,
+    this.disabledReason,
+    this.key,
+    this.count,
+    this.badgeColor,
+  });
 
+  /// A number after the label, as a small badge; [badgeColor] tints it (something is going on).
+  final int? count;
+  final Color? badgeColor;
+
+  /// A key for the segment itself, for tests and for finding it.
+  final Key? key;
   final V value;
   final String label;
   final IconData? icon;
@@ -339,7 +380,8 @@ class SegmentItem<V> {
   final String? disabledReason;
 }
 
-/// A flat segmented control.
+/// The segmented control of the catalogue: one tray with the chosen item raised. [tint] fills the chosen item with the
+/// accent's container tone instead, for the views of one editor.
 class Segmented<V> extends StatelessWidget {
   const Segmented({
     super.key,
@@ -347,12 +389,14 @@ class Segmented<V> extends StatelessWidget {
     required this.value,
     required this.onChanged,
     this.compact = false,
+    this.tint = false,
   });
 
   final List<SegmentItem<V>> items;
   final V value;
   final ValueChanged<V> onChanged;
   final bool compact;
+  final bool tint;
 
   @override
   Widget build(BuildContext context) {
@@ -361,12 +405,16 @@ class Segmented<V> extends StatelessWidget {
       padding: const EdgeInsets.all(2),
       decoration: BoxDecoration(
         color: p.field,
-        borderRadius: BorderRadius.circular(4),
-        border: Border.all(color: p.border, width: 1),
+        borderRadius: BorderRadius.circular(10),
       ),
       child: Row(
         mainAxisSize: MainAxisSize.min,
-        children: [for (final item in items) _segment(context, item)],
+        children: [
+          for (var k = 0; k < items.length; k++) ...[
+            if (k > 0) const SizedBox(width: 2),
+            _segment(context, items[k]),
+          ],
+        ],
       ),
     );
   }
@@ -376,22 +424,34 @@ class Segmented<V> extends StatelessWidget {
     final selected = item.value == value;
     final enabled = item.disabledReason == null;
     Widget segment = HoverBuilder(
+      key: item.key,
       cursor: enabled ? SystemMouseCursors.click : SystemMouseCursors.forbidden,
       onTap: enabled ? () => onChanged(item.value) : null,
       builder: (context, hovered) {
         final fg = !enabled
             ? p.muted.withValues(alpha: 0.5)
             : selected
-            ? p.accent
+            ? (tint ? p.selectedText : p.text)
             : (hovered ? p.text : p.muted);
         return Container(
           height: compact ? 24 : 28,
           padding: EdgeInsets.symmetric(horizontal: compact ? 9 : 12),
           decoration: BoxDecoration(
             color: selected
-                ? p.accent.withValues(alpha: 0.14)
+                ? (tint ? p.selected : p.bg)
                 : (hovered && enabled ? p.hover : Colors.transparent),
-            borderRadius: BorderRadius.circular(3),
+            borderRadius: BorderRadius.circular(8),
+            boxShadow: selected && !tint
+                ? [
+                    BoxShadow(
+                      color: Colors.black.withValues(
+                        alpha: p.dark ? 0.5 : 0.12,
+                      ),
+                      blurRadius: 2,
+                      offset: const Offset(0, 1),
+                    ),
+                  ]
+                : null,
           ),
           child: Row(
             mainAxisSize: MainAxisSize.min,
@@ -403,10 +463,29 @@ class Segmented<V> extends StatelessWidget {
               T(
                 item.label,
                 size: 12,
-                weight: selected ? FontWeight.w600 : FontWeight.w500,
+                // One weight, so choosing never resizes it.
+                weight: FontWeight.w500,
                 color: fg,
                 maxLines: 1,
               ),
+              if (item.count != null && item.count! > 0) ...[
+                const SizedBox(width: 7),
+                Container(
+                  padding: const EdgeInsets.symmetric(horizontal: 6),
+                  decoration: BoxDecoration(
+                    color: (item.badgeColor ?? p.muted).withValues(
+                      alpha: item.badgeColor != null ? 0.2 : 0.18,
+                    ),
+                    borderRadius: BorderRadius.circular(8),
+                  ),
+                  child: T(
+                    '${item.count}',
+                    size: 10.5,
+                    weight: FontWeight.w600,
+                    color: item.badgeColor ?? p.muted,
+                  ),
+                ),
+              ],
             ],
           ),
         );
@@ -460,14 +539,27 @@ class CheckRow extends StatelessWidget {
             children: [
               Padding(
                 padding: EdgeInsets.only(top: subtitle == null ? 0 : 1),
-                child: Icon(
-                  value
-                      ? Icons.check_box_rounded
-                      : Icons.check_box_outline_blank_rounded,
-                  size: 17,
-                  color: value && enabled
-                      ? p.accent
-                      : p.muted.withValues(alpha: enabled ? 1 : 0.5),
+                child: Container(
+                  width: 16,
+                  height: 16,
+                  alignment: Alignment.center,
+                  decoration: BoxDecoration(
+                    color: value
+                        ? (enabled ? p.accent : p.accent.withValues(alpha: 0.4))
+                        : null,
+                    borderRadius: BorderRadius.circular(4),
+                    border: Border.all(
+                      color: value
+                          ? (enabled
+                                ? p.accent
+                                : p.accent.withValues(alpha: 0.4))
+                          : p.muted.withValues(alpha: enabled ? 1 : 0.5),
+                      width: 1.5,
+                    ),
+                  ),
+                  child: value
+                      ? Icon(Icons.check_rounded, size: 12, color: p.onAccent)
+                      : null,
                 ),
               ),
               const SizedBox(width: 7),
@@ -503,12 +595,20 @@ class CheckRow extends StatelessWidget {
   }
 }
 
-enum NoteKind { info, warning, error }
+enum NoteKind { info, warning, error, success }
 
-/// A plain sentence in a tinted box, for notes, warnings and problems.
+/// A plain sentence in a tinted banner, for notes, warnings and problems.
 class NoteBox extends StatelessWidget {
-  const NoteBox(this.text, {super.key, this.kind = NoteKind.info, this.icon});
+  const NoteBox(
+    this.text, {
+    super.key,
+    this.kind = NoteKind.info,
+    this.icon,
+    this.title,
+  });
 
+  /// A line in bold above the text.
+  final String? title;
   final String text;
   final NoteKind kind;
   final IconData? icon;
@@ -520,14 +620,14 @@ class NoteBox extends StatelessWidget {
       NoteKind.info => p.accent,
       NoteKind.warning => p.warn,
       NoteKind.error => p.err,
+      NoteKind.success => p.ok,
     };
     return Container(
       margin: const EdgeInsets.only(bottom: 8),
-      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
+      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 9),
       decoration: BoxDecoration(
-        color: color.withValues(alpha: 0.10),
-        borderRadius: BorderRadius.circular(4),
-        border: Border.all(color: color.withValues(alpha: 0.35), width: 1),
+        color: color.withValues(alpha: p.dark ? 0.18 : 0.14),
+        borderRadius: BorderRadius.circular(10),
       ),
       child: Row(
         crossAxisAlignment: CrossAxisAlignment.start,
@@ -540,20 +640,37 @@ class NoteBox extends StatelessWidget {
                     NoteKind.info => Icons.info_outline_rounded,
                     NoteKind.warning => Icons.warning_amber_rounded,
                     NoteKind.error => Icons.error_outline_rounded,
+                    NoteKind.success => Icons.check_circle_outline_rounded,
                   },
               size: 14,
               color: color,
             ),
           ),
           const SizedBox(width: 8),
-          Expanded(child: T(text, size: 12, maxLines: 8)),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                if (title != null) ...[
+                  T(title!, size: 12.5, weight: FontWeight.w600, maxLines: 3),
+                  const SizedBox(height: 2),
+                ],
+                T(
+                  text,
+                  size: 12,
+                  color: title != null ? p.muted : null,
+                  maxLines: 8,
+                ),
+              ],
+            ),
+          ),
         ],
       ),
     );
   }
 }
 
-/// A flat bordered card.
+/// A card of the catalogue: a tonal surface with a hairline.
 class PanelCard extends StatelessWidget {
   const PanelCard({super.key, required this.child, this.padding = 12});
 
@@ -562,15 +679,9 @@ class PanelCard extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final p = context.pal;
-    return Container(
+    return AppCard(
       margin: const EdgeInsets.only(bottom: 10),
       padding: EdgeInsets.all(padding),
-      decoration: BoxDecoration(
-        color: p.panel,
-        borderRadius: BorderRadius.circular(4),
-        border: Border.all(color: p.border, width: 1),
-      ),
       child: child,
     );
   }

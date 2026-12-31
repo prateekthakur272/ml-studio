@@ -1,0 +1,1092 @@
+{
+  "tools": [
+    {
+      "name": "help",
+      "description": "Where to read how ML Studio works and how to use it: links to its documentation on GitHub (user manual, project file and run settings, features). Call it first when unsure how something is done. Reads only.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "topic": {
+            "type": "string",
+            "description": "One topic, for example project-file or user-manual; leave out for all of them."
+          }
+        },
+        "required": [],
+        "additionalProperties": false
+      },
+      "annotations": {
+        "readOnlyHint": true,
+        "openWorldHint": false
+      }
+    },
+    {
+      "name": "projects_list",
+      "description": "The projects ML Studio knows. Their id is their folder's full path; every other tool takes it as projectId. Reads only.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {},
+        "required": [],
+        "additionalProperties": false
+      },
+      "annotations": {
+        "readOnlyHint": true,
+        "openWorldHint": false
+      }
+    },
+    {
+      "name": "project_check",
+      "description": "What is wrong with the project's records: runs, models and files that cannot be read. Empty means nothing. Reads only.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "projectId": {
+            "type": "string",
+            "description": "The project: the full path of its folder, as projects_list gives it."
+          }
+        },
+        "required": [
+          "projectId"
+        ],
+        "additionalProperties": false
+      },
+      "annotations": {
+        "readOnlyHint": true,
+        "openWorldHint": false
+      }
+    },
+    {
+      "name": "project_manifest",
+      "description": "The project's manifest (projectspec.json): what it asks for and whether the person approved it. Reads only.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "projectId": {
+            "type": "string",
+            "description": "The project: the full path of its folder, as projects_list gives it."
+          }
+        },
+        "required": [
+          "projectId"
+        ],
+        "additionalProperties": false
+      },
+      "annotations": {
+        "readOnlyHint": true,
+        "openWorldHint": false
+      }
+    },
+    {
+      "name": "environment_info",
+      "description": "The project's Python environment: its interpreter and installed packages. Reads only.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "projectId": {
+            "type": "string",
+            "description": "The project: the full path of its folder, as projects_list gives it."
+          }
+        },
+        "required": [
+          "projectId"
+        ],
+        "additionalProperties": false
+      },
+      "annotations": {
+        "readOnlyHint": true,
+        "openWorldHint": false
+      }
+    },
+    {
+      "name": "runtime_info",
+      "description": "What the app's runtime offers (formats it reads, providers it runs models on). Reads only.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "projectId": {
+            "type": "string",
+            "description": "The project: the full path of its folder, as projects_list gives it."
+          }
+        },
+        "required": [],
+        "additionalProperties": false
+      },
+      "annotations": {
+        "readOnlyHint": true,
+        "openWorldHint": false
+      }
+    },
+    {
+      "name": "resources_snapshot",
+      "description": "The machine's load now: CPU, memory, GPUs, the disk the project is on, and the project's own processes. Reads only.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "projectId": {
+            "type": "string",
+            "description": "The project: the full path of its folder, as projects_list gives it."
+          }
+        },
+        "required": [
+          "projectId"
+        ],
+        "additionalProperties": false
+      },
+      "annotations": {
+        "readOnlyHint": true,
+        "openWorldHint": false
+      }
+    },
+    {
+      "name": "processes_list",
+      "description": "The processes the project has running. Reads only.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "projectId": {
+            "type": "string",
+            "description": "The project: the full path of its folder, as projects_list gives it."
+          }
+        },
+        "required": [
+          "projectId"
+        ],
+        "additionalProperties": false
+      },
+      "annotations": {
+        "readOnlyHint": true,
+        "openWorldHint": false
+      }
+    },
+    {
+      "name": "files_list",
+      "description": "The entries of a folder of the project ('' for its root). Reads only.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "projectId": {
+            "type": "string",
+            "description": "The project: the full path of its folder, as projects_list gives it."
+          },
+          "path": {
+            "type": "string",
+            "description": "A folder, a path from the project folder."
+          }
+        },
+        "required": [
+          "projectId",
+          "path"
+        ],
+        "additionalProperties": false
+      },
+      "annotations": {
+        "readOnlyHint": true,
+        "openWorldHint": false
+      }
+    },
+    {
+      "name": "files_read",
+      "description": "A text file of the project. Large files are cut and say so. Reads only.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "projectId": {
+            "type": "string",
+            "description": "The project: the full path of its folder, as projects_list gives it."
+          },
+          "path": {
+            "type": "string",
+            "description": "A file, a path from the project folder."
+          }
+        },
+        "required": [
+          "projectId",
+          "path"
+        ],
+        "additionalProperties": false
+      },
+      "annotations": {
+        "readOnlyHint": true,
+        "openWorldHint": false
+      }
+    },
+    {
+      "name": "files_search",
+      "description": "Finds text in the project's files. Reads only.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "projectId": {
+            "type": "string",
+            "description": "The project: the full path of its folder, as projects_list gives it."
+          },
+          "pattern": {
+            "type": "string",
+            "description": "What to find."
+          },
+          "regex": {
+            "type": "boolean",
+            "description": "The pattern is a regular expression."
+          },
+          "caseSensitive": {
+            "type": "boolean",
+            "description": "Match case."
+          },
+          "wholeWord": {
+            "type": "boolean",
+            "description": "Whole words only."
+          },
+          "limit": {
+            "type": "integer",
+            "description": "Most matches to return (default 200)."
+          }
+        },
+        "required": [
+          "projectId",
+          "pattern"
+        ],
+        "additionalProperties": false
+      },
+      "annotations": {
+        "readOnlyHint": true,
+        "openWorldHint": false
+      }
+    },
+    {
+      "name": "git_status",
+      "description": "The project's git status: changed files and the branch. Reads only.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "projectId": {
+            "type": "string",
+            "description": "The project: the full path of its folder, as projects_list gives it."
+          }
+        },
+        "required": [
+          "projectId"
+        ],
+        "additionalProperties": false
+      },
+      "annotations": {
+        "readOnlyHint": true,
+        "openWorldHint": false
+      }
+    },
+    {
+      "name": "datasets_list",
+      "description": "The datasets mounted in the project, by name and path. Reads only.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "projectId": {
+            "type": "string",
+            "description": "The project: the full path of its folder, as projects_list gives it."
+          }
+        },
+        "required": [
+          "projectId"
+        ],
+        "additionalProperties": false
+      },
+      "annotations": {
+        "readOnlyHint": true,
+        "openWorldHint": false
+      }
+    },
+    {
+      "name": "dataset_describe",
+      "description": "What a dataset is: its format and task, classes with counts per split, and problems found (duplicates, missing labels, odd sizes). Reads only.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "projectId": {
+            "type": "string",
+            "description": "The project: the full path of its folder, as projects_list gives it."
+          },
+          "path": {
+            "type": "string",
+            "description": "The dataset's folder, as datasets_list gives it."
+          }
+        },
+        "required": [
+          "projectId",
+          "path"
+        ],
+        "additionalProperties": false
+      },
+      "annotations": {
+        "readOnlyHint": true,
+        "openWorldHint": false
+      }
+    },
+    {
+      "name": "dataset_samples",
+      "description": "A page of a dataset's samples with their labels and problems. Reads only.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "projectId": {
+            "type": "string",
+            "description": "The project: the full path of its folder, as projects_list gives it."
+          },
+          "path": {
+            "type": "string",
+            "description": "The dataset's folder."
+          },
+          "split": {
+            "type": "string",
+            "description": "train, val, test, or empty for all."
+          },
+          "classIndex": {
+            "type": "integer",
+            "description": "Only this class."
+          },
+          "problemsOnly": {
+            "type": "boolean",
+            "description": "Only samples with a problem."
+          },
+          "offset": {
+            "type": "integer",
+            "description": "First sample (default 0)."
+          },
+          "limit": {
+            "type": "integer",
+            "description": "How many (default 50)."
+          }
+        },
+        "required": [
+          "projectId",
+          "path"
+        ],
+        "additionalProperties": false
+      },
+      "annotations": {
+        "readOnlyHint": true,
+        "openWorldHint": false
+      }
+    },
+    {
+      "name": "model_inspect",
+      "description": "Reads a model or weights file: format, size, inputs and outputs, parameters. Reads only.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "projectId": {
+            "type": "string",
+            "description": "The project: the full path of its folder, as projects_list gives it."
+          },
+          "path": {
+            "type": "string",
+            "description": "A model file, a path from the project folder."
+          }
+        },
+        "required": [
+          "projectId",
+          "path"
+        ],
+        "additionalProperties": false
+      },
+      "annotations": {
+        "readOnlyHint": true,
+        "openWorldHint": false
+      }
+    },
+    {
+      "name": "model_overview",
+      "description": "A model's structure summarised: operators, parameters, its largest tensors. Reads only.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "projectId": {
+            "type": "string",
+            "description": "The project: the full path of its folder, as projects_list gives it."
+          },
+          "path": {
+            "type": "string",
+            "description": "A model file."
+          }
+        },
+        "required": [
+          "projectId",
+          "path"
+        ],
+        "additionalProperties": false
+      },
+      "annotations": {
+        "readOnlyHint": true,
+        "openWorldHint": false
+      }
+    },
+    {
+      "name": "model_graph",
+      "description": "A model's graph: nodes, their operators and connections. Reads only.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "projectId": {
+            "type": "string",
+            "description": "The project: the full path of its folder, as projects_list gives it."
+          },
+          "path": {
+            "type": "string",
+            "description": "A model file."
+          }
+        },
+        "required": [
+          "projectId",
+          "path"
+        ],
+        "additionalProperties": false
+      },
+      "annotations": {
+        "readOnlyHint": true,
+        "openWorldHint": false
+      }
+    },
+    {
+      "name": "tensor_stats",
+      "description": "Statistics of one weight tensor of a model: shape, min, max, mean, spread, zeros. Reads only.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "projectId": {
+            "type": "string",
+            "description": "The project: the full path of its folder, as projects_list gives it."
+          },
+          "path": {
+            "type": "string",
+            "description": "A model file."
+          },
+          "tensorName": {
+            "type": "string",
+            "description": "The tensor's name, as model_overview lists it."
+          }
+        },
+        "required": [
+          "projectId",
+          "path",
+          "tensorName"
+        ],
+        "additionalProperties": false
+      },
+      "annotations": {
+        "readOnlyHint": true,
+        "openWorldHint": false
+      }
+    },
+    {
+      "name": "registry_list",
+      "description": "The project's model registry: versions, stages and notes. Reads only.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "projectId": {
+            "type": "string",
+            "description": "The project: the full path of its folder, as projects_list gives it."
+          }
+        },
+        "required": [
+          "projectId"
+        ],
+        "additionalProperties": false
+      },
+      "annotations": {
+        "readOnlyHint": true,
+        "openWorldHint": false
+      }
+    },
+    {
+      "name": "runs_list",
+      "description": "The project's training and evaluation runs, newest first, with status and progress. Reads only.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "projectId": {
+            "type": "string",
+            "description": "The project: the full path of its folder, as projects_list gives it."
+          }
+        },
+        "required": [
+          "projectId"
+        ],
+        "additionalProperties": false
+      },
+      "annotations": {
+        "readOnlyHint": true,
+        "openWorldHint": false
+      }
+    },
+    {
+      "name": "run_get",
+      "description": "One run: its settings, status, progress, metrics so far and the end of its log. Poll this while a run goes. Reads only.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "runId": {
+            "type": "string",
+            "description": "The run's id, as runs_list gives it."
+          }
+        },
+        "required": [
+          "runId"
+        ],
+        "additionalProperties": false
+      },
+      "annotations": {
+        "readOnlyHint": true,
+        "openWorldHint": false
+      }
+    },
+    {
+      "name": "evaluation_report",
+      "description": "A finished evaluation's report: scores, per-class results and its worst samples. Reads only.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "runId": {
+            "type": "string",
+            "description": "An evaluation run's id."
+          }
+        },
+        "required": [
+          "runId"
+        ],
+        "additionalProperties": false
+      },
+      "annotations": {
+        "readOnlyHint": true,
+        "openWorldHint": false
+      }
+    },
+    {
+      "name": "tables_describe",
+      "description": "A table file (CSV, Parquet, JSON lines): its columns and size. Reads only.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "projectId": {
+            "type": "string",
+            "description": "The project: the full path of its folder, as projects_list gives it."
+          },
+          "path": {
+            "type": "string",
+            "description": "The file."
+          }
+        },
+        "required": [
+          "projectId",
+          "path"
+        ],
+        "additionalProperties": false
+      },
+      "annotations": {
+        "readOnlyHint": true,
+        "openWorldHint": false
+      }
+    },
+    {
+      "name": "tables_page",
+      "description": "A page of rows of a table file, with sorting, search and filters. Reads only.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "projectId": {
+            "type": "string",
+            "description": "The project: the full path of its folder, as projects_list gives it."
+          },
+          "path": {
+            "type": "string",
+            "description": "The file."
+          },
+          "query": {
+            "type": "object",
+            "description": "{offset, limit, sort:{column,descending}, search, filters:[{column, op, value}]}; op is eq, ne, lt, le, gt, ge, contains, startswith, isnull or notnull."
+          }
+        },
+        "required": [
+          "projectId",
+          "path"
+        ],
+        "additionalProperties": false
+      },
+      "annotations": {
+        "readOnlyHint": true,
+        "openWorldHint": false
+      }
+    },
+    {
+      "name": "tables_profile",
+      "description": "Statistics of a table's columns: types, missing values, ranges, most common values. Reads only.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "projectId": {
+            "type": "string",
+            "description": "The project: the full path of its folder, as projects_list gives it."
+          },
+          "path": {
+            "type": "string",
+            "description": "The file."
+          },
+          "columns": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "Only these columns."
+          }
+        },
+        "required": [
+          "projectId",
+          "path"
+        ],
+        "additionalProperties": false
+      },
+      "annotations": {
+        "readOnlyHint": true,
+        "openWorldHint": false
+      }
+    },
+    {
+      "name": "workflows_list",
+      "description": "The project's saved workflows (chains of runs). Reads only.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "projectId": {
+            "type": "string",
+            "description": "The project: the full path of its folder, as projects_list gives it."
+          }
+        },
+        "required": [
+          "projectId"
+        ],
+        "additionalProperties": false
+      },
+      "annotations": {
+        "readOnlyHint": true,
+        "openWorldHint": false
+      }
+    },
+    {
+      "name": "files_write",
+      "description": "Writes a text file of the project (a script, a config, notes). The file is replaced whole. Changes something or starts work: the person is asked in the app first.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "projectId": {
+            "type": "string",
+            "description": "The project: the full path of its folder, as projects_list gives it."
+          },
+          "path": {
+            "type": "string",
+            "description": "A path from the project folder."
+          },
+          "text": {
+            "type": "string",
+            "description": "The new content."
+          },
+          "expectedModified": {
+            "type": "integer",
+            "description": "The file's modified time as files_read gave it; the write is refused if it changed since."
+          }
+        },
+        "required": [
+          "projectId",
+          "path",
+          "text"
+        ],
+        "additionalProperties": false
+      },
+      "annotations": {
+        "readOnlyHint": false,
+        "openWorldHint": false
+      }
+    },
+    {
+      "name": "files_create",
+      "description": "Makes an empty file or a folder in the project. Changes something or starts work: the person is asked in the app first.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "projectId": {
+            "type": "string",
+            "description": "The project: the full path of its folder, as projects_list gives it."
+          },
+          "path": {
+            "type": "string",
+            "description": "A path from the project folder."
+          },
+          "directory": {
+            "type": "boolean",
+            "description": "Make a folder."
+          }
+        },
+        "required": [
+          "projectId",
+          "path",
+          "directory"
+        ],
+        "additionalProperties": false
+      },
+      "annotations": {
+        "readOnlyHint": false,
+        "openWorldHint": false
+      }
+    },
+    {
+      "name": "files_rename",
+      "description": "Moves or renames a file or folder inside the project. Changes something or starts work: the person is asked in the app first.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "projectId": {
+            "type": "string",
+            "description": "The project: the full path of its folder, as projects_list gives it."
+          },
+          "from": {
+            "type": "string",
+            "description": "The path now."
+          },
+          "to": {
+            "type": "string",
+            "description": "The new path."
+          }
+        },
+        "required": [
+          "projectId",
+          "from",
+          "to"
+        ],
+        "additionalProperties": false
+      },
+      "annotations": {
+        "readOnlyHint": false,
+        "openWorldHint": false
+      }
+    },
+    {
+      "name": "files_delete",
+      "description": "Deletes a file or folder of the project. Changes something or starts work: the person is asked in the app first.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "projectId": {
+            "type": "string",
+            "description": "The project: the full path of its folder, as projects_list gives it."
+          },
+          "path": {
+            "type": "string",
+            "description": "A path from the project folder."
+          }
+        },
+        "required": [
+          "projectId",
+          "path"
+        ],
+        "additionalProperties": false
+      },
+      "annotations": {
+        "readOnlyHint": false,
+        "openWorldHint": false
+      }
+    },
+    {
+      "name": "run_start",
+      "description": "Starts a training or an evaluation as the person would from the New run dialog. Returns the run at once; follow it with run_get. The project's approved manifest and the sandbox still decide what the run may touch. Changes something or starts work: the person is asked in the app first.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "projectId": {
+            "type": "string",
+            "description": "The project: the full path of its folder, as projects_list gives it."
+          },
+          "kind": {
+            "type": "string",
+            "description": "train or evaluate."
+          },
+          "name": {
+            "type": "string",
+            "description": "A name for the run."
+          },
+          "config": {
+            "type": "object",
+            "description": "What the task takes: dataset, model, epochs and so on. Paths are full paths."
+          }
+        },
+        "required": [
+          "projectId",
+          "kind",
+          "name",
+          "config"
+        ],
+        "additionalProperties": false
+      },
+      "annotations": {
+        "readOnlyHint": false,
+        "openWorldHint": false
+      }
+    },
+    {
+      "name": "run_cancel",
+      "description": "Stops a running run. Changes something or starts work: the person is asked in the app first.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "runId": {
+            "type": "string",
+            "description": "The run's id."
+          }
+        },
+        "required": [
+          "runId"
+        ],
+        "additionalProperties": false
+      },
+      "annotations": {
+        "readOnlyHint": false,
+        "openWorldHint": false
+      }
+    },
+    {
+      "name": "run_resume",
+      "description": "Continues a stopped training from its last checkpoint, as a new run. Changes something or starts work: the person is asked in the app first.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "runId": {
+            "type": "string",
+            "description": "The stopped run's id."
+          }
+        },
+        "required": [
+          "runId"
+        ],
+        "additionalProperties": false
+      },
+      "annotations": {
+        "readOnlyHint": false,
+        "openWorldHint": false
+      }
+    },
+    {
+      "name": "workflow_start",
+      "description": "Starts a saved workflow. Changes something or starts work: the person is asked in the app first.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "projectId": {
+            "type": "string",
+            "description": "The project: the full path of its folder, as projects_list gives it."
+          },
+          "name": {
+            "type": "string",
+            "description": "The workflow's name."
+          }
+        },
+        "required": [
+          "projectId",
+          "name"
+        ],
+        "additionalProperties": false
+      },
+      "annotations": {
+        "readOnlyHint": false,
+        "openWorldHint": false
+      }
+    },
+    {
+      "name": "playground_run",
+      "description": "Runs a model on one picture and returns what it found. Changes something or starts work: the person is asked in the app first.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "projectId": {
+            "type": "string",
+            "description": "The project: the full path of its folder, as projects_list gives it."
+          },
+          "path": {
+            "type": "string",
+            "description": "A model file."
+          },
+          "imagePath": {
+            "type": "string",
+            "description": "A picture, a full path the project may read."
+          },
+          "options": {
+            "type": "object",
+            "description": "Run options: confidence, provider and so on; {} for the defaults."
+          }
+        },
+        "required": [
+          "projectId",
+          "path",
+          "imagePath",
+          "options"
+        ],
+        "additionalProperties": false
+      },
+      "annotations": {
+        "readOnlyHint": false,
+        "openWorldHint": false
+      }
+    },
+    {
+      "name": "notebook_start",
+      "description": "Starts the kernel of a notebook in the project's environment. Changes something or starts work: the person is asked in the app first.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "projectId": {
+            "type": "string",
+            "description": "The project: the full path of its folder, as projects_list gives it."
+          },
+          "path": {
+            "type": "string",
+            "description": "The notebook, a path from the project folder."
+          }
+        },
+        "required": [
+          "projectId",
+          "path"
+        ],
+        "additionalProperties": false
+      },
+      "annotations": {
+        "readOnlyHint": false,
+        "openWorldHint": false
+      }
+    },
+    {
+      "name": "notebook_execute",
+      "description": "Runs code in the notebook's kernel (start it first with notebook_start) and returns what it printed and made. The code runs in the project's own sandboxed environment, with no network unless the project's approved manifest allows it. Changes something or starts work: the person is asked in the app first.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "projectId": {
+            "type": "string",
+            "description": "The project: the full path of its folder, as projects_list gives it."
+          },
+          "path": {
+            "type": "string",
+            "description": "The notebook, a path from the project folder."
+          },
+          "code": {
+            "type": "string",
+            "description": "The Python code of one cell."
+          }
+        },
+        "required": [
+          "projectId",
+          "path",
+          "code"
+        ],
+        "additionalProperties": false
+      },
+      "annotations": {
+        "readOnlyHint": false,
+        "openWorldHint": false
+      }
+    },
+    {
+      "name": "dataset_mount",
+      "description": "Mounts a dataset folder into the project (it is read where it is, not copied). Changes something or starts work: the person is asked in the app first.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "projectId": {
+            "type": "string",
+            "description": "The project: the full path of its folder, as projects_list gives it."
+          },
+          "path": {
+            "type": "string",
+            "description": "The dataset folder's full path."
+          },
+          "name": {
+            "type": "string",
+            "description": "A label for it."
+          }
+        },
+        "required": [
+          "projectId",
+          "path"
+        ],
+        "additionalProperties": false
+      },
+      "annotations": {
+        "readOnlyHint": false,
+        "openWorldHint": false
+      }
+    },
+    {
+      "name": "registry_register",
+      "description": "Adds a model to the registry, from a file or from a finished training. Changes something or starts work: the person is asked in the app first.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "projectId": {
+            "type": "string",
+            "description": "The project: the full path of its folder, as projects_list gives it."
+          },
+          "name": {
+            "type": "string",
+            "description": "The model's name."
+          },
+          "path": {
+            "type": "string",
+            "description": "A model file's full path."
+          },
+          "runId": {
+            "type": "string",
+            "description": "Or the training run that made it."
+          },
+          "tags": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "notes": {
+            "type": "string",
+            "description": "Notes."
+          }
+        },
+        "required": [
+          "projectId",
+          "name"
+        ],
+        "additionalProperties": false
+      },
+      "annotations": {
+        "readOnlyHint": false,
+        "openWorldHint": false
+      }
+    },
+    {
+      "name": "registry_set_stage",
+      "description": "Moves a registered model version to a stage (for example staging or production). Changes something or starts work: the person is asked in the app first.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "description": "The version's id, as registry_list gives it."
+          },
+          "stage": {
+            "type": "string",
+            "description": "The stage."
+          }
+        },
+        "required": [
+          "id",
+          "stage"
+        ],
+        "additionalProperties": false
+      },
+      "annotations": {
+        "readOnlyHint": false,
+        "openWorldHint": false
+      }
+    }
+  ]
+}

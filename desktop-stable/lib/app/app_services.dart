@@ -5,6 +5,7 @@ import 'package:flutter/widgets.dart';
 import '../core/log.dart';
 import '../core/storage/preferences.dart';
 import '../core/updates/update_checker.dart';
+import '../features/agents/agents_controller.dart';
 import '../features/packages/env_activity.dart';
 import '../features/updates/update_controller.dart';
 import '../platform/platform.dart';
@@ -24,6 +25,7 @@ class AppServices {
     LogStore? log,
     this.dataDirectory,
     this.reveal = revealPath,
+    this.agents,
   }) : envActivity = envActivity ?? EnvActivity.none(),
        navigatorKey = navigatorKey ?? GlobalKey<NavigatorState>(),
        openUrl = ((url) async {
@@ -54,6 +56,9 @@ class AppServices {
 
   final Preferences preferences;
   final UpdateController updates;
+
+  /// The agents' server (Settings → Agents, and the questions it raises); null where the host is not running.
+  final AgentsController? agents;
 
   /// What the host is doing to Python environments, for the status bar.
   final EnvActivity envActivity;

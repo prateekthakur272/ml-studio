@@ -1,6 +1,8 @@
 import 'package:material_ui/material_ui.dart';
 import 'package:ml_studio_graph_view/ml_studio_graph_view.dart';
 
+import '../playground/playground_widgets.dart' show DropdownField;
+import '../../components/card.dart';
 import '../../components/buttons.dart';
 import '../../components/dot_pattern.dart';
 import '../../components/layout.dart';
@@ -59,14 +61,9 @@ class _ModelViewState extends State<ModelView> {
                   child: RepaintBoundary(child: DotPatternBackground()),
                 ),
                 Center(
-                  child: Container(
+                  child: AppCard(
                     constraints: const BoxConstraints(maxWidth: 420),
                     padding: const EdgeInsets.all(20),
-                    decoration: BoxDecoration(
-                      color: p.panel,
-                      borderRadius: BorderRadius.circular(4),
-                      border: Border.all(color: p.err.withValues(alpha: 0.4)),
-                    ),
                     child: Column(
                       mainAxisSize: MainAxisSize.min,
                       children: [
@@ -221,36 +218,18 @@ class _ModelViewState extends State<ModelView> {
           if (graphs.length > 1)
             Padding(
               padding: const EdgeInsets.fromLTRB(10, 10, 10, 0),
-              child: Container(
-                height: 34,
-                padding: const EdgeInsets.symmetric(horizontal: 10),
-                decoration: BoxDecoration(
-                  color: p.field,
-                  borderRadius: BorderRadius.circular(4),
-                  border: Border.all(color: p.border, width: 1),
-                ),
-                child: DropdownButtonHideUnderline(
-                  child: DropdownButton<String>(
-                    isExpanded: true,
-                    dropdownColor: p.panel,
-                    style: TextStyle(fontSize: 12.5, color: p.text),
-                    value: controller.graph!.id,
-                    items: [
-                      for (final graph in graphs)
-                        DropdownMenuItem(
-                          value: graph.id,
-                          child: T(
-                            graph.parentNode == null
-                                ? 'Main graph'
-                                : 'Subgraph ${graph.name}',
-                            size: 12.5,
-                            color: p.text,
-                          ),
-                        ),
-                    ],
-                    onChanged: (id) => controller.showGraph(id!),
-                  ),
-                ),
+              child: DropdownField<String>(
+                value: controller.graph!.id,
+                items: [
+                  for (final graph in graphs)
+                    (
+                      graph.id,
+                      graph.parentNode == null
+                          ? 'Main graph'
+                          : 'Subgraph ${graph.name}',
+                    ),
+                ],
+                onChanged: controller.showGraph,
               ),
             ),
           Padding(

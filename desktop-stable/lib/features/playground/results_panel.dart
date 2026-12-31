@@ -6,6 +6,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:ml_studio_domain/ml_studio_domain.dart';
 import 'package:ml_studio_ipc/ml_studio_ipc.dart';
 
+import '../../components/card.dart';
 import '../../app/app_services.dart';
 import '../../components/buttons.dart';
 import '../../components/illustrations.dart';
@@ -475,16 +476,12 @@ class _TokensCard extends StatelessWidget {
             runSpacing: 5,
             children: [
               for (var i = 0; i < count && i < shown; i++)
-                Container(
+                AppCard(
                   padding: const EdgeInsets.symmetric(
                     horizontal: 7,
                     vertical: 3,
                   ),
-                  decoration: BoxDecoration(
-                    color: p.field,
-                    borderRadius: BorderRadius.circular(3),
-                    border: Border.all(color: p.border, width: 1),
-                  ),
+                  field: true,
                   child: Row(
                     mainAxisSize: MainAxisSize.min,
                     children: [
@@ -629,13 +626,9 @@ class OutputTensorCard extends StatelessWidget {
               ],
             ),
             const SizedBox(height: 6),
-            Container(
+            AppCard(
               padding: const EdgeInsets.all(8),
-              decoration: BoxDecoration(
-                color: p.field,
-                borderRadius: BorderRadius.circular(4),
-                border: Border.all(color: p.border, width: 1),
-              ),
+              field: true,
               child: SelectableText(
                 tensor.firstValues.map(fmtValue).join(',  '),
                 style: TextStyle(

@@ -73,7 +73,11 @@ List<PlatformMenuItem> buildNativeMenus(CommandHost host) => [
     label: AppConfig.name,
     menus: [
       PlatformMenuItemGroup(
-        members: [_item(host, Cmd.about), _item(host, Cmd.checkUpdates)],
+        members: [
+          _item(host, Cmd.about),
+          _item(host, Cmd.developer),
+          _item(host, Cmd.checkUpdates),
+        ],
       ),
       PlatformMenuItemGroup(members: [_item(host, Cmd.settings)]),
       const PlatformMenuItemGroup(

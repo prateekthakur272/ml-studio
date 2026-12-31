@@ -136,6 +136,27 @@ class CompareController extends ChangeNotifier {
     return null;
   }
 
+  /// Run A's options, with its input's name changed to the other model's when
+  /// each has one input and only the names differ (exporters name them freely).
+  Map<String, Object?> _forOtherModel(Map<String, Object?> options) {
+    final mine = owner.signature?.inputs;
+    final theirs = otherSignature?.inputs;
+    if (otherPath == null || mine?.length != 1 || theirs?.length != 1) {
+      return options;
+    }
+    final from = mine!.single.name, to = theirs!.single.name;
+    if (from == to) return options;
+    Map<String, Object?> renamed(Object? specs) => {
+      for (final e in (specs! as Map).entries)
+        e.key == from ? to : '${e.key}': e.value,
+    };
+    return {
+      ...options,
+      if (options['input'] == from) 'input': to,
+      if (options['inputs'] != null) 'inputs': renamed(options['inputs']),
+    };
+  }
+
   Future<void> start() async {
     if (running || blocker != null) return;
     final generation = ++_generation;
@@ -170,7 +191,7 @@ class CompareController extends ChangeNotifier {
         final answer = await owner.backend.run(
           pathB,
           mode.wire,
-          options,
+          _forOtherModel(options),
           image: image,
           provider: effectiveB,
           cancelWhen: cancel.future,

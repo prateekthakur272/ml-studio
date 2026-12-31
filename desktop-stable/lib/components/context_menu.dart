@@ -15,7 +15,9 @@ class MenuAction {
   });
 
   final String label;
-  final IconData icon;
+
+  /// Null leaves the room blank, so a list of choices lines up under the one that carries a tick.
+  final IconData? icon;
 
   /// Null shows the entry greyed out.
   final VoidCallback? onSelected;
@@ -42,6 +44,7 @@ Future<void> showContextMenu(
   List<MenuAction?> actions, {
   String? title,
   IconData? titleIcon,
+  double minWidth = 230,
 }) async {
   final tidy = <MenuAction?>[];
   for (final action in actions) {
@@ -54,7 +57,12 @@ Future<void> showContextMenu(
   if (tidy.isEmpty) return;
 
   final pal = context.pal;
-  final overlay = Overlay.of(context).context.findRenderObject()! as RenderBox;
+  // The navigator's overlay, which also works from a context that is itself the overlay (the window menu bar).
+  final overlay =
+      (Navigator.maybeOf(context)?.overlay?.context ??
+                  Overlay.of(context).context)
+              .findRenderObject()!
+          as RenderBox;
   final entries = <PopupMenuEntry<VoidCallback>>[
     if (title != null) ContextMenuHeader(title, icon: titleIcon),
     for (final action in tidy)
@@ -62,16 +70,19 @@ Future<void> showContextMenu(
   ];
   final chosen = await showMenu<VoidCallback>(
     context: context,
-    color: pal.panel,
+    color: pal.container,
     surfaceTintColor: Colors.transparent,
     shadowColor: Colors.black.withValues(alpha: pal.dark ? 0.6 : 0.22),
     elevation: 14,
-    menuPadding: const EdgeInsets.symmetric(vertical: 6, horizontal: 6),
+    menuPadding: const EdgeInsets.symmetric(vertical: 5, horizontal: 5),
     shape: RoundedRectangleBorder(
-      borderRadius: BorderRadius.circular(4),
+      borderRadius: BorderRadius.circular(10),
       side: BorderSide(color: pal.border),
     ),
-    constraints: const BoxConstraints(minWidth: 230, maxWidth: 360),
+    constraints: BoxConstraints(
+      minWidth: minWidth,
+      maxWidth: minWidth > 360 ? minWidth : 360,
+    ),
     position: RelativeRect.fromRect(
       position & const Size(1, 1),
       Offset.zero & overlay.size,
@@ -154,7 +165,7 @@ class ContextMenuRow extends PopupMenuEntry<VoidCallback> {
   final MenuAction action;
 
   @override
-  double get height => 32;
+  double get height => 30;
 
   @override
   bool represents(VoidCallback? value) => value == action.onSelected;
@@ -172,14 +183,20 @@ class _RowState extends State<ContextMenuRow> {
     final action = widget.action;
     final enabled = action.onSelected != null;
     final accent = action.danger ? p.err : p.accent;
+    final lit = enabled && _lit;
+    // Hovered: the accent fills the row and the text turns to what reads on it.
     final text = !enabled
         ? p.muted.withValues(alpha: 0.65)
+        : lit
+        ? (action.danger ? p.bg : p.onAccent)
         : action.danger
         ? p.err
         : p.text;
     final iconColour = !enabled
         ? p.muted.withValues(alpha: 0.5)
-        : _lit || action.danger
+        : lit
+        ? text
+        : action.danger
         ? accent
         : p.muted;
     return Semantics(
@@ -187,7 +204,7 @@ class _RowState extends State<ContextMenuRow> {
       enabled: enabled,
       label: action.label,
       child: InkWell(
-        borderRadius: BorderRadius.circular(4),
+        borderRadius: BorderRadius.circular(6),
         mouseCursor: enabled
             ? SystemMouseCursors.click
             : SystemMouseCursors.basic,
@@ -202,24 +219,25 @@ class _RowState extends State<ContextMenuRow> {
             : null,
         child: AnimatedContainer(
           duration: const Duration(milliseconds: 90),
-          height: 32,
-          padding: const EdgeInsets.symmetric(horizontal: 8),
+          height: 30,
+          padding: const EdgeInsets.symmetric(horizontal: 9),
           decoration: BoxDecoration(
-            color: enabled && _lit
-                ? accent.withValues(alpha: p.dark ? 0.16 : 0.09)
-                : Colors.transparent,
-            borderRadius: BorderRadius.circular(4),
+            color: lit ? accent : Colors.transparent,
+            borderRadius: BorderRadius.circular(6),
           ),
           child: Row(
             children: [
-              Icon(action.icon, size: 16, color: iconColour),
+              if (action.icon != null)
+                Icon(action.icon, size: 16, color: iconColour)
+              else
+                const SizedBox(width: 16),
               const SizedBox(width: 10),
               Expanded(
                 child: T(
                   action.label,
                   size: 12.5,
                   color: text,
-                  weight: _lit && enabled ? FontWeight.w500 : FontWeight.w400,
+                  weight: FontWeight.w400,
                   maxLines: 1,
                 ),
               ),
@@ -239,11 +257,14 @@ class _RowState extends State<ContextMenuRow> {
                     vertical: 1,
                   ),
                   decoration: BoxDecoration(
-                    color: p.field,
+                    color: lit ? Colors.white.withValues(alpha: 0.2) : p.field,
                     borderRadius: BorderRadius.circular(4),
-                    border: Border.all(color: p.border),
                   ),
-                  child: T(action.shortcut!, size: 10.5, color: p.muted),
+                  child: T(
+                    action.shortcut!,
+                    size: 10.5,
+                    color: lit ? text : p.muted,
+                  ),
                 ),
               ],
             ],

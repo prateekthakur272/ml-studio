@@ -91,6 +91,7 @@ class TaskUpdate {
     this.metrics,
     this.log,
     this.details,
+    this.runDir,
   });
 
   final TaskStatus? status;
@@ -108,6 +109,9 @@ class TaskUpdate {
 
   /// What a finished task reports besides its file (the best epoch, ...).
   final Map<String, Object?>? details;
+
+  /// The folder the host keeps the run in, said once.
+  final String? runDir;
 }
 
 /// What the Python runtime can do for the project in front, through the host

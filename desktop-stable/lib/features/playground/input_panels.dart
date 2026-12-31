@@ -1,5 +1,6 @@
 import 'package:material_ui/material_ui.dart';
 
+import '../../components/card.dart';
 import '../../components/buttons.dart';
 import '../../components/layout.dart';
 import '../../components/text.dart';
@@ -531,46 +532,44 @@ class _PercentFieldState extends State<_PercentField> {
   @override
   Widget build(BuildContext context) {
     final p = context.pal;
-    return Container(
-      width: 74,
-      height: 26,
-      padding: const EdgeInsets.symmetric(horizontal: 8),
-      decoration: BoxDecoration(
-        color: p.field,
-        borderRadius: BorderRadius.circular(4),
-        border: Border.all(color: p.border),
-      ),
-      child: Row(
-        children: [
-          Expanded(
-            child: TextField(
-              controller: _controller,
-              textAlign: TextAlign.right,
-              cursorHeight: 13,
-              cursorColor: p.accent,
-              style: TextStyle(
-                color: p.text,
-                fontSize: 12,
-                fontFamily: kMonoFontFamily,
+    return FocusBuilder(
+      builder: (context, focused) => Container(
+        width: 78,
+        height: 32,
+        padding: const EdgeInsets.symmetric(horizontal: 9),
+        decoration: fieldDecoration(p, focused: focused),
+        child: Row(
+          children: [
+            Expanded(
+              child: TextField(
+                controller: _controller,
+                textAlign: TextAlign.right,
+                cursorHeight: 13,
+                cursorColor: p.accent,
+                style: TextStyle(
+                  color: p.text,
+                  fontSize: 12,
+                  fontFamily: kMonoFontFamily,
+                ),
+                decoration: const InputDecoration(
+                  isCollapsed: true,
+                  border: InputBorder.none,
+                ),
+                onChanged: (_) {
+                  final v = _parsed();
+                  if (v != null) {
+                    widget.onChanged(v.clamp(widget.min, 1.0));
+                  }
+                },
+                // Leaving the box with something that was out of range or not a
+                // number shows what was actually taken.
+                onTapOutside: (_) => _controller.text = _format(widget.value),
+                onSubmitted: (_) => _controller.text = _format(widget.value),
               ),
-              decoration: const InputDecoration(
-                isCollapsed: true,
-                border: InputBorder.none,
-              ),
-              onChanged: (_) {
-                final v = _parsed();
-                if (v != null) {
-                  widget.onChanged(v.clamp(widget.min, 1.0));
-                }
-              },
-              // Leaving the box with something that was out of range or not a
-              // number shows what was actually taken.
-              onTapOutside: (_) => _controller.text = _format(widget.value),
-              onSubmitted: (_) => _controller.text = _format(widget.value),
             ),
-          ),
-          Text('%', style: TextStyle(color: p.muted, fontSize: 12)),
-        ],
+            Text('%', style: TextStyle(color: p.muted, fontSize: 12)),
+          ],
+        ),
       ),
     );
   }
@@ -696,15 +695,11 @@ class ImageInputPanel extends StatelessWidget {
         PanelSection(
           'IMAGE',
           children: [
-            Container(
+            AppCard(
               height: 170,
-              decoration: BoxDecoration(
-                color: p.field,
-                borderRadius: BorderRadius.circular(4),
-                border: Border.all(color: p.border, width: 1),
-              ),
-              clipBehavior: Clip.antiAlias,
               alignment: Alignment.center,
+              clipBehavior: Clip.antiAlias,
+              field: true,
               child: controller.imageLoading
                   ? SizedBox(
                       width: 20,
@@ -858,7 +853,7 @@ class CameraInputPanel extends StatelessWidget {
                           padding: const EdgeInsets.symmetric(horizontal: 9),
                           decoration: BoxDecoration(
                             color: p.field.withValues(alpha: 0.5),
-                            borderRadius: BorderRadius.circular(4),
+                            borderRadius: BorderRadius.circular(kRadiusControl),
                             border: Border.all(color: p.border, width: 1),
                           ),
                           child: T(

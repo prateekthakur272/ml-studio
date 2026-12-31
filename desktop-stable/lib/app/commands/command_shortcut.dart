@@ -44,6 +44,8 @@ class CommandShortcut {
     if (key == LogicalKeyboardKey.comma) return ',';
     if (key == LogicalKeyboardKey.backquote) return '`';
     if (key == LogicalKeyboardKey.period) return '.';
+    if (key == LogicalKeyboardKey.arrowLeft) return '←';
+    if (key == LogicalKeyboardKey.arrowRight) return '→';
     return key.keyLabel.toUpperCase();
   }
 }

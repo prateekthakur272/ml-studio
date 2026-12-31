@@ -135,3 +135,11 @@ def test_what_other_programs_say_loses_its_terminal_codes():
         task_wire.plain("plain text, with a tab\tand a newline\n")
         == "plain text, with a tab\tand a newline\n"
     )
+
+
+def test_an_evaluations_preprocessing_reaches_the_task_as_an_object():
+    evaluate = tasks_pb2.EvaluateModel(options='{"resize": "letterbox"}')
+    _, config = task_wire.task_of(spec(evaluate=evaluate))
+    assert config["options"] == {"resize": "letterbox"}
+    _, without = task_wire.task_of(spec(evaluate=tasks_pb2.EvaluateModel(model="/m.onnx")))
+    assert "options" not in without

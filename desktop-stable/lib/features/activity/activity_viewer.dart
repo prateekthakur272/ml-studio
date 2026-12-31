@@ -71,7 +71,7 @@ class ActivityViewer extends StatelessWidget {
           padding: const EdgeInsets.symmetric(horizontal: 10),
           decoration: BoxDecoration(
             color: p.field,
-            borderRadius: BorderRadius.circular(4),
+            borderRadius: BorderRadius.circular(kRadiusControl),
             border: Border.all(
               color: first != null && hovered ? p.accent : p.border,
             ),
@@ -90,7 +90,6 @@ class ActivityViewer extends StatelessWidget {
                       key: const ValueKey('activity-progress'),
                       value: progress.clamp(0.0, 1.0),
                       minHeight: 2,
-                      color: p.accent,
                       backgroundColor: Colors.transparent,
                     ),
                   ),
@@ -210,8 +209,6 @@ class _ActivityList extends StatelessWidget {
                                     child: LinearProgressIndicator(
                                       value: a.progress!.clamp(0.0, 1.0),
                                       minHeight: 3,
-                                      color: p.accent,
-                                      backgroundColor: p.border,
                                     ),
                                   ),
                               ],

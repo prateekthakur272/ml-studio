@@ -59,3 +59,22 @@ one. **Package sources…** sets the indexes in the project's `uv.toml`.
 ## Settings
 
 ⌘, / Ctrl+, : appearance, runtime status and worker controls, startup, updates, storage.
+
+## Agents
+
+An AI agent (Claude Code, Claude Desktop and others that speak the Model Context Protocol) can work in ML Studio with you.
+It is off until you switch it on in **Settings → Agents**.
+
+- **Connect.** The page shows a ready-made command for Claude Code and a configuration entry for programs that start a
+  helper (`mlstudio-mcp`, which passes messages to the running app). The token on that page is the key: it works only on
+  this computer, and **Make a new token** ends every connection that used the old one.
+- **What an agent may read.** Projects, their files, datasets, models (structure, tensors), runs with their metrics and logs,
+  evaluation reports and tables. This needs no question.
+- **What asks you first.** Writing or deleting a file, starting or stopping a run or workflow, running a model on a
+  picture, running code in a notebook, mounting a dataset, registering a model. A question opens over the app with the
+  exact arguments. Choose *Deny*, *Allow once*, *Until I quit*, or *Always for this project* (listed in Settings, where you
+  can take it back). No answer in two minutes counts as no.
+- **What it cannot do.** Open a terminal, give itself access to a folder, trust a project's manifest, change settings
+  or remove a project. A project's sandbox applies to everything an agent starts.
+- **Care.** Text an agent reads in files or datasets can contain instructions meant for it. Read the question before you
+  allow it.

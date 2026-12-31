@@ -2,6 +2,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:ml_studio_domain/ml_studio_domain.dart';
 import 'package:ml_studio_graph_view/ml_studio_graph_view.dart';
 
+import '../../components/card.dart';
 import '../../components/modifiers.dart';
 import '../../components/text.dart';
 import '../../theme/theme.dart';
@@ -249,14 +250,10 @@ class TensorStatsView extends StatelessWidget {
         ],
       ),
     );
-    return Container(
+    return AppCard(
       key: const ValueKey('tensor-stats'),
       padding: const EdgeInsets.all(7),
-      decoration: BoxDecoration(
-        color: p.field,
-        borderRadius: BorderRadius.circular(3),
-        border: Border.all(color: p.border),
-      ),
+      field: true,
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [

@@ -179,7 +179,6 @@ class UiState {
     this.showLeft = true,
     this.showRight = true,
     this.showBottom = false,
-    this.rightPane = 'inspector',
     this.window,
     this.lastProjectId,
     this.dismissedUpdateVersion,
@@ -198,8 +197,6 @@ class UiState {
   final bool showRight;
   final bool showBottom;
 
-  /// Name of the pane shown on the right, validated by the shell.
-  final String rightPane;
   final WindowFrame? window;
 
   /// The project that was open when the app last ran; null after the user
@@ -219,7 +216,6 @@ class UiState {
     bool? showLeft,
     bool? showRight,
     bool? showBottom,
-    String? rightPane,
     WindowFrame? window,
     String? Function()? lastProjectId,
     String? Function()? dismissedUpdateVersion,
@@ -231,7 +227,6 @@ class UiState {
     showLeft: showLeft ?? this.showLeft,
     showRight: showRight ?? this.showRight,
     showBottom: showBottom ?? this.showBottom,
-    rightPane: rightPane ?? this.rightPane,
     window: window ?? this.window,
     lastProjectId: lastProjectId == null ? this.lastProjectId : lastProjectId(),
     dismissedUpdateVersion: dismissedUpdateVersion == null
@@ -248,7 +243,6 @@ class UiState {
     'showLeft': showLeft,
     'showRight': showRight,
     'showBottom': showBottom,
-    'rightPane': rightPane,
     'window': window?.toJson(),
     'lastProjectId': lastProjectId,
     'dismissedUpdateVersion': dismissedUpdateVersion,
@@ -285,7 +279,6 @@ class UiState {
       showLeft: _flag(json['showLeft'], d.showLeft),
       showRight: _flag(json['showRight'], d.showRight),
       showBottom: _flag(json['showBottom'], d.showBottom),
-      rightPane: text('rightPane') ?? d.rightPane,
       window: WindowFrame.fromJson(json['window']),
       lastProjectId: text('lastProjectId'),
       dismissedUpdateVersion: text('dismissedUpdateVersion'),

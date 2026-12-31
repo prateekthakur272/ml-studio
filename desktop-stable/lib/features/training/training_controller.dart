@@ -117,6 +117,25 @@ class TrainingController extends ChangeNotifier {
         stored[i] = stored[i].finished('interrupted');
         await _repository.save(stored[i]);
       }
+      // Runs saved by earlier versions name a folder that was never made.
+      final run = stored[i];
+      if (live.containsKey(run.id) ||
+          !p.basename(run.runDir).startsWith('train-')) {
+        continue;
+      }
+      try {
+        final folder = await backend.folderOf(
+          // Such a folder was named as `<project>/runs/train-<id>`.
+          p.dirname(p.dirname(run.runDir)),
+          run.id,
+        );
+        if (folder != null) {
+          stored[i] = run.inFolder(folder);
+          await _repository.save(stored[i]);
+        }
+      } on Object catch (failure) {
+        _log.record('warn', 'training', 'RUN_FOLDER_UNKNOWN', '$failure');
+      }
     }
     _byProject[projectId] = stored;
     notifyListeners();
@@ -248,11 +267,15 @@ class TrainingController extends ChangeNotifier {
           settings,
           runDir,
           resume: resume != null,
-        ),
+        )..addAll({if (resume != null) 'appTask': id}),
       )) {
         if (update.progress case final value?) state.progress = value;
         if (update.metrics case final row?) state.metrics.add(row);
         if (update.log case final line?) state.log.add(line);
+        if (update.runDir case final folder?) {
+          run = run.inFolder(folder);
+          await _save(run);
+        }
         if (update.progress != null ||
             update.metrics != null ||
             update.log != null) {
@@ -366,7 +389,12 @@ class TrainingController extends ChangeNotifier {
   }
 
   /// Removes the run and its folder (checkpoints, logs).
-  Future<void> remove(TrainingRun run) async {
+  Future<void> remove(Project project, TrainingRun run) async {
+    try {
+      await backend.discard(project.rootPath, run.id);
+    } on Object catch (failure) {
+      _log.record('error', 'training', 'RUN_NOT_DELETED', '$failure');
+    }
     await _repository.remove(run.projectId, run.id);
     final folder = Directory(run.runDir);
     if (p.basename(run.runDir).startsWith('train-') && folder.existsSync()) {

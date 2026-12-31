@@ -148,18 +148,16 @@ class EvaluationList extends StatelessWidget {
                 padding: const EdgeInsets.symmetric(vertical: 4),
                 child: Row(
                   children: [
-                    Checkbox(
+                    CheckBox(
                       key: ValueKey('compare-${run.id}'),
-                      activeColor: p.accent,
-                      side: BorderSide(color: p.muted, width: 1.5),
-                      visualDensity: VisualDensity.compact,
                       value: evaluations.compared.contains(run.id),
                       onChanged: run.status == 'completed'
                           ? (_) => evaluations.toggleCompare(run.id)
                           : null,
                     ),
+                    const SizedBox(width: 10),
                     Expanded(
-                      child: InkWell(
+                      child: RowTap(
                         key: ValueKey('run-${run.id}'),
                         onTap: run.status == 'completed'
                             ? () => onOpen(run)
@@ -203,11 +201,10 @@ class EvaluationList extends StatelessWidget {
                         onClick: () => evaluations.cancel(run.id),
                       )
                     else
-                      IconButton(
+                      IconBtn(
                         tooltip: 'Delete run',
-                        iconSize: 16,
-                        icon: Icon(Icons.close_rounded, color: p.muted),
-                        onPressed: () => _remove(context, run),
+                        icon: Icons.close_rounded,
+                        onClick: () => _remove(context, run),
                       ),
                   ],
                 ),

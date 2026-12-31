@@ -6,6 +6,7 @@ import grpc
 import pytest
 from rpc import pb, pb_grpc
 
+from adapters import datasets
 from services import conversion, evaluation_run, pickle_loader, requirements, training
 from services.common import TOKEN_HEADER
 from services.server import create_server
@@ -95,3 +96,21 @@ def test_the_rpc_is_served():
     finally:
         tasks.cancel_all()
         server.stop(grace=None)
+
+
+def test_an_evaluation_also_needs_what_its_kind_of_dataset_imports(tmp_path):
+    for part in ("images", "labels"):
+        (tmp_path / part).mkdir()
+    (tmp_path / "images" / "a.jpg").write_bytes(b"")
+    (tmp_path / "labels" / "a.txt").write_text("0 0.5 0.5 0.2 0.2\n")
+    config = {"dataset": str(tmp_path)}
+    needs = requirements.packages(requirements.EVALUATE, config)
+    assert "pycocotools" in needs and "pyyaml" not in needs
+    (tmp_path / "data.yaml").write_text("names: [thing]\n")
+    datasets.open_dataset(str(tmp_path), {}, refresh=True)
+    assert "pyyaml" in requirements.packages(requirements.EVALUATE, config)
+
+
+def test_a_dataset_that_cannot_be_read_adds_nothing():
+    needs = requirements.packages(requirements.EVALUATE, {"dataset": "/nowhere"})
+    assert needs == requirements.packages(requirements.EVALUATE, {})

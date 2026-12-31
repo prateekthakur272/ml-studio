@@ -46,6 +46,8 @@ class _Backend implements TrainingBackend {
   Map<String, Object?>? configuration;
   String? taskId;
   final cancelled = <String>[];
+  final discarded = <String>[];
+  String? folder;
   Stream<TaskUpdate> Function()? script;
 
   @override
@@ -71,6 +73,12 @@ class _Backend implements TrainingBackend {
 
   @override
   Future<void> cancel(String taskId) async => cancelled.add(taskId);
+
+  @override
+  Future<String?> folderOf(String project, String appTask) async => folder;
+  @override
+  Future<void> discard(String project, String appTask) async =>
+      discarded.add(appTask);
 }
 
 class _Repository implements TrainingRepository {
@@ -238,6 +246,36 @@ void main() {
     expect(models.modelsOf('p')!.single.$1.displayName, 'pets-net.onnx');
     expect(training.live, isEmpty);
     expect(await training.metricsOf(run), hasLength(2));
+  });
+
+  test(
+    'the curves are read from the folder the host kept the run in',
+    () async {
+      await build();
+      backend.script = () => Stream.fromIterable(const [
+        TaskUpdate(runDir: '/p/runs/run-1'),
+        TaskUpdate(status: TaskStatus.failed, error: 'Stopped early.'),
+      ]);
+      await training.start(project, dataset: dataset, settings: settings);
+      expect(repository.items.values.single.runDir, '/p/runs/run-1');
+    },
+  );
+
+  test('a run saved with a folder never made finds the host folder', () async {
+    await build();
+    await training.start(project, dataset: dataset, settings: settings);
+    final id = repository.items.keys.single;
+    backend.folder = '/p/runs/run-9';
+    await training.load('p');
+    expect(repository.items[id]!.runDir, '/p/runs/run-9');
+  });
+
+  test('deleting a run deletes what the host kept of it', () async {
+    await build();
+    await training.start(project, dataset: dataset, settings: settings);
+    final run = repository.items.values.single;
+    await training.remove(project, run);
+    expect(backend.discarded, [run.id]);
   });
 
   test('failure, stopping and a lost worker are recorded', () async {

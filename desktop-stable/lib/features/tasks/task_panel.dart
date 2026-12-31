@@ -5,6 +5,10 @@ import 'package:material_ui/material_ui.dart';
 import 'package:ml_studio_domain/ml_studio_domain.dart';
 import 'package:ml_studio_ipc/ml_studio_ipc.dart';
 
+import '../playground/playground_widgets.dart' show Segmented, SegmentItem;
+import '../../components/card.dart';
+import '../../components/fields.dart';
+import '../../components/chips.dart';
 import '../../components/buttons.dart';
 import '../../components/illustrations.dart';
 import '../../components/layout.dart';
@@ -91,7 +95,8 @@ class _TaskPanelState extends State<TaskPanel> {
     return DrawBottomBorder(
       color: p.border,
       child: Container(
-        height: 36,
+        height: 44,
+        padding: const EdgeInsets.only(left: 10),
         color: p.panel,
         child: Row(
           children: [
@@ -104,28 +109,28 @@ class _TaskPanelState extends State<TaskPanel> {
                     child: Row(
                       mainAxisAlignment: MainAxisAlignment.spaceBetween,
                       children: [
-                        Row(
-                          mainAxisSize: MainAxisSize.min,
-                          children: [
-                            _PaneTab(
-                              label: 'Tasks',
-                              icon: Icons.checklist_rounded,
-                              count: taskCount,
-                              badgeColor: runningCount > 0 ? p.accent : null,
-                              active: _tabIndex == 0,
-                              onTap: () => setState(() => _tabIndex = 0),
-                            ),
-                            ListenableBuilder(
-                              listenable: widget.log,
-                              builder: (context, _) => _PaneTab(
-                                label: 'Logs',
+                        ListenableBuilder(
+                          listenable: widget.log,
+                          builder: (context, _) => Segmented<int>(
+                            tint: true,
+                            value: _tabIndex,
+                            onChanged: (i) => setState(() => _tabIndex = i),
+                            items: [
+                              SegmentItem(
+                                0,
+                                'Tasks',
+                                icon: Icons.checklist_rounded,
+                                count: taskCount,
+                                badgeColor: runningCount > 0 ? p.accent : null,
+                              ),
+                              SegmentItem(
+                                1,
+                                'Logs',
                                 icon: Icons.terminal_rounded,
                                 count: widget.log.lines.length,
-                                active: _tabIndex == 1,
-                                onTap: () => setState(() => _tabIndex = 1),
                               ),
-                            ),
-                          ],
+                            ],
+                          ),
                         ),
                         Padding(
                           padding: const EdgeInsets.only(left: 10, right: 6),
@@ -162,21 +167,21 @@ class _TaskPanelState extends State<TaskPanel> {
     return Row(
       mainAxisSize: MainAxisSize.min,
       children: [
-        _FilterChip(
+        AppChip(
           label: 'All',
-          active: _taskFilter == _TaskFilter.all,
+          selected: _taskFilter == _TaskFilter.all,
           onTap: () => setState(() => _taskFilter = _TaskFilter.all),
         ),
         const SizedBox(width: 4),
-        _FilterChip(
+        AppChip(
           label: 'Active',
-          active: _taskFilter == _TaskFilter.active,
+          selected: _taskFilter == _TaskFilter.active,
           onTap: () => setState(() => _taskFilter = _TaskFilter.active),
         ),
         const SizedBox(width: 4),
-        _FilterChip(
+        AppChip(
           label: 'Failed',
-          active: _taskFilter == _TaskFilter.failed,
+          selected: _taskFilter == _TaskFilter.failed,
           onTap: () => setState(() => _taskFilter = _TaskFilter.failed),
         ),
         const SizedBox(width: 8),
@@ -210,78 +215,40 @@ class _TaskPanelState extends State<TaskPanel> {
         return Row(
           mainAxisSize: MainAxisSize.min,
           children: [
-            _FilterChip(
+            AppChip(
               label: 'All',
-              active: _logFilter == _LogLevelFilter.all,
+              selected: _logFilter == _LogLevelFilter.all,
               onTap: () => setState(() => _logFilter = _LogLevelFilter.all),
             ),
             const SizedBox(width: 4),
-            _FilterChip(
+            AppChip(
               label: 'Info',
-              dotColor: p.accent,
-              active: _logFilter == _LogLevelFilter.info,
+              dot: p.accent,
+              selected: _logFilter == _LogLevelFilter.info,
               onTap: () => setState(() => _logFilter = _LogLevelFilter.info),
             ),
             const SizedBox(width: 4),
-            _FilterChip(
+            AppChip(
               label: 'Warn',
-              dotColor: p.warn,
-              active: _logFilter == _LogLevelFilter.warning,
+              dot: p.warn,
+              selected: _logFilter == _LogLevelFilter.warning,
               onTap: () => setState(() => _logFilter = _LogLevelFilter.warning),
             ),
             const SizedBox(width: 4),
-            _FilterChip(
+            AppChip(
               label: 'Err',
-              dotColor: p.err,
-              active: _logFilter == _LogLevelFilter.error,
+              dot: p.err,
+              selected: _logFilter == _LogLevelFilter.error,
               onTap: () => setState(() => _logFilter = _LogLevelFilter.error),
             ),
             const SizedBox(width: 8),
-            Container(
-              width: 145,
-              height: 24,
-              decoration: BoxDecoration(
-                color: p.field,
-                borderRadius: BorderRadius.circular(3),
-                border: Border.all(
-                  color: _logQuery.isNotEmpty
-                      ? p.accent.withValues(alpha: 0.5)
-                      : p.border,
-                  width: 1,
-                ),
-              ),
-              child: Row(
-                children: [
-                  const SizedBox(width: 7),
-                  Icon(Icons.search_rounded, size: 12, color: p.muted),
-                  const SizedBox(width: 5),
-                  Expanded(
-                    child: TextField(
-                      controller: _logSearch,
-                      style: TextStyle(fontSize: 11, color: p.text),
-                      onChanged: (v) =>
-                          setState(() => _logQuery = v.trim().toLowerCase()),
-                      decoration: InputDecoration(
-                        isDense: true,
-                        hintText: 'Filter logs…',
-                        hintStyle: TextStyle(fontSize: 11, color: p.muted),
-                        border: InputBorder.none,
-                        contentPadding: EdgeInsets.zero,
-                      ),
-                    ),
-                  ),
-                  if (_logQuery.isNotEmpty)
-                    IconBtn(
-                      tooltip: 'Clear search',
-                      icon: Icons.close_rounded,
-                      size: 20,
-                      iconSize: 11,
-                      onClick: () {
-                        _logSearch.clear();
-                        setState(() => _logQuery = '');
-                      },
-                    ),
-                ],
+            SizedBox(
+              width: 190,
+              child: SearchField(
+                controller: _logSearch,
+                hint: 'Filter logs…',
+                onChanged: (v) =>
+                    setState(() => _logQuery = v.trim().toLowerCase()),
               ),
             ),
             const SizedBox(width: 6),
@@ -532,149 +499,6 @@ class _TaskPanelState extends State<TaskPanel> {
   }
 }
 
-class _PaneTab extends StatelessWidget {
-  const _PaneTab({
-    required this.label,
-    required this.icon,
-    required this.active,
-    required this.onTap,
-    this.count,
-    this.badgeColor,
-  });
-
-  final String label;
-  final IconData icon;
-  final bool active;
-  final VoidCallback onTap;
-  final int? count;
-  final Color? badgeColor;
-
-  @override
-  Widget build(BuildContext context) {
-    final p = context.pal;
-    return HoverBuilder(
-      cursor: SystemMouseCursors.click,
-      onTap: onTap,
-      builder: (context, hovered) {
-        final bg = active
-            ? p.bg
-            : (hovered ? p.hover.withValues(alpha: 0.7) : Colors.transparent);
-        return Container(
-          height: 36,
-          padding: const EdgeInsets.symmetric(horizontal: 12),
-          decoration: BoxDecoration(
-            color: bg,
-            border: Border(
-              right: BorderSide(color: p.border, width: 1),
-              bottom: BorderSide(
-                color: active ? p.accent : Colors.transparent,
-                width: 2,
-              ),
-            ),
-          ),
-          child: Row(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              Icon(icon, size: 13.5, color: active ? p.accent : p.muted),
-              const SizedBox(width: 7),
-              T(
-                label,
-                size: 12,
-                weight: active ? FontWeight.w600 : FontWeight.w500,
-                color: active ? p.text : p.muted,
-              ),
-              if (count != null && count! > 0) ...[
-                const SizedBox(width: 7),
-                if (badgeColor != null)
-                  Container(
-                    padding: const EdgeInsets.symmetric(
-                      horizontal: 6,
-                      vertical: 1.5,
-                    ),
-                    decoration: BoxDecoration(
-                      color: badgeColor!.withValues(alpha: 0.16),
-                      borderRadius: BorderRadius.circular(4),
-                      border: Border.all(
-                        color: badgeColor!.withValues(alpha: 0.35),
-                      ),
-                    ),
-                    child: T(
-                      '$count',
-                      size: 10.5,
-                      weight: FontWeight.w600,
-                      color: badgeColor,
-                    ),
-                  )
-                else
-                  CountBadge(count: count!, active: active),
-              ],
-            ],
-          ),
-        );
-      },
-    );
-  }
-}
-
-class _FilterChip extends StatelessWidget {
-  const _FilterChip({
-    required this.label,
-    required this.active,
-    required this.onTap,
-    this.dotColor,
-  });
-
-  final String label;
-  final bool active;
-  final VoidCallback onTap;
-  final Color? dotColor;
-
-  @override
-  Widget build(BuildContext context) {
-    final p = context.pal;
-    return HoverBuilder(
-      cursor: SystemMouseCursors.click,
-      onTap: onTap,
-      builder: (context, hovered) => Container(
-        height: 22,
-        padding: const EdgeInsets.symmetric(horizontal: 7),
-        decoration: BoxDecoration(
-          color: active
-              ? p.accent.withValues(alpha: 0.14)
-              : (hovered ? p.hover : Colors.transparent),
-          borderRadius: BorderRadius.circular(4),
-          border: Border.all(
-            color: active ? p.accent.withValues(alpha: 0.45) : p.border,
-            width: 1,
-          ),
-        ),
-        child: Row(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            if (dotColor != null) ...[
-              Container(
-                width: 5,
-                height: 5,
-                decoration: BoxDecoration(
-                  color: dotColor,
-                  shape: BoxShape.circle,
-                ),
-              ),
-              const SizedBox(width: 4),
-            ],
-            T(
-              label,
-              size: 11,
-              weight: active ? FontWeight.w600 : FontWeight.w500,
-              color: active ? p.accent : p.muted,
-            ),
-          ],
-        ),
-      ),
-    );
-  }
-}
-
 class _EmptyPaneState extends StatelessWidget {
   const _EmptyPaneState({
     required this.icon,
@@ -845,8 +669,6 @@ class _TaskRow extends StatelessWidget {
                                         ? task.progress
                                         : null,
                                     minHeight: 4,
-                                    backgroundColor: p.border,
-                                    color: p.accent,
                                   ),
                                 ),
                               ),
@@ -932,8 +754,6 @@ class _TaskRow extends StatelessWidget {
                   child: LinearProgressIndicator(
                     value: task.progress > 0 ? task.progress : null,
                     minHeight: 4,
-                    backgroundColor: p.border,
-                    color: p.accent,
                   ),
                 ),
             ],
@@ -996,14 +816,9 @@ class _LogRow extends StatelessWidget {
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
         if (entry.code case final code? when code.isNotEmpty) ...[
-          Container(
-            padding: const EdgeInsets.symmetric(horizontal: 5, vertical: 1),
+          AppCard(
             margin: const EdgeInsets.only(right: 6),
-            decoration: BoxDecoration(
-              color: p.panel,
-              borderRadius: BorderRadius.circular(4),
-              border: Border.all(color: p.border, width: 1),
-            ),
+            padding: const EdgeInsets.symmetric(horizontal: 5, vertical: 1),
             child: MonoText(code, size: 10, color: p.muted),
           ),
         ],

@@ -2,6 +2,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:ml_studio_domain/ml_studio_domain.dart';
 import 'package:ml_studio_ipc/ml_studio_ipc.dart' show WorkerState;
 
+import '../../components/card.dart';
 import '../../components/buttons.dart';
 import '../../components/layout.dart';
 import '../../components/modifiers.dart';
@@ -134,11 +135,7 @@ class _ModelListState extends State<ModelList> {
             padding: const EdgeInsets.only(top: 10),
             child: ClipRRect(
               borderRadius: BorderRadius.circular(3),
-              child: LinearProgressIndicator(
-                minHeight: 4,
-                backgroundColor: pal.border,
-                color: pal.accent,
-              ),
+              child: LinearProgressIndicator(minHeight: 4),
             ),
           ),
         if (_models.error case final error?)
@@ -147,8 +144,7 @@ class _ModelListState extends State<ModelList> {
             padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
             decoration: BoxDecoration(
               color: pal.err.withValues(alpha: 0.12),
-              borderRadius: BorderRadius.circular(4),
-              border: Border.all(color: pal.err.withValues(alpha: 0.35)),
+              borderRadius: BorderRadius.circular(10),
             ),
             child: Row(
               children: [
@@ -172,13 +168,8 @@ class _ModelListState extends State<ModelList> {
           ),
         const SizedBox(height: 12),
         if (entries != null && entries.isEmpty)
-          Container(
+          AppCard(
             padding: const EdgeInsets.all(24),
-            decoration: BoxDecoration(
-              color: pal.panel,
-              borderRadius: BorderRadius.circular(4),
-              border: Border.all(color: pal.border, width: 1),
-            ),
             child: Row(
               children: [
                 const Illustration(IllustrationKind.empty, size: 72),
@@ -322,7 +313,7 @@ class _ModelCard extends StatelessWidget {
               padding: const EdgeInsets.all(14),
               decoration: BoxDecoration(
                 color: pal.panel,
-                borderRadius: BorderRadius.circular(4),
+                borderRadius: BorderRadius.circular(kRadiusSurface),
                 border: Border.all(
                   color: hovered && !missing
                       ? pal.accent.withValues(alpha: 0.6)

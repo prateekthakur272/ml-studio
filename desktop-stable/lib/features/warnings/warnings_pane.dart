@@ -2,6 +2,8 @@ import 'package:material_ui/material_ui.dart';
 import 'package:ml_studio_domain/ml_studio_domain.dart';
 import 'package:ml_studio_ipc/ml_studio_ipc.dart';
 
+import '../playground/playground_widgets.dart' show Segmented, SegmentItem;
+import '../../components/fields.dart';
 import '../../components/buttons.dart';
 import '../../components/layout.dart';
 import '../../components/modifiers.dart';
@@ -192,14 +194,12 @@ class WarningsPane extends StatefulWidget {
     required this.activeModelName,
     required this.onOpenModel,
     required this.onOpenSettings,
-    this.onClose,
   });
 
   final ProjectWarningsSnapshot snapshot;
   final String? activeModelName;
   final ValueChanged<Artifact> onOpenModel;
   final VoidCallback onOpenSettings;
-  final VoidCallback? onClose;
 
   @override
   State<WarningsPane> createState() => _WarningsPaneState();
@@ -308,45 +308,33 @@ class _WarningsPaneState extends State<WarningsPane> {
                         }
                       }),
                     ),
-                  if (widget.onClose != null) ...[
-                    const SizedBox(width: 2),
-                    IconBtn(
-                      tooltip: 'Close warnings pane',
-                      icon: Icons.close_rounded,
-                      size: 24,
-                      iconSize: 14,
-                      onClick: widget.onClose,
-                    ),
-                  ],
                 ],
               ),
             ),
           ),
-          DrawBottomBorder(
-            color: p.border,
-            child: Container(
-              height: 32,
-              color: p.sidebar,
-              child: ListView(
-                scrollDirection: Axis.horizontal,
-                children: [
-                  _ScopeTab(
-                    label: 'Project',
+          Padding(
+            padding: const EdgeInsets.fromLTRB(10, 10, 10, 2),
+            child: SingleChildScrollView(
+              scrollDirection: Axis.horizontal,
+              child: Segmented<_WarningScope>(
+                tint: true,
+                value: _scope,
+                onChanged: (v) => setState(() => _scope = v),
+                items: [
+                  SegmentItem(
+                    _WarningScope.project,
+                    'Project',
                     count: snap.totalCount,
-                    selected: _scope == _WarningScope.project,
-                    onTap: () => setState(() => _scope = _WarningScope.project),
                   ),
-                  _ScopeTab(
-                    label: 'Current',
+                  SegmentItem(
+                    _WarningScope.current,
+                    'Current',
                     count: snap.currentCount,
-                    selected: _scope == _WarningScope.current,
-                    onTap: () => setState(() => _scope = _WarningScope.current),
                   ),
-                  _ScopeTab(
-                    label: 'Runtime',
+                  SegmentItem(
+                    _WarningScope.runtime,
+                    'Runtime',
                     count: snap.runtimeCount,
-                    selected: _scope == _WarningScope.runtime,
-                    onTap: () => setState(() => _scope = _WarningScope.runtime),
                   ),
                 ],
               ),
@@ -354,51 +342,10 @@ class _WarningsPaneState extends State<WarningsPane> {
           ),
           Padding(
             padding: const EdgeInsets.fromLTRB(8, 8, 8, 6),
-            child: Container(
-              height: 26,
-              decoration: BoxDecoration(
-                color: p.field,
-                borderRadius: BorderRadius.circular(3),
-                border: Border.all(
-                  color: _query.isNotEmpty
-                      ? p.accent.withValues(alpha: 0.5)
-                      : p.border,
-                  width: 1,
-                ),
-              ),
-              child: Row(
-                children: [
-                  const SizedBox(width: 7),
-                  Icon(Icons.search_rounded, size: 12.5, color: p.muted),
-                  const SizedBox(width: 5),
-                  Expanded(
-                    child: TextField(
-                      controller: _search,
-                      style: TextStyle(fontSize: 11.5, color: p.text),
-                      onChanged: (v) =>
-                          setState(() => _query = v.trim().toLowerCase()),
-                      decoration: InputDecoration(
-                        isDense: true,
-                        hintText: 'Filter warnings…',
-                        hintStyle: TextStyle(fontSize: 11.5, color: p.muted),
-                        border: InputBorder.none,
-                        contentPadding: EdgeInsets.zero,
-                      ),
-                    ),
-                  ),
-                  if (_query.isNotEmpty)
-                    IconBtn(
-                      tooltip: 'Clear filter',
-                      icon: Icons.close_rounded,
-                      size: 20,
-                      iconSize: 11,
-                      onClick: () {
-                        _search.clear();
-                        setState(() => _query = '');
-                      },
-                    ),
-                ],
-              ),
+            child: SearchField(
+              controller: _search,
+              hint: 'Filter warnings…',
+              onChanged: (v) => setState(() => _query = v.trim().toLowerCase()),
             ),
           ),
           Expanded(
@@ -427,31 +374,31 @@ class _WarningsPaneState extends State<WarningsPane> {
                     ],
                   ),
           ),
-          DrawTopBorder(
-            color: p.border,
-            child: Container(
-              height: 26,
-              color: p.sidebar,
-              padding: const EdgeInsets.symmetric(horizontal: 10),
-              child: Row(
-                children: [
-                  Icon(Icons.error_outline_rounded, size: 12, color: p.err),
-                  const SizedBox(width: 4),
-                  T('${snap.errorCount}', size: 11, color: p.muted),
-                  const SizedBox(width: 10),
-                  Icon(Icons.warning_amber_rounded, size: 12, color: p.warn),
-                  const SizedBox(width: 4),
-                  T('${snap.warningCount}', size: 11, color: p.muted),
-                  const Spacer(),
-                  T(
-                    snap.totalCount == 0
-                        ? 'No issues'
-                        : '${snap.totalCount} total',
-                    size: 11,
-                    color: p.muted,
-                  ),
-                ],
-              ),
+          Padding(
+            padding: const EdgeInsets.fromLTRB(10, 6, 10, 8),
+            child: Wrap(
+              spacing: 6,
+              runSpacing: 6,
+              crossAxisAlignment: WrapCrossAlignment.center,
+              children: [
+                StatusPill(
+                  label: '${snap.errorCount} errors',
+                  color: snap.errorCount > 0 ? p.err : p.muted,
+                  icon: Icons.error_outline_rounded,
+                ),
+                StatusPill(
+                  label: '${snap.warningCount} warnings',
+                  color: snap.warningCount > 0 ? p.warn : p.muted,
+                  icon: Icons.warning_amber_rounded,
+                ),
+                T(
+                  snap.totalCount == 0
+                      ? 'No issues'
+                      : '${snap.totalCount} total',
+                  size: 11.5,
+                  color: p.muted,
+                ),
+              ],
             ),
           ),
         ],
@@ -519,60 +466,6 @@ class _WarningsPaneState extends State<WarningsPane> {
   }
 }
 
-class _ScopeTab extends StatelessWidget {
-  const _ScopeTab({
-    required this.label,
-    required this.count,
-    required this.selected,
-    required this.onTap,
-  });
-
-  final String label;
-  final int count;
-  final bool selected;
-  final VoidCallback onTap;
-
-  @override
-  Widget build(BuildContext context) {
-    final p = context.pal;
-    return HoverBuilder(
-      cursor: SystemMouseCursors.click,
-      onTap: onTap,
-      builder: (context, hovered) => Container(
-        height: 32,
-        padding: const EdgeInsets.symmetric(horizontal: 10),
-        decoration: BoxDecoration(
-          color: selected
-              ? p.panel
-              : (hovered ? p.hover.withValues(alpha: 0.7) : Colors.transparent),
-          border: Border(
-            right: BorderSide(color: p.border, width: 1),
-            bottom: BorderSide(
-              color: selected ? p.accent : Colors.transparent,
-              width: 2,
-            ),
-          ),
-        ),
-        child: Row(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            T(
-              label,
-              size: 11.5,
-              weight: selected ? FontWeight.w600 : FontWeight.w500,
-              color: selected ? p.text : p.muted,
-            ),
-            if (count > 0) ...[
-              const SizedBox(width: 5),
-              CountBadge(count: count, active: selected),
-            ],
-          ],
-        ),
-      ),
-    );
-  }
-}
-
 class _GroupSection extends StatelessWidget {
   const _GroupSection({
     required this.group,
@@ -596,37 +489,44 @@ class _GroupSection extends StatelessWidget {
           cursor: SystemMouseCursors.click,
           onTap: onToggle,
           builder: (context, hovered) => Container(
-            color: hovered ? p.hover : p.sidebar.withValues(alpha: 0.6),
-            padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 6),
+            margin: const EdgeInsets.fromLTRB(6, 3, 6, 1),
+            decoration: BoxDecoration(
+              color: hovered ? p.hover : null,
+              borderRadius: BorderRadius.circular(kRadiusControl),
+            ),
+            padding: const EdgeInsets.fromLTRB(4, 6, 8, 6),
             child: Row(
               children: [
                 Icon(
                   expanded
                       ? Icons.expand_more_rounded
                       : Icons.chevron_right_rounded,
-                  size: 15,
+                  size: 16,
                   color: p.muted,
                 ),
-                const SizedBox(width: 4),
-                Icon(group.icon, size: 13.5, color: p.accent),
-                const SizedBox(width: 6),
+                const SizedBox(width: 2),
+                Container(
+                  width: 28,
+                  height: 28,
+                  decoration: BoxDecoration(
+                    color: p.tonal,
+                    borderRadius: BorderRadius.circular(kRadiusControl),
+                  ),
+                  child: Icon(group.icon, size: 16, color: p.onTonal),
+                ),
+                const SizedBox(width: 10),
                 Expanded(
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
                       T(
                         group.title,
-                        size: 12,
-                        weight: FontWeight.w600,
+                        size: 12.5,
+                        weight: FontWeight.w500,
                         color: p.text,
                         maxLines: 1,
                       ),
-                      T(
-                        group.subtitle,
-                        size: 10.5,
-                        color: p.muted,
-                        maxLines: 1,
-                      ),
+                      T(group.subtitle, size: 11, color: p.muted, maxLines: 1),
                     ],
                   ),
                 ),
@@ -660,11 +560,14 @@ class _WarningItemRow extends StatelessWidget {
       cursor: clickable ? SystemMouseCursors.click : SystemMouseCursors.basic,
       onTap: clickable ? onTap : null,
       builder: (context, hovered) => Container(
+        margin: const EdgeInsets.fromLTRB(30, 1, 6, 3),
         decoration: BoxDecoration(
-          color: hovered ? p.hover.withValues(alpha: 0.7) : p.field,
-          border: Border(bottom: BorderSide(color: p.border, width: 1)),
+          color: color.withValues(
+            alpha: hovered && clickable ? 0.22 : (p.dark ? 0.14 : 0.1),
+          ),
+          borderRadius: BorderRadius.circular(kRadiusControl),
         ),
-        padding: const EdgeInsets.fromLTRB(26, 7, 10, 7),
+        padding: const EdgeInsets.fromLTRB(10, 8, 10, 8),
         child: Row(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
@@ -683,7 +586,7 @@ class _WarningItemRow extends StatelessWidget {
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  T(item.message, size: 11.5, color: p.text, maxLines: 3),
+                  T(item.message, size: 12, color: p.text, maxLines: 4),
                   if (item.sourceTag case final tag? when tag.isNotEmpty) ...[
                     const SizedBox(height: 2),
                     MonoText(

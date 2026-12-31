@@ -123,7 +123,61 @@ class _Repository implements DatasetRepository {
       items.removeWhere((d) => d.id == datasetId);
 }
 
+/// Reading records the mount first, as the host asks, and then fails.
+class _Unreadable extends _Backend {
+  _Unreadable(this.repository);
+
+  final _Repository repository;
+
+  @override
+  Future<DatasetDescription> describe(
+    String path, {
+    String options = '',
+    bool refresh = false,
+  }) async {
+    await repository.save(
+      Dataset(
+        id: path,
+        projectId: 'p',
+        name: 'broken',
+        path: path,
+        format: 'unknown',
+        task: 'unknown',
+        sampleCount: 0,
+        classCount: 0,
+        fingerprint: '',
+        createdAt: DateTime.utc(2026),
+      ),
+    );
+    throw const FormatException('not a dataset');
+  }
+}
+
 void main() {
+  test('a dataset that cannot be read leaves nothing behind', () async {
+    final repository = _Repository();
+    final datasets = DatasetsController(
+      repository,
+      _Unreadable(repository),
+      LogStore(),
+      pickFolder: () async => null,
+      pickFile: () async => null,
+    );
+    await datasets.add(
+      Project(
+        id: 'p',
+        name: 'P',
+        rootPath: '/p',
+        createdAt: DateTime.utc(2026),
+        updatedAt: DateTime.utc(2026),
+        schemaVersion: 1,
+      ),
+      '/data/nothing',
+    );
+    expect(datasets.error, isNotNull);
+    expect(repository.items, isEmpty);
+  });
+
   testWidgets('a dataset is added, shown, charted and split', (tester) async {
     tester.view.physicalSize = const Size(1000, 800);
     tester.view.devicePixelRatio = 1;
@@ -443,6 +497,36 @@ void main() {
         reason: '50 + 10 + 10 is not 100',
       );
     });
+  });
+
+  testWidgets('the split bar has a height, so its colours are seen', (
+    tester,
+  ) async {
+    await tester.pumpWidget(
+      withServices(
+        FakeServices(),
+        const Center(
+          child: SizedBox(
+            width: 400,
+            child: SplitBar(splits: {'train': 8, 'val': 1, 'test': 1}),
+          ),
+        ),
+      ),
+    );
+    final boxes = tester.widgetList<ColoredBox>(
+      find.descendant(
+        of: find.byType(SplitBar),
+        matching: find.byType(ColoredBox),
+      ),
+    );
+    expect(boxes, hasLength(3));
+    for (final box in boxes) {
+      expect(
+        tester.getSize(find.byWidget(box)).height,
+        8,
+        reason: 'a segment fills the bar',
+      );
+    }
   });
 
   group('helpers', () {

@@ -1,14 +1,28 @@
 import 'package:material_ui/material_ui.dart';
 
 import '../theme/theme.dart';
+import 'modifiers.dart';
 import 'text.dart';
 
-/// Labelled horizontal bars, longest first as given, with their values.
+/// The table of the catalogue for counts: a header, then one row for each item with its count, a bar of its share, and
+/// a note. Rows have a hairline between them and a wash under the pointer. The note column gives way first when the
+/// table is narrow.
 class BarList extends StatelessWidget {
-  const BarList({super.key, required this.rows});
+  const BarList({
+    super.key,
+    required this.rows,
+    this.name = 'Name',
+    this.count = 'Count',
+    this.note = 'Splits',
+  });
 
   /// Label, value and a note shown after the value.
   final List<(String, int, String)> rows;
+
+  /// The headings of the columns.
+  final String name;
+  final String count;
+  final String note;
 
   @override
   Widget build(BuildContext context) {
@@ -16,49 +30,104 @@ class BarList extends StatelessWidget {
     final most = rows.fold(1, (m, r) => r.$2 > m ? r.$2 : m);
     return LayoutBuilder(
       builder: (context, box) {
-        // The notes come last and give way first: they are shown only when the bar keeps a fair length.
         final room = box.maxWidth;
         final labelWidth = (room * 0.3).clamp(80.0, 140.0);
-        final noteWidth = ((room - labelWidth - 60 - 16) * 0.5).clamp(
+        final noteWidth = ((room - labelWidth - 64 - 24) * 0.5).clamp(
           0.0,
           170.0,
         );
-        final showNotes = room - labelWidth - 60 - 16 - noteWidth >= 90;
-        return Column(
+        final showNotes =
+            rows.any((r) => r.$3.isNotEmpty) &&
+            room - labelWidth - 64 - 24 - noteWidth >= 90;
+        Widget cells({
+          required Widget label,
+          required Widget bar,
+          required Widget value,
+          Widget? noteCell,
+        }) => Row(
           children: [
-            for (final (label, value, note) in rows)
-              Padding(
-                padding: const EdgeInsets.only(bottom: 4),
-                child: Row(
-                  children: [
-                    SizedBox(
-                      width: labelWidth,
-                      child: T(label, size: 12, maxLines: 1),
-                    ),
-                    const SizedBox(width: 8),
-                    Expanded(
-                      child: Align(
-                        alignment: Alignment.centerLeft,
+            SizedBox(width: labelWidth, child: label),
+            const SizedBox(width: 8),
+            Expanded(child: bar),
+            const SizedBox(width: 8),
+            SizedBox(width: 56, child: value),
+            if (showNotes) SizedBox(width: noteWidth, child: noteCell),
+          ],
+        );
+        TextStyle head() => TextStyle(
+          fontSize: 11.5,
+          fontWeight: FontWeight.w600,
+          color: p.muted,
+        );
+        return Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Container(
+              height: 30,
+              padding: const EdgeInsets.symmetric(horizontal: 8),
+              decoration: BoxDecoration(
+                color: p.field,
+                borderRadius: BorderRadius.circular(kRadiusControl),
+              ),
+              child: cells(
+                label: Text(name, style: head()),
+                bar: const SizedBox.shrink(),
+                value: Text(count, style: head(), textAlign: TextAlign.right),
+                noteCell: Padding(
+                  padding: const EdgeInsets.only(left: 12),
+                  child: Text(note, style: head()),
+                ),
+              ),
+            ),
+            for (final (i, (label, value, noteText)) in rows.indexed)
+              HoverBuilder(
+                cursor: SystemMouseCursors.basic,
+                builder: (context, hovered) => Container(
+                  height: 34,
+                  padding: const EdgeInsets.symmetric(horizontal: 8),
+                  decoration: BoxDecoration(
+                    color: hovered ? p.hover : null,
+                    borderRadius: BorderRadius.circular(kRadiusControl),
+                    border: i == 0
+                        ? null
+                        : Border(top: BorderSide(color: p.border)),
+                  ),
+                  child: cells(
+                    label: T(label, size: 12.5, maxLines: 1),
+                    bar: Align(
+                      alignment: Alignment.centerLeft,
+                      child: Container(
+                        height: 6,
+                        decoration: BoxDecoration(
+                          color: p.highest,
+                          borderRadius: BorderRadius.circular(3),
+                        ),
                         child: FractionallySizedBox(
-                          widthFactor: value / most,
+                          widthFactor: (value / most).clamp(0.0, 1.0),
+                          alignment: Alignment.centerLeft,
                           child: Container(
-                            height: 12,
                             decoration: BoxDecoration(
-                              color: p.accent.withValues(alpha: 0.75),
+                              color: p.accent,
                               borderRadius: BorderRadius.circular(3),
                             ),
                           ),
                         ),
                       ),
                     ),
-                    const SizedBox(width: 8),
-                    SizedBox(width: 60, child: MonoText('$value', size: 11.5)),
-                    if (showNotes && note.isNotEmpty)
-                      SizedBox(
-                        width: noteWidth,
-                        child: T(note, size: 11, color: p.muted, maxLines: 1),
+                    value: Align(
+                      alignment: Alignment.centerRight,
+                      child: MonoText('$value', size: 12),
+                    ),
+                    noteCell: Padding(
+                      padding: const EdgeInsets.only(left: 12),
+                      child: T(
+                        noteText,
+                        size: 11.5,
+                        color: p.muted,
+                        maxLines: 1,
                       ),
-                  ],
+                    ),
+                  ),
                 ),
               ),
           ],

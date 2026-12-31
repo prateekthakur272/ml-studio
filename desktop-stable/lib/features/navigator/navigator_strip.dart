@@ -1,12 +1,11 @@
 import 'package:material_ui/material_ui.dart';
 
-import '../../components/buttons.dart';
+import '../../components/modifiers.dart';
 import '../../theme/theme.dart';
 
 /// The navigators of the left pane, as the icon strip above it picks them.
 enum NavigatorTab {
   project('Project', Icons.folder_outlined),
-  find('Find', Icons.search_rounded),
   issues('Issues', Icons.warning_amber_rounded),
   runs('Runs', Icons.history_rounded);
 
@@ -15,8 +14,8 @@ enum NavigatorTab {
   final IconData icon;
 }
 
-/// The row of icons at the top of the left pane that chooses what it shows: the project's tree, a search of it, its
-/// issues, and its runs. Issues carries a count when there are any.
+/// The navigation rail at the left edge: one icon for each navigator (the project's tree, its issues,
+/// its runs), the chosen one on a pill. Issues carries a count when there are any; Runs a dot while something runs.
 class NavigatorStrip extends StatelessWidget {
   const NavigatorStrip({
     super.key,
@@ -26,6 +25,9 @@ class NavigatorStrip extends StatelessWidget {
     this.issuesAreErrors = false,
     this.busy = false,
   });
+
+  /// How wide the rail is.
+  static const width = 40.0;
 
   final NavigatorTab current;
   final ValueChanged<NavigatorTab> onSelect;
@@ -39,77 +41,92 @@ class NavigatorStrip extends StatelessWidget {
   Widget build(BuildContext context) {
     final p = context.pal;
     return Container(
-      height: 32,
-      padding: const EdgeInsets.symmetric(horizontal: 8),
+      width: width,
+      padding: const EdgeInsets.symmetric(vertical: 6),
       decoration: BoxDecoration(
-        color: p.panel,
-        border: Border(bottom: BorderSide(color: p.border)),
+        color: p.container,
+        border: Border(right: BorderSide(color: p.border)),
       ),
-      child: Row(
+      child: Column(
         children: [
           for (final tab in NavigatorTab.values)
             Padding(
-              padding: const EdgeInsets.only(right: 4),
-              child: IconBtn(
+              padding: const EdgeInsets.only(bottom: 4),
+              child: HoverBuilder(
                 key: ValueKey('navigator-${tab.name}'),
-                tooltip: tab.label,
-                size: 26,
-                iconSize: 15,
-                active: current == tab,
-                onClick: () => onSelect(tab),
-                child: SizedBox(
-                  width: 24,
-                  height: 24,
-                  child: Stack(
-                    alignment: Alignment.center,
-                    children: [
-                      Icon(
-                        tab.icon,
-                        size: 15,
-                        color: current == tab ? p.accent : p.muted,
-                      ),
-                      if (tab == NavigatorTab.issues && issues > 0)
-                        Positioned(
-                          right: -2,
-                          top: -2,
-                          child: Container(
-                            key: const ValueKey('navigator-issues-count'),
-                            constraints: const BoxConstraints(
-                              minWidth: 13,
-                              minHeight: 13,
-                            ),
-                            padding: const EdgeInsets.symmetric(horizontal: 3),
-                            alignment: Alignment.center,
-                            decoration: BoxDecoration(
-                              color: issuesAreErrors ? p.err : p.warn,
-                              borderRadius: BorderRadius.circular(7),
-                              border: Border.all(color: p.panel, width: 1.5),
-                            ),
-                            child: Text(
-                              issues > 99 ? '99+' : '$issues',
-                              style: const TextStyle(
-                                fontSize: 8,
-                                fontWeight: FontWeight.w700,
-                                color: Colors.white,
+                cursor: SystemMouseCursors.click,
+                onTap: () => onSelect(tab),
+                builder: (context, hovered) => Tooltip(
+                  message: tab.label,
+                  child: Container(
+                    width: 32,
+                    height: 32,
+                    decoration: BoxDecoration(
+                      color: current == tab
+                          ? p.selected
+                          : hovered
+                          ? p.hover
+                          : null,
+                      borderRadius: BorderRadius.circular(kRadiusControl),
+                    ),
+                    child: Stack(
+                      // The count sits over the corner, inside the rail's margin, so it is not cut.
+                      clipBehavior: Clip.none,
+                      alignment: Alignment.center,
+                      children: [
+                        Icon(
+                          tab.icon,
+                          size: 18,
+                          color: current == tab
+                              ? p.selectedText
+                              : hovered
+                              ? p.text
+                              : p.muted,
+                        ),
+                        if (tab == NavigatorTab.issues && issues > 0)
+                          Positioned(
+                            right: -3,
+                            top: -3,
+                            child: Container(
+                              key: const ValueKey('navigator-issues-count'),
+                              constraints: const BoxConstraints(
+                                minWidth: 14,
+                                minHeight: 14,
+                              ),
+                              padding: const EdgeInsets.symmetric(
+                                horizontal: 3,
+                              ),
+                              alignment: Alignment.center,
+                              decoration: BoxDecoration(
+                                color: issuesAreErrors ? p.err : p.warn,
+                                borderRadius: BorderRadius.circular(7),
+                              ),
+                              child: Text(
+                                issues > 99 ? '99+' : '$issues',
+                                style: TextStyle(
+                                  fontSize: 8.5,
+                                  fontWeight: FontWeight.w700,
+                                  color: p.bg,
+                                ),
                               ),
                             ),
                           ),
-                        ),
-                      if (tab == NavigatorTab.runs && busy)
-                        Positioned(
-                          right: 2,
-                          top: 2,
-                          child: Container(
-                            key: const ValueKey('navigator-runs-busy'),
-                            width: 6,
-                            height: 6,
-                            decoration: BoxDecoration(
-                              color: p.accent,
-                              shape: BoxShape.circle,
+                        if (tab == NavigatorTab.runs && busy)
+                          Positioned(
+                            right: 3,
+                            top: 3,
+                            child: Container(
+                              key: const ValueKey('navigator-runs-busy'),
+                              width: 7,
+                              height: 7,
+                              decoration: BoxDecoration(
+                                color: p.accent,
+                                shape: BoxShape.circle,
+                              ),
                             ),
                           ),
-                        ),
-                    ],
+                      ],
+                    ),
                   ),
                 ),
               ),

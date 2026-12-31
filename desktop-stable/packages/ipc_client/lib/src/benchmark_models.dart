@@ -59,6 +59,8 @@ class BenchmarkSummary {
     required this.histogram,
     required this.samples,
     this.inference,
+    this.provider = '',
+    this.notes = const [],
   });
 
   factory BenchmarkSummary.fromJson(Map<String, Object?> m) => BenchmarkSummary(
@@ -75,7 +77,13 @@ class BenchmarkSummary {
     inference: m['inference_ms'] is Map
         ? LatencyStats.fromJson(_map(m['inference_ms']))
         : null,
+    provider: m['provider'] is String ? m['provider']! as String : '',
+    notes: [for (final n in (m['notes'] as List? ?? const [])) '$n'],
   );
+
+  /// The provider that really ran, and what the service said about it.
+  final String provider;
+  final List<String> notes;
 
   /// The first run, which includes loading the model. Not in the statistics.
   final double coldMs;

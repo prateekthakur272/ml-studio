@@ -1,6 +1,7 @@
 import 'package:material_ui/material_ui.dart';
 import 'package:ml_studio_domain/ml_studio_domain.dart';
 
+import '../../../components/card.dart';
 import '../../../app/app_services.dart';
 import '../../../components/buttons.dart';
 import '../../../components/layout.dart';
@@ -198,8 +199,6 @@ class _TensorValuesViewState extends State<TensorValuesView> {
             child: LinearProgressIndicator(
               key: const ValueKey('values-loading'),
               minHeight: 3,
-              color: p.accent,
-              backgroundColor: p.border,
             ),
           ),
         if (c.error case final error?) ...[
@@ -286,15 +285,11 @@ class _TensorValuesViewState extends State<TensorValuesView> {
     );
   }
 
-  Widget _frame(Pal p, Key key, int rows, Widget child) => Container(
+  Widget _frame(Pal p, Key key, int rows, Widget child) => AppCard(
     key: key,
     height: (rows * _rowHeight + 22).clamp(0.0, widget.height),
-    decoration: BoxDecoration(
-      color: p.field,
-      borderRadius: BorderRadius.circular(3),
-      border: Border.all(color: p.border),
-    ),
     clipBehavior: Clip.antiAlias,
+    field: true,
     child: child,
   );
 
@@ -404,8 +399,7 @@ class TensorErrorBox extends StatelessWidget {
       padding: const EdgeInsets.all(8),
       decoration: BoxDecoration(
         color: p.err.withValues(alpha: 0.10),
-        borderRadius: BorderRadius.circular(3),
-        border: Border.all(color: p.err.withValues(alpha: 0.35)),
+        borderRadius: BorderRadius.circular(10),
       ),
       child: T(
         '${error.message} (ref ${error.diagnosticId})',

@@ -116,8 +116,11 @@ def load_coco(path: Path) -> Dataset | None:
 # YOLO -------------------------------------------------------------------------
 
 
+YAML_NAMES = ("data.yaml", "data.yml", "dataset.yaml")
+
+
 def _yaml_config(root: Path) -> dict:
-    for name in ("data.yaml", "data.yml", "dataset.yaml"):
+    for name in YAML_NAMES:
         path = root / name
         if path.is_file():
             import yaml

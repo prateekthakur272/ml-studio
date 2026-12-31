@@ -110,13 +110,12 @@ class _RunCell extends StatelessWidget {
         padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 5),
         decoration: BoxDecoration(
           color: selected
-              ? p.accent.withValues(alpha: 0.12)
-              : (hovered ? p.hover : p.panel),
-          borderRadius: BorderRadius.circular(4),
-          border: Border.all(
-            color: selected ? p.accent.withValues(alpha: 0.6) : p.border,
-            width: 1,
-          ),
+              ? p.selected
+              : Color.alphaBlend(
+                  hovered ? p.hover : Colors.transparent,
+                  p.field,
+                ),
+          borderRadius: BorderRadius.circular(kRadiusControl),
         ),
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,

@@ -29,6 +29,7 @@ import 'commands/app_command.dart';
 import 'commands/command_palette.dart';
 import 'commands/native_menu_bar.dart';
 import 'commands/window_menu_bar.dart';
+import '../features/agents/agent_approval_dialog.dart';
 import 'app_services.dart';
 import 'shell.dart';
 import 'window_manager.dart';
@@ -104,6 +105,7 @@ class _MlStudioAppState extends State<MlStudioApp> {
         widget.windowController ?? const DesktopWindowController();
     _services = widget.services ?? AppServices.inert();
     _removeBuiltIns = _registerBuiltIns();
+    _services.agents?.addListener(_askAboutAgents);
     widget.projects.addListener(_syncStateCommands);
     widget.tasks.addListener(_syncStateCommands);
     _syncStateCommands();
@@ -121,6 +123,7 @@ class _MlStudioAppState extends State<MlStudioApp> {
   @override
   void dispose() {
     _launchUpdateCheck?.cancel();
+    _services.agents?.removeListener(_askAboutAgents);
     widget.projects.removeListener(_syncStateCommands);
     widget.tasks.removeListener(_syncStateCommands);
     _removeBuiltIns();
@@ -129,6 +132,53 @@ class _MlStudioAppState extends State<MlStudioApp> {
     }
     if (_ownsTheme) _themeController.dispose();
     super.dispose();
+  }
+
+  /// The agent call the open question is about, if one is open.
+  int? _askingAbout;
+  var _questionClosing = false;
+
+  /// Questions the person answered whose answer the host has not yet confirmed: they are not asked again.
+  final _answeredQuestions = <int>{};
+
+  /// An agent's call that needs the person: one question at a time, over whatever is on screen. A question that was
+  /// answered elsewhere or timed out closes by itself.
+  void _askAboutAgents() {
+    final agents = _services.agents;
+    final context = _services.navigatorKey.currentContext;
+    if (agents == null || context == null || !mounted) return;
+    final waiting = agents.status.pending;
+    _answeredQuestions.removeWhere((id) => !waiting.any((r) => r.id == id));
+    final open = _askingAbout;
+    if (open != null) {
+      // Closes the question when it went away without the person (timed out, answered by another window).
+      if (!_questionClosing && !waiting.any((r) => r.id == open)) {
+        _questionClosing = true;
+        Navigator.of(context, rootNavigator: true).maybePop();
+      }
+      return;
+    }
+    final unanswered = waiting.where((r) => !_answeredQuestions.contains(r.id));
+    if (unanswered.isEmpty) return;
+    final request = unanswered.first;
+    _askingAbout = request.id;
+    _questionClosing = false;
+    showDialog<void>(
+      context: context,
+      barrierDismissible: false,
+      builder: (dialog) => AgentApprovalDialog(
+        request: request,
+        onAnswer: (decision) {
+          _questionClosing = true;
+          _answeredQuestions.add(request.id);
+          Navigator.of(dialog).pop();
+          unawaited(agents.answer(request, decision));
+        },
+      ),
+    ).whenComplete(() {
+      _askingAbout = null;
+      if (mounted) _askAboutAgents();
+    });
   }
 
   /// Commands that work wherever the user is.
@@ -142,6 +192,7 @@ class _MlStudioAppState extends State<MlStudioApp> {
       },
       Cmd.about: () => AppDialogs.aboutFrom(_services),
       Cmd.developer: () => AppDialogs.developerFrom(_services),
+      Cmd.shortcuts: () => AppDialogs.shortcutsFrom(_services),
       Cmd.checkUpdates: () => AppDialogs.updateFrom(_services),
       Cmd.reportIssue: () =>
           unawaited(_services.openUrl(IssueReport.url().toString())),

@@ -116,6 +116,27 @@ mod macos {
     }
 
     #[test]
+    fn coreml_gets_its_own_temporary_files_and_no_others() {
+        let out = Command::new("/usr/bin/getconf")
+            .arg("DARWIN_USER_TEMP_DIR")
+            .output()
+            .unwrap();
+        let temp = PathBuf::from(String::from_utf8(out.stdout).unwrap().trim());
+        let work = tempfile::tempdir().unwrap();
+        let id = std::process::id();
+        let model = temp.join(format!("onnxruntime-test-{id}"));
+        let other = temp.join(format!("another-app-{id}"));
+        let touch =
+            |p: &Policy, path: &Path| ok(&run(p, &format!("echo a > '{}'", path.display())));
+        assert!(touch(&policy(work.path()), &model));
+        assert!(!touch(&policy(work.path()), &other));
+        let mut without = policy(work.path());
+        without.services = false;
+        std::fs::remove_file(&model).unwrap();
+        assert!(!touch(&without, &model), "only for ML runtimes");
+    }
+
+    #[test]
     fn it_cannot_read_the_home_folder_except_what_is_listed() {
         let work = tempfile::tempdir().unwrap();
         let (secret, shared) = (in_home(), in_home());

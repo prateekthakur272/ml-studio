@@ -11,6 +11,7 @@ import re
 from google.protobuf.json_format import MessageToDict
 from mlstudio.runtime.v1 import tasks_pb2 as pb
 
+from adapters.onnx_runtime.common import parse_options
 from services import conversion, evaluation_run, pickle_loader, training
 from services.tasks import SELF_TEST
 
@@ -55,6 +56,8 @@ def task_of(spec: pb.TaskSpec) -> tuple[str, dict]:
     if field == "evaluate" and "mapping" in config:
         # -1 is a model class the dataset does not have.
         config["mapping"] = [None if m < 0 else m for m in config["mapping"]]
+    if field == "evaluate" and config.get("options"):
+        config["options"] = parse_options(config["options"])
     return TASK_OF_FIELD[field], config
 
 

@@ -79,7 +79,12 @@ def run_image(
     how, model = detection.settings(options), detection.declared(session)
     if model.fixed_input and how.task != "classification":
         options = detection.fixed_options(options)
+    chosen = (options.get("normalize") or {}).get("preset", "unit")
+    if model.normalises:
+        options = detection.own_normalisation(options)
     plan, tensor = image.preprocess(pil_image, options, inputs)
+    if model.normalises and chosen != "unit":
+        plan.notes.append(detection.OWN_NORMALISATION)
     others = _specs(options, "other_inputs")
     feed = fills.build_feed(
         inputs,

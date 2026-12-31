@@ -125,8 +125,10 @@ void main() {
       )
       ..flush();
     await launch(tester, await openProject());
-    // Only the ones that exist: the Overview and the project editor.
-    expect(find.byTooltip('Close tab'), findsNWidgets(2));
+    // Only the ones that exist: the Overview (it has no close button) and the project editor.
+    expect(find.byKey(const ValueKey('tab-overview')), findsOneWidget);
+    expect(find.byKey(const ValueKey('tab-project-editor')), findsOneWidget);
+    expect(find.byTooltip('Close tab'), findsOneWidget);
   });
 
   testWidgets('nothing is written into the project folder', (tester) async {
@@ -138,7 +140,7 @@ void main() {
     await projects.load();
     await projects.open('p0');
     await launch(tester, projects);
-    await tester.tap(find.byKey(const ValueKey('navigator-find')));
+    await tester.tap(find.byKey(const ValueKey('navigator-runs')));
     await tester.pumpAndSettle();
     await quit(tester);
     expect(project.listSync(), isEmpty);

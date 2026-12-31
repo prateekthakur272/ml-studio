@@ -66,6 +66,7 @@ PROJECTS = {
     "integrations/jupyter": {k: [(".", c) for c in v] for k, v in CRATE.items()},
     "packages/shared-types": {k: [(".", c) for c in v] for k, v in TYPES.items()},
     "crates/studio-host": {k: [(".", c) for c in v] for k, v in CRATE.items()},
+    "crates/studio-mcp": {k: [(".", c) for c in v] for k, v in CRATE.items()},
     "crates/studio-bridge": {k: [(".", c) for c in v] for k, v in CRATE.items()},
     "desktop-experimental": DESKTOP,
 }

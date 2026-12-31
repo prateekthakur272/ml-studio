@@ -6,6 +6,8 @@ import 'package:ml_studio_domain/ml_studio_domain.dart';
 import 'package:ml_studio_ipc/ml_studio_ipc.dart';
 import 'package:path/path.dart' as p;
 
+import '../../components/card.dart';
+import '../../components/fields.dart';
 import '../../app/app_services.dart';
 import '../../app/commands/app_command.dart';
 import '../../app/window_manager.dart';
@@ -480,7 +482,6 @@ class _LauncherWindowState extends State<LauncherWindow> {
   }
 
   Widget _startColumn(BuildContext context) {
-    final pal = context.pal;
     final state = widget.tasks.worker.state;
     final canRun = state == WorkerState.ready;
 
@@ -520,13 +521,8 @@ class _LauncherWindowState extends State<LauncherWindow> {
         const SizedBox(height: 24),
         const T('What you can do', size: 15.5, weight: FontWeight.w500),
         const SizedBox(height: 10),
-        Container(
+        AppCard(
           padding: const EdgeInsets.all(14),
-          decoration: BoxDecoration(
-            color: pal.panel,
-            borderRadius: BorderRadius.circular(4),
-            border: Border.all(color: pal.border, width: 1),
-          ),
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
@@ -577,56 +573,16 @@ class _LauncherWindowState extends State<LauncherWindow> {
           ],
         ),
         const SizedBox(height: 10),
-        Container(
-          height: 32,
-          decoration: BoxDecoration(
-            color: pal.field,
-            borderRadius: BorderRadius.circular(4),
-            border: Border.all(color: pal.border, width: 1),
-          ),
-          child: Row(
-            children: [
-              const SizedBox(width: 10),
-              Icon(Icons.search_rounded, size: 14, color: pal.muted),
-              const SizedBox(width: 7),
-              Expanded(
-                child: TextField(
-                  controller: _searchController,
-                  style: TextStyle(fontSize: 12, color: pal.text),
-                  onChanged: (v) => setState(() => _query = v),
-                  decoration: InputDecoration(
-                    isDense: true,
-                    hintText: 'Search recent projects...',
-                    hintStyle: TextStyle(fontSize: 12, color: pal.muted),
-                    border: InputBorder.none,
-                    contentPadding: EdgeInsets.zero,
-                  ),
-                ),
-              ),
-              if (_query.isNotEmpty)
-                IconBtn(
-                  tooltip: 'Clear search',
-                  icon: Icons.close_rounded,
-                  size: 24,
-                  iconSize: 12,
-                  onClick: () {
-                    _searchController.clear();
-                    setState(() => _query = '');
-                  },
-                ),
-            ],
-          ),
+        SearchField(
+          controller: _searchController,
+          hint: 'Search recent projects...',
+          onChanged: (v) => setState(() => _query = v),
         ),
         const SizedBox(height: 10),
         if (visible.isEmpty)
-          Container(
+          AppCard(
             width: double.infinity,
             padding: const EdgeInsets.all(20),
-            decoration: BoxDecoration(
-              color: pal.panel,
-              borderRadius: BorderRadius.circular(4),
-              border: Border.all(color: pal.border, width: 1),
-            ),
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
@@ -657,13 +613,8 @@ class _LauncherWindowState extends State<LauncherWindow> {
             ),
           )
         else
-          Container(
+          AppCard(
             constraints: const BoxConstraints(maxHeight: 380),
-            decoration: BoxDecoration(
-              color: pal.panel,
-              borderRadius: BorderRadius.circular(4),
-              border: Border.all(color: pal.border, width: 1),
-            ),
             child: ListView.separated(
               shrinkWrap: true,
               padding: const EdgeInsets.symmetric(vertical: 6, horizontal: 6),

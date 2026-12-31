@@ -82,6 +82,8 @@ class _Model:
         self.loaded = CACHE.get(path, "")
         self.declared = boxes_of.declared(self.loaded.session)
         self.options = boxes_of.fixed_options(options) if self.declared.fixed_input else options
+        if self.declared.normalises:
+            self.options = boxes_of.own_normalisation(self.options)
         self.inputs = self.loaded.inputs()
         found = signature.find_labels_file(Path(path).parent)
         self.names = (
@@ -338,7 +340,9 @@ def evaluate(config: dict, progress=lambda value: None, cancelled=lambda: False)
         "skipped": skipped,
         "duration_s": round(time.monotonic() - started, 2),
         "settings": {
-            key: config.get(key) for key in ("options", "mapping", "confidence", "overlap")
+            # What really prepared the pictures: a model that fixes its own overrides the choice.
+            "options": model.options,
+            **{key: config.get(key) for key in ("mapping", "confidence", "overlap")},
         },
         "dataset_options": config.get("dataset_options", ""),
         "model_classes": model.names,

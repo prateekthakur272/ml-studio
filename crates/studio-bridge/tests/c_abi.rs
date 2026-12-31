@@ -121,3 +121,46 @@ fn commands_run_by_name_and_the_host_reports_what_happens() {
 
     unsafe { mls_shutdown(host) };
 }
+
+#[test]
+fn the_agents_server_is_switched_on_by_a_command_and_comes_back_after_a_restart() {
+    let data = tempfile::tempdir().unwrap();
+    let dir = CString::new(data.path().to_str().unwrap()).unwrap();
+    let start = || unsafe {
+        mls_start(
+            dir.as_ptr(),
+            std::ptr::null(),
+            collect,
+            std::ptr::null_mut(),
+        )
+    };
+    let host = start();
+    assert!(!host.is_null());
+    let off = call(host, 100, "mcp_status", json!({}));
+    assert_eq!(
+        off["ok"]["enabled"], false,
+        "off until the person turns it on"
+    );
+    let on = call(host, 101, "mcp_set", json!({"enabled": true}));
+    assert_eq!(on["ok"]["enabled"], true, "{on}");
+    let url = on["ok"]["url"].as_str().unwrap().to_string();
+    assert!(url.starts_with("http://127.0.0.1:"), "{url}");
+    let token = on["ok"]["token"].as_str().unwrap().to_string();
+    assert_eq!(token.len(), 64);
+    unsafe { mls_shutdown(host) };
+
+    // Left on: it is on again, with the same token.
+    let host = start();
+    let again = call(host, 102, "mcp_status", json!({}));
+    assert_eq!(again["ok"]["enabled"], true, "{again}");
+    assert_eq!(again["ok"]["token"], token.as_str());
+    let off = call(host, 103, "mcp_set", json!({"enabled": false}));
+    assert_eq!(off["ok"]["enabled"], false);
+    unsafe { mls_shutdown(host) };
+    let host = start();
+    assert_eq!(
+        call(host, 104, "mcp_status", json!({}))["ok"]["enabled"],
+        false
+    );
+    unsafe { mls_shutdown(host) };
+}

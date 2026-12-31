@@ -232,6 +232,7 @@ ModelSignature sampleSignature({
   bool dynamicSize = false,
   bool detector = false,
   List<String> warnings = const [],
+  String inputName = 'input',
 }) => ModelSignature.fromJson({
   'detector': detector,
   'schema_version': '1.0',
@@ -242,7 +243,7 @@ ModelSignature sampleSignature({
   },
   'inputs': [
     {
-      'name': 'input',
+      'name': inputName,
       'dtype': 'float32',
       'shape': ['batch', 3, 224, 224],
       'role_hint': 'image',

@@ -166,6 +166,25 @@ class TrainingRun {
 
   bool get resumable => status == 'cancelled' || status == 'interrupted';
 
+  /// The same run, kept in [folder]: the host decides it once the run starts.
+  TrainingRun inFolder(String folder) => TrainingRun(
+    id: id,
+    projectId: projectId,
+    name: name,
+    architecture: architecture,
+    datasetId: datasetId,
+    datasetName: datasetName,
+    status: status,
+    runDir: folder,
+    configJson: configJson,
+    epochs: epochs,
+    createdAt: createdAt,
+    bestEpoch: bestEpoch,
+    bestValAcc: bestValAcc,
+    modelName: modelName,
+    error: error,
+  );
+
   TrainingRun finished(
     String status, {
     int? bestEpoch,

@@ -4,8 +4,8 @@ import 'dart:ffi';
 
 import 'package:ffi/ffi.dart';
 
-/// The host's answer to a call that failed: the same `AppError` the Tauri app's
-/// UI gets (`code`, a message written for people, optional details).
+/// The host's answer to a call that failed: the host's `AppError`
+/// (`code`, a message written for people, optional details).
 class HostError implements Exception {
   HostError(this.error);
 
@@ -83,8 +83,8 @@ class _Pending {
 }
 
 /// The Rust host (`crates/studio-host`), in this process, through the C
-/// interface of `crates/studio-bridge`. It is what the Tauri app's commands
-/// are, without the window: the same names and the same JSON.
+/// interface of `crates/studio-bridge`. Commands are called by name,
+/// with JSON in and out.
 class HostClient {
   HostClient._(this._lib, this._handle, this._callable) {
     _call = _lib.lookupFunction<_CallC, _CallDart>('mls_call');

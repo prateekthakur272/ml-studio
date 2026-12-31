@@ -13,6 +13,12 @@ abstract class TrainingBackend {
   Stream<TaskUpdate> run(String taskId, Map<String, Object?> configuration);
 
   Future<void> cancel(String taskId);
+
+  /// Where [project] keeps the newest run started as [appTask], or null.
+  Future<String?> folderOf(String project, String appTask);
+
+  /// Deletes what was kept of [appTask]'s runs: curves, log, checkpoints.
+  Future<void> discard(String project, String appTask);
 }
 
 /// Training through the host (`crates/studio-host`): a run the host records, drives and keeps, in the project's
@@ -29,6 +35,28 @@ class HostTrainingBackend implements TrainingBackend {
   @override
   bool get ready => true;
 
+  /// The host's runs started as [appTask], newest first.
+  Future<List<Map>> _runsOf(String project, String appTask) async {
+    final projectId = await projects.idOf(project);
+    final runs = (await host.call('run_list', {'projectId': projectId}) as List)
+        .cast<Map>();
+    return [
+      for (final r in runs)
+        if ((r['config'] as Map?)?['appTask'] == appTask) r,
+    ];
+  }
+
+  @override
+  Future<String?> folderOf(String project, String appTask) async =>
+      (await _runsOf(project, appTask)).firstOrNull?['runDir'] as String?;
+
+  @override
+  Future<void> discard(String project, String appTask) async {
+    for (final run in await _runsOf(project, appTask)) {
+      await host.call('run_delete', {'runId': run['id']});
+    }
+  }
+
   @override
   Stream<TaskUpdate> run(
     String taskId,
@@ -39,17 +67,18 @@ class HostTrainingBackend implements TrainingBackend {
       await projects.mount(projectId, '${configuration['dataset']}');
       Map<String, Object?> started;
       if (configuration['resume'] == true) {
-        final runs = (await host.call('run_list', {
-          'projectId': projectId,
-        }) as List).cast<Map>();
-        final old = runs.firstWhere(
-          (r) => (r['config'] as Map?)?['appTask'] == taskId,
-          orElse: () => throw AppError(
+        // A resume is a new task; the run is found by the id it started with.
+        final old = (await _runsOf(
+          '${configuration['project']}',
+          '${configuration['appTask'] ?? taskId}',
+        )).firstOrNull;
+        if (old == null) {
+          throw AppError(
             ErrorCode.invalidRequest,
             'This training was not started in this project, so it cannot be resumed here.',
             component: 'training',
-          ),
-        );
+          );
+        }
         started = (await host.call('run_resume', {'runId': old['id']}) as Map)
             .cast<String, Object?>();
       } else {

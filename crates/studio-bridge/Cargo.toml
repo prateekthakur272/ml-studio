@@ -10,6 +10,7 @@ crate-type = ["cdylib", "rlib"]
 
 [dependencies]
 studio-host = { path = "../studio-host" }
+studio-mcp = { path = "../studio-mcp" }
 tokio = { version = "1", features = ["rt-multi-thread", "macros", "sync"] }
 serde_json = "1"
 

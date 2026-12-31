@@ -4,6 +4,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:ml_studio_domain/ml_studio_domain.dart';
 import 'package:path/path.dart' as path;
 
+import '../../components/card.dart';
 import '../../app/app_services.dart';
 import '../../components/buttons.dart';
 import '../../components/layout.dart';
@@ -116,15 +117,11 @@ class _NewProjectDialogState extends State<NewProjectDialog> {
           Row(
             children: [
               Expanded(
-                child: Container(
+                child: AppCard(
                   height: 34,
                   padding: const EdgeInsets.symmetric(horizontal: 10),
-                  decoration: BoxDecoration(
-                    color: p.field,
-                    borderRadius: BorderRadius.circular(4),
-                    border: Border.all(color: p.border, width: 1),
-                  ),
                   alignment: Alignment.centerLeft,
+                  field: true,
                   child: preview == null
                       ? T('No folder chosen', size: 12, color: p.muted)
                       : MonoText(preview, size: 11.5, color: p.text),
@@ -150,8 +147,7 @@ class _NewProjectDialogState extends State<NewProjectDialog> {
               padding: const EdgeInsets.all(10),
               decoration: BoxDecoration(
                 color: p.err.withValues(alpha: 0.12),
-                borderRadius: BorderRadius.circular(4),
-                border: Border.all(color: p.err.withValues(alpha: 0.35)),
+                borderRadius: BorderRadius.circular(10),
               ),
               child: Row(
                 children: [
@@ -277,13 +273,8 @@ class _ProjectViewState extends State<ProjectView> {
     final p = context.pal;
     final services = AppServices.of(context);
     String count(int n, String one, String many) => '$n ${n == 1 ? one : many}';
-    return Container(
+    return AppCard(
       padding: const EdgeInsets.all(18),
-      decoration: BoxDecoration(
-        color: p.panel,
-        borderRadius: BorderRadius.circular(4),
-        border: Border.all(color: p.border, width: 1),
-      ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
@@ -295,8 +286,7 @@ class _ProjectViewState extends State<ProjectView> {
                 height: 44,
                 decoration: BoxDecoration(
                   color: p.accent.withValues(alpha: 0.14),
-                  borderRadius: BorderRadius.circular(4),
-                  border: Border.all(color: p.accent.withValues(alpha: 0.35)),
+                  borderRadius: BorderRadius.circular(10),
                 ),
                 child: Icon(Icons.folder_rounded, size: 22, color: p.accent),
               ),
@@ -529,14 +519,9 @@ class _GetStarted extends StatelessWidget {
         summary.models > 0 && summary.datasets > 0 ? onNewEvaluation : null,
       ),
     ];
-    return Container(
+    return AppCard(
       key: const ValueKey('get-started'),
       padding: const EdgeInsets.all(16),
-      decoration: BoxDecoration(
-        color: p.accent.withValues(alpha: 0.06),
-        borderRadius: BorderRadius.circular(4),
-        border: Border.all(color: p.accent.withValues(alpha: 0.3)),
-      ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
